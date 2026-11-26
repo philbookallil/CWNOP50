@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Nop.Plugin.CW.ThemeCore.Domain.Fonts;
 using Nop.Plugin.CW.ThemeCore.Settings;
 using Nop.Services.Configuration;
 
@@ -47,13 +48,18 @@ public partial class CwThemeCssService : ICwThemeCssService
     #region Methods
 
     /// <summary>
-    /// Generate the :root{} custom-property block for the given store.
+    /// Generate the store's font faces and :root{} custom-property block.
     /// </summary>
-    public virtual async Task<string> GenerateRootCssAsync(int storeId)
+    public virtual async Task<string> GenerateRootCssAsync(int storeId, string fontsBaseUrl = null)
     {
         var settings = await _settingService.LoadSettingAsync<CwThemeSettings>(storeId);
+        var font = CwFontCatalogue.Find(settings.FontFamily);
 
         var builder = new StringBuilder();
+        if (font is not null)
+            CwFontCss.AppendFontFaces(builder, font, (fontsBaseUrl ?? CwThemeCoreDefaults.FontsPath).TrimEnd('/'));
+
+        var rootStart = builder.Length;
         builder.Append(":root{");
         var startLength = builder.Length;
 
@@ -72,11 +78,20 @@ public partial class CwThemeCssService : ICwThemeCssService
         if (settings.ButtonRadius > 0)
             builder.Append(CwThemeCoreDefaults.CssVarButtonRadius).Append(':').Append(settings.ButtonRadius).Append("px;");
 
-        //nothing valid to emit
-        if (builder.Length == startLength)
-            return string.Empty;
+        //card / panel shape and font — like the button radius, not colours, so the opt-out does not apply
+        if (settings.CornerRadius > 0)
+            builder.Append(CwThemeCoreDefaults.CssVarRadius).Append(':')
+                .Append(Math.Min(settings.CornerRadius, CwThemeCoreDefaults.MaxCornerRadius)).Append("px;");
 
-        builder.Append('}');
+        if (font is not null)
+            builder.Append(CwThemeCoreDefaults.CssVarFont).Append(":\"").Append(font.Family).Append("\",").Append(font.Fallback).Append(';');
+
+        //no custom property to write: drop the empty :root{ (the font faces, if any, stay)
+        if (builder.Length == startLength)
+            builder.Length = rootStart;
+        else
+            builder.Append('}');
+
         return builder.ToString();
     }
 

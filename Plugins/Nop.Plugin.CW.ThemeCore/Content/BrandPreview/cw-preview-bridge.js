@@ -6,8 +6,9 @@
        drops the preview token / breaks the frame or hits the real backend). Not covered: `change` events,
        script-called form.submit() and AJAX — an accepted limitation (they carry no preview token, so the server
        treats them as ordinary requests from the browser's own store session); and
-   (3) in edit mode (Phase 2) relays clicks on styleable elements back to the admin.
-   It never mutates the DOM structure and never reads storefront data — only :root custom properties, the
+   (3) in edit mode (Phase 2) relays clicks on styleable elements back to the admin; and
+   (4) shows draft CSS the admin is reviewing, in a style element of its own.
+   It never mutates the DOM structure beyond that one style element and never reads storefront data — only :root custom properties, the
    <html> class list, a hover outline, and element bounding rects. */
 (function () {
     "use strict";
@@ -32,6 +33,19 @@
             (data.layout.allClasses || []).forEach(function (c) { if (c) root.classList.remove(c); });
             if (data.layout.selected) root.classList.add(data.layout.selected);
         }
+    }
+
+    // ---- draft CSS: what the AI assistant proposed, shown to the admin before it is saved anywhere ----------
+    var draftEl = null;
+
+    // the text goes in as textContent, after the page's own styles; an empty string takes the draft away
+    function draftCss(css) {
+        if (!draftEl) {
+            draftEl = document.createElement("style");
+            draftEl.id = "cw-ai-draft-css";
+            (document.head || root).appendChild(draftEl);
+        }
+        draftEl.textContent = typeof css === "string" ? css : "";
     }
 
     // ---- edit mode (Phase 2: click-to-edit) --------------------------------------------------------------
@@ -121,6 +135,7 @@
         if (d.type === "cw-preview:apply") apply(d);
         else if (d.type === "cw-preview:edit-on") editOn();
         else if (d.type === "cw-preview:edit-off") editOff();
+        else if (d.type === "cw-preview:css") draftCss(d.css);
     });
 
     // display-only guards run for the whole preview session (capture phase → before the page's own handlers)

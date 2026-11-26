@@ -22,21 +22,51 @@
     --cws-danger: var(--cw-danger, #c62828);
     --cws-warning: var(--cw-warning, #ef6c00);
     --cws-ink: var(--cw-dark, #22262e);
+    /* the primary lightened so it still reads as text on the dark colour (footer headings, links on a dark band) */
+    --cws-primary-on-dark: color-mix(in srgb, var(--cws-primary) 65%, #fff);
 
-    /* navigation bar — default is a clean light bar (dark text, accent hover); the CW.Theme.Standard plugin can override these via Head.cshtml */
+    /* The surface tokens below default to the light look. The CW.Theme.Standard plugin's styles (header, navigation
+       bar, footer, home categories band) override them from Head.cshtml; a store's Custom CSS can too (html:root). */
+
+    /* header: the tinted top bar and the main row (logo, search) */
+    --cws-header-upper-bg: var(--cws-primary-tint);
+    --cws-header-bg: #fff;
+    --cws-header-fg: var(--cws-ink);
+    --cws-header-bleed: transparent; /* the main row's colour beyond the container */
+
+    /* navigation bar — default is a clean light bar (dark text, accent hover); the dark and brand bars span the window */
     --cws-nav-bg: transparent;
     --cws-nav-fg: var(--cws-ink);
     --cws-nav-hover-bg: transparent;
     --cws-nav-hover-fg: var(--cws-primary);
     --cws-nav-item-bg: #f5f5f5;
     --cws-nav-divider: #ddd;
+    --cws-nav-border: var(--cws-border);
+
+    /* footer: link columns and the bottom (legal) bar */
+    --cws-footer-bg: #fff;
+    --cws-footer-fg: var(--cws-muted);
+    --cws-footer-link-hover: var(--cws-primary);
+    --cws-footer-title: var(--cws-ink);
+    --cws-footer-icon: var(--cws-ink);
+    --cws-footer-divider: var(--cws-border);
+    --cws-newsletter-divider: transparent;
+    --cws-legal-bg: #f2f3f5;
+    --cws-legal-fg: var(--cws-muted);
+
+    /* home page featured categories: no band by default */
+    --cws-home-band-bg: transparent;
+    --cws-home-band-fg: var(--cws-ink);
+    --cws-home-band-accent: var(--cws-primary);
+    --cws-home-band-pad: 0;
 
     --cws-bg: #ffffff;
     --cws-muted: #6b7280;
     --cws-border: #e6e8ec;
 
-    --cws-font: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --cws-radius: 8px;
+    /* font and corner radius follow the CW.ThemeCore settings (--cw-font, --cw-radius) when set */
+    --cws-font: var(--cw-font, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+    --cws-radius: var(--cw-radius, 8px);
     /* button radius — driven by the CW.ThemeCore "Button radius" knob (--cw-btn-radius); falls back to 5px */
     --cws-radius-sm: var(--cw-btn-radius, 5px);
     --cws-shadow: 0 2px 8px rgba(20, 23, 28, .07);
@@ -73,14 +103,20 @@ a:hover { color: var(--cws-primary-dark); }
 .cw-header { padding: 0; }
 .cw-header .cw-header-container { max-width: var(--cws-container); margin: 0 auto; padding: 0 20px; }
 /* upper: slim tinted bar, selectors left / links right; individual wrappers transparent (bar owns the tint) */
-.cw-header .header-upper { background: var(--cws-primary-tint); border-bottom: 1px solid var(--cws-border); }
+.cw-header .header-upper { background: var(--cws-header-upper-bg); border-bottom: 1px solid var(--cws-border); }
 /* full-width so the links (Register/Login/Wishlist/Go to cart) reach the right edge of the tinted
    bar instead of stopping at the centered container edge (which left a gap of blue on the right). */
 .cw-header .header-upper-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 38px; max-width: none !important; padding-right: 8px; }
 .cw-header .header-upper .header-selectors-wrapper,
 .cw-header .header-upper .header-links-wrapper { background: transparent; display: flex; align-items: center; gap: 14px; }
-/* lower: white main row — logo left, search grows */
-.cw-header .header-lower { background: #fff; padding: 16px 0; }
+/* lower: main row (white by default, the store's dark colour with the dark header style) — logo left, search grows */
+.cw-header .header-lower { background: var(--cws-header-bg); color: var(--cws-header-fg); padding: 16px 0; position: relative; z-index: 0; }
+/* the row's colour carried out to the window edges (the header itself is container-wide), the same way as the
+   navigation bar's; --cws-header-bleed is transparent unless a header style sets it */
+.cw-header .header-lower::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    border-image: linear-gradient(var(--cws-header-bleed) 0 0) fill 0 / 0 / 0 100vmax;
+}
 .cw-header .header-lower-inner { display: flex; align-items: center; gap: 28px; }
 .cw-header .header-lower .header-logo { flex: 0 0 auto; margin: 0; }
 .cw-header .header-lower .search-box.store-search-box { flex: 1 1 auto; max-width: 620px; }
@@ -125,6 +161,7 @@ a:hover { color: var(--cws-primary-dark); }
 /* search */
 .search-box .search-box-text,
 .search-box input[type="text"] {
+    background: #fff; /* stays white on a dark header row */
     border: 1px solid var(--cws-border);
     border-radius: var(--cws-radius) 0 0 var(--cws-radius);
     padding: 11px 14px; height: auto;
@@ -167,9 +204,21 @@ a:hover { color: var(--cws-primary-dark); }
 /* ========================= MAIN NAVIGATION BAR ====================== */
 .header-menu {
     background: var(--cws-nav-bg);
-    border-top: 1px solid var(--cws-border);
-    border-bottom: 1px solid var(--cws-border);
-    margin: 6px auto;
+    border-top: 1px solid var(--cws-nav-border);
+    border-bottom: 1px solid var(--cws-nav-border);
+    margin: var(--cws-nav-margin, 6px) auto;
+}
+/* FULL-WIDTH BANDS (this bar, the dark header row, the home categories band): the background is carried out to the
+   window edges by a fill-only border-image with a 100vmax horizontal outset, on a ::before behind the content
+   (z-index -1; the base makes .header-menu its own stacking context). An outset adds no scrollable width, and its edges
+   are drawn like a background's. Not a box-shadow trimmed with clip-path: clip-path edges are anti-aliased, and on a
+   screen with a fractional pixel ratio (125% scaling) the trimmed edge blended with the white page into a faint line
+   between two bands. Invisible while the colour is transparent (the light defaults). */
+.header-menu::before {
+    /* -1px top and bottom: cover the bar's 1px borders too (transparent with a dark or brand bar), or the page shows
+       through as a white line along both edges */
+    content: ""; position: absolute; inset: -1px 0; z-index: -1; pointer-events: none;
+    border-image: linear-gradient(var(--cws-nav-bg) 0 0) fill 0 / 0 / 0 100vmax;
 }
 /* nop 4.9 menu is a BEM structure: .menu > .menu__item > a.menu__link (no ul/li).
    The base gives .menu__item padding:0 20px, making items wide enough to wrap onto 2 rows —
@@ -329,6 +378,31 @@ a:hover { color: var(--cws-primary-dark); }
     background-color: #fff; transform: scale(1.08);
 }
 
+/* quantity box with -/+ (CW.Theme.Standard "Quantity box with -/+"): on product cards before the add-to-cart button
+   (Views/Shared/_ProductBox.cshtml) and around the product page's quantity field (Views/Product/_AddToCart.cshtml).
+   -/+ in the store's success colour around a narrow field; 44 px tall on cards, 52 px on the product page */
+.cw-qty { display: inline-flex; align-items: stretch; flex: 0 0 auto; height: 44px; vertical-align: middle; }
+.add-to-cart-panel .cw-qty { height: 52px; }
+.cw-qty .cw-qty-minus,
+.cw-qty .cw-qty-plus {
+    width: 30px; padding: 0; border: 0; cursor: pointer;
+    height: auto; align-self: stretch; /* the base fixes card buttons at 40 px; these take the box's height, as the field does */
+    background: var(--cws-success); color: #fff; font-size: 18px; font-weight: 700; line-height: 1;
+    transition: filter var(--cws-transition);
+}
+.cw-qty .cw-qty-minus:hover, .cw-qty .cw-qty-plus:hover { filter: brightness(.9); }
+.cw-qty .cw-qty-minus { border-radius: var(--cws-radius-sm) 0 0 var(--cws-radius-sm); }
+.cw-qty .cw-qty-plus { border-radius: 0 var(--cws-radius-sm) var(--cws-radius-sm) 0; }
+/* input.cw-qty-input: one class more than the product page's ".add-to-cart-panel .qty-input" rule */
+.cw-qty input.cw-qty-input {
+    width: 44px; height: auto; margin: 0; padding: 0; text-align: center; font-size: 14px;
+    border: 1px solid var(--cws-success); border-left: 0; border-right: 0; border-radius: 0;
+    -moz-appearance: textfield; appearance: textfield;
+}
+.add-to-cart-panel .cw-qty input.cw-qty-input { width: 52px; }
+.cw-qty input.cw-qty-input::-webkit-inner-spin-button,
+.cw-qty input.cw-qty-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
 /* product ribbon-ish marks */
 .item-box .product-item .picture .discount-percentage,
 .item-box .product-item .picture .save-percentage {
@@ -398,13 +472,14 @@ input:focus, select:focus, textarea:focus {
 /* =============================== FOOTER ============================= */
 /* CW.Standard footer (Voyage-style): light column area, dark newsletter band,
    centered social row, light-gray legal bar. All scoped under .cw-footer. */
-.cw-footer { background: #fff; color: var(--cws-muted); margin-top: 40px; }
+.cw-footer { background: var(--cws-footer-bg); color: var(--cws-footer-fg); margin-top: 40px; }
 .cw-footer .cw-footer-container { max-width: var(--cws-container); margin: 0 auto; padding: 0 20px; }
-.cw-footer a { color: var(--cws-muted); }
-.cw-footer a:hover { color: var(--cws-primary); text-decoration: none; }
+.cw-footer a { color: var(--cws-footer-fg); }
+.cw-footer a:hover { color: var(--cws-footer-link-hover); text-decoration: none; }
 
 /* --- dark newsletter band --- */
-.cw-footer-newsletter { background: var(--cws-ink); padding: 42px 0; }
+/* the divider is an inset shadow, not a border, so the band keeps its height when there is none (the light default) */
+.cw-footer-newsletter { background: var(--cws-ink); padding: 42px 0; box-shadow: inset 0 -1px 0 var(--cws-newsletter-divider); }
 .cw-footer-newsletter .cw-newsletter-inner { text-align: center; }
 .cw-footer-newsletter .newsletter { max-width: 520px; margin: 0 auto; }
 .cw-footer-newsletter .newsletter .title { margin: 0 0 18px; }
@@ -430,7 +505,7 @@ input:focus, select:focus, textarea:focus {
 .cw-footer-blocks .footer-navigation { display: contents; } /* footer-menu columns join the flex row */
 .cw-footer-blocks .footer-block, .cw-footer-blocks .footer-menu { flex: 1 1 160px; min-width: 150px; }
 .cw-footer .footer-block .title, .cw-footer .footer-menu__title {
-    color: var(--cws-ink); font-weight: 700; font-size: 15px; margin: 0 0 16px; cursor: default;
+    color: var(--cws-footer-title); font-weight: 700; font-size: 15px; margin: 0 0 16px; cursor: default;
 }
 .cw-footer .footer-block .list, .cw-footer .footer-menu__list { list-style: none; margin: 0; padding: 0; }
 .cw-footer .cw-footer-blocks .footer-block { text-align: left; }
@@ -443,9 +518,9 @@ input:focus, select:focus, textarea:focus {
 .cw-footer-social .networks li { margin: 0; }
 .cw-footer-social .networks a {
     display: inline-flex; align-items: center; justify-content: center;
-    color: var(--cws-ink); transition: color var(--cws-transition), transform var(--cws-transition);
+    color: var(--cws-footer-icon); transition: color var(--cws-transition), transform var(--cws-transition);
 }
-.cw-footer-social .networks a:hover { color: var(--cws-primary); transform: translateY(-2px); }
+.cw-footer-social .networks a:hover { color: var(--cws-footer-link-hover); transform: translateY(-2px); }
 .cw-footer-social .networks a svg { width: 22px; height: 22px; fill: currentColor; display: block; }
 .cw-footer-social .networks .sr-only {
     position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -453,8 +528,9 @@ input:focus, select:focus, textarea:focus {
 }
 
 /* --- compact light-gray legal bar --- */
-.cw-footer-lower { background: #f2f3f5; border-top: 1px solid var(--cws-border); padding: 6px 0; margin-top: 24px; }
-.cw-footer-legal { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; font-size: 10px; line-height: 1.4; color: var(--cws-muted); }
+.cw-footer-lower { background: var(--cws-legal-bg); border-top: 1px solid var(--cws-footer-divider); padding: 6px 0; margin-top: 24px; }
+.cw-footer .cw-footer-lower a, .cw-footer .cw-footer-lower a:hover { color: inherit; }
+.cw-footer-legal { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; font-size: 10px; line-height: 1.4; color: var(--cws-legal-fg); }
 .cw-footer-legal .cw-legal-right { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; }
 .cw-footer-legal .footer-powered-by, .cw-footer-legal .footer-disclaimer, .cw-footer-legal .footer-tax-shipping { font-size: 10px; }
 
@@ -468,8 +544,15 @@ input:focus, select:focus, textarea:focus {
 
 /* Featured Categories (CW override markup: title, image, name below, "View all") */
 .cw-featured-categories { text-align: center; margin: 36px 0; }
+/* the optional dark band (CW.Theme.Standard "Home categories on a dark band"): its background carried to the window
+   edges the same way as the navigation bar's; transparent and unpadded by default */
+.cw-featured-categories { position: relative; z-index: 0; padding: var(--cws-home-band-pad); }
+.cw-featured-categories::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    border-image: linear-gradient(var(--cws-home-band-bg) 0 0) fill 0 / 0 / 0 100vmax;
+}
 .cw-featured-categories .cw-section-title {
-    font-size: 30px; font-weight: 800; color: var(--cws-ink); margin: 0 0 28px;
+    font-size: 30px; font-weight: 800; color: var(--cws-home-band-fg); margin: 0 0 28px;
 }
 .cw-featured-categories .item-grid {
     display: grid !important;
@@ -494,10 +577,10 @@ input:focus, select:focus, textarea:focus {
     max-width: none; object-fit: cover;
 }
 .cw-featured-categories .item-box .title { margin: 16px 0 6px; }
-.cw-featured-categories .item-box .title a { color: var(--cws-ink); font-weight: 700; font-size: 18px; }
-.cw-featured-categories .item-box .title a:hover { color: var(--cws-primary); }
+.cw-featured-categories .item-box .title a { color: var(--cws-home-band-fg); font-weight: 700; font-size: 18px; }
+.cw-featured-categories .item-box .title a:hover { color: var(--cws-home-band-accent); }
 .cw-featured-categories .cw-view-all a {
-    color: var(--cws-primary); font-weight: 600; text-decoration: none;
+    color: var(--cws-home-band-accent); font-weight: 600; text-decoration: none;
     border-bottom: 1px solid currentColor; padding-bottom: 2px;
 }
 .cw-featured-categories .cw-view-all a:hover { filter: brightness(0.9); }
@@ -579,6 +662,20 @@ input:focus, select:focus, textarea:focus {
 .product-details-page .attribute-squares .attribute-square-container,
 .product-details-page .color-squares .color-square-container { border-radius: var(--cws-radius-sm); }
 
+/* ============================ PAGE WIDTH ============================
+   The base fixes the page at 980 px (1001 px screens and up) and 1200 px (1367 px and up), with a 25% / 73% side and
+   content split. The fallbacks below repeat those values exactly; the CW.Theme.Standard "Wide" page width sets
+   --cws-page-width (and --cws-container for the header and footer rows, and a narrower side column) from Head.cshtml. */
+@media (min-width: 1001px) {
+    .master-wrapper-content, .header { width: var(--cws-page-width, 980px); }
+    .header-menu { width: var(--cws-page-width, 92.5%); max-width: var(--cws-page-width, 1200px); }
+    .side-2 { width: var(--cws-side-width, 25%); }
+    .center-2 { width: var(--cws-center-width, 73%); }
+}
+@media (min-width: 1367px) {
+    .master-wrapper-content, .header { width: var(--cws-page-width, 1200px); }
+}
+
 /* ===================== LAYOUT SYSTEM (per-store, per-section) ==========
    Product details: "one-column" layout (manifest product → one-column → class
    cw-product--one-col, placed on <html> by CW.ThemeCore). Neutralises the base
@@ -606,6 +703,78 @@ input:focus, select:focus, textarea:focus {
 .cw-catalog--compact .category-page .item-box { margin-bottom: 16px; }
 .cw-catalog--compact .category-page .item-box .add-info { padding-bottom: 10px; }
 .cw-catalog--compact .category-page .item-box .product-title { min-height: 0; }
+
+/* Catalog: "centred" — flat white product cards with everything centred (picture, title, price, buttons), and
+   subcategories as tiles: a tinted tile around a white picture box with the name under it. Applies wherever the
+   product grid and subcategory grid appear (category, manufacturer, search, home lists). */
+.cw-catalog--centred { --cws-tile-bg: #f3f3f3; }
+.cw-catalog--centred .item-box .product-item {
+    background: #fff; border: 1px solid rgba(0, 0, 0, .15); box-shadow: none; text-align: center;
+}
+.cw-catalog--centred .item-box .product-item:hover { transform: none; box-shadow: var(--cws-shadow-hover); }
+.cw-catalog--centred .item-box .product-item:hover .picture img { transform: none; }
+.cw-catalog--centred .product-grid .item-box .picture { padding: 15px 20px 0; background: #fff; }
+.cw-catalog--centred .product-grid .item-box .picture a::before { padding-top: 80%; } /* a little shorter than square */
+.cw-catalog--centred .product-grid .item-box .picture img { object-fit: contain; }
+.cw-catalog--centred .item-box .details { padding: 12px 20px 0; align-items: center; }
+.cw-catalog--centred .item-box .product-title { font-size: 16px; line-height: 1.55; }
+.cw-catalog--centred .item-box .product-rating-box,
+.cw-catalog--centred .item-box .add-info { width: 100%; }
+.cw-catalog--centred .item-box .product-rating-box .rating { margin: 0 auto; }
+.cw-catalog--centred .item-box .prices { justify-content: center; }
+.cw-catalog--centred .item-box .prices .actual-price { font-size: 20px; font-weight: 700; }
+.cw-catalog--centred .item-box .buttons { justify-content: center; }
+/* the cards are narrower four to a row: a compact add-to-cart that stays on one line */
+.cw-catalog--centred .item-box .product-box-add-to-cart-button {
+    padding: 10px 14px; font-size: 13px; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+/* a cart icon before the button's text (the text is in a span, _ProductBox.cshtml) */
+.cw-catalog--centred .item-box .product-box-add-to-cart-button::before {
+    content: ""; flex: 0 0 16px; width: 16px; height: 16px; background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 18c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.6-1.35 2.4c-.16.3-.25.6-.25 1 0 1.1.9 2 2 2h12v-2H7.4c-.14 0-.25-.1-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.4-.4 1.75-1l3.58-6.5A1 1 0 0 0 20 4H5.2l-.94-2H1zm16 16c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 18c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.6-1.35 2.4c-.16.3-.25.6-.25 1 0 1.1.9 2 2 2h12v-2H7.4c-.14 0-.25-.1-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.4-.4 1.75-1l3.58-6.5A1 1 0 0 0 20 4H5.2l-.94-2H1zm16 16c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* the wishlist as an outlined star at the top right of the picture, filled in the primary colour on hover */
+.cw-catalog--centred .item-box .product-item { position: relative; }
+.cw-catalog--centred .item-box .buttons .add-to-wishlist-button {
+    position: absolute; top: 10px; right: 10px; z-index: 1;
+    width: 32px; height: 32px; flex: none;
+    background: transparent !important; border: 0 !important; box-shadow: none;
+}
+.cw-catalog--centred .item-box .buttons .add-to-wishlist-button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z'/%3E%3C/svg%3E");
+}
+.cw-catalog--centred .item-box .buttons .add-to-wishlist-button:hover {
+    background: transparent !important; transform: none; box-shadow: none;
+}
+.cw-catalog--centred .item-box .buttons .add-to-wishlist-button:hover::before { background-color: var(--cws-primary); }
+.cw-catalog--centred .item-box .sku { color: var(--cws-muted); font-size: 13px; margin: 4px 0 8px; }
+.cw-catalog--centred .sub-category-grid .item-box .sub-category-item,
+.cw-catalog--centred .manufacturer-grid .item-box .manufacturer-item {
+    background: var(--cws-tile-bg); border: 0; box-shadow: none; padding: 20px; text-align: center;
+}
+.cw-catalog--centred .sub-category-grid .item-box .sub-category-item:hover { transform: none; box-shadow: var(--cws-shadow); }
+.cw-catalog--centred .sub-category-grid .item-box .picture,
+.cw-catalog--centred .manufacturer-grid .item-box .picture {
+    background: #fff; border-radius: var(--cws-radius); margin: 0 0 15px; order: 1;
+}
+.cw-catalog--centred .sub-category-grid .item-box .picture img { object-fit: contain; padding: 10%; }
+.cw-catalog--centred .sub-category-grid .item-box .title,
+.cw-catalog--centred .manufacturer-grid .item-box .title {
+    order: 2; margin: 0; padding: 0; background: none; font-size: 15px; font-weight: 600;
+}
+.cw-catalog--centred .sub-category-grid .item-box .title a { color: var(--cws-ink); }
+.cw-catalog--centred .sub-category-grid .item-box .title a:hover { color: var(--cws-primary); }
+/* four to a row on desktop screens (the base's catalogue has three; its home and cart lists already have four);
+   the subcategory grid is floated, so its row breaks move from every 3rd to every 4th tile */
+@media (min-width: 1001px) {
+    .cw-catalog--centred .product-grid .item-grid > .item-box,
+    .cw-catalog--centred .sub-category-grid .item-box { width: 24%; margin: 0 .5% 20px; }
+    .cw-catalog--centred .sub-category-grid .item-box:nth-child(3n+1) { clear: none; }
+    .cw-catalog--centred .sub-category-grid .item-box:nth-child(4n+1) { clear: both; }
+}
 
 /* Checkout (one page): "centred" — narrower, centred checkout column (default "standard" is full width). */
 .cw-checkout--centered .checkout-page {

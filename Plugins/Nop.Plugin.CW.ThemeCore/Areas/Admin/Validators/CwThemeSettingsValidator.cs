@@ -1,5 +1,6 @@
 using FluentValidation;
 using Nop.Plugin.CW.ThemeCore.Areas.Admin.Models;
+using Nop.Plugin.CW.ThemeCore.Domain.Fonts;
 using Nop.Services.Localization;
 using Nop.Web.Framework.Validators;
 
@@ -47,5 +48,14 @@ public class CwThemeSettingsValidator : BaseNopValidator<CwThemeSettingsModel>
         RuleFor(m => m.ButtonRadius)
             .InclusiveBetween(0, 999)
             .WithMessageAwait(localizationService.GetResourceAsync("Plugins.CW.ThemeCore.Fields.ButtonRadius.Invalid"));
+
+        RuleFor(m => m.CornerRadius)
+            .InclusiveBetween(0, CwThemeCoreDefaults.MaxCornerRadius)
+            .WithMessageAwait(localizationService.GetResourceAsync("Plugins.CW.ThemeCore.Fields.CornerRadius.Invalid"));
+
+        RuleFor(m => m.FontFamily)
+            .Must(key => CwFontCatalogue.Find(key) is not null)
+            .When(m => !string.IsNullOrWhiteSpace(m.FontFamily))
+            .WithMessageAwait(localizationService.GetResourceAsync("Plugins.CW.ThemeCore.Fields.FontFamily.Invalid"));
     }
 }

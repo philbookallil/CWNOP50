@@ -55,12 +55,21 @@ public class CwCssSanitizerTests
     #region Always blocked
 
     [Test]
-    public void Angle_brackets_are_removed_so_the_css_cannot_close_its_style_element()
+    public void Opening_angle_brackets_are_removed_so_the_css_cannot_close_its_style_element()
     {
         var result = Sanitize("a{}</style><script>alert(1)</script>");
 
-        result.Css.Should().NotContain("<").And.NotContain(">");
+        result.Css.Should().NotContain("<").And.NotContain("</style").And.NotContain("<script");
         result.Warnings.Should().ContainSingle();
+    }
+
+    [Test]
+    public void The_child_combinator_is_kept()
+    {
+        var result = Sanitize(".list li.active > a { color: red; }");
+
+        result.Css.Should().Contain(".list li.active > a");
+        result.Warnings.Should().BeEmpty();
     }
 
     [TestCase("@import url('https://evil.example/x.css');")]

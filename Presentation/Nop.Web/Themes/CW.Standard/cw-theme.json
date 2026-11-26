@@ -17,6 +17,46 @@
     { "selector": ".header-menu, .top-menu, .menu__link", "region": "nav" },
     { "selector": "a", "region": "link" }
   ],
+  "aiCatalogue": {
+    "tokens": [
+      { "name": "--cws-radius", "description": "Corner radius of cards and panels, e.g. 12px" },
+      { "name": "--cws-shadow", "description": "Shadow of cards and panels" },
+      { "name": "--cws-shadow-hover", "description": "Shadow of a card under the pointer" },
+      { "name": "--cws-font", "description": "Body font stack. The store's Font setting fills it; any other font must be a system font, no web fonts" },
+      { "name": "--cws-border", "description": "Colour of borders and divider lines" },
+      { "name": "--cws-muted", "description": "Colour of secondary text" },
+      { "name": "--cws-container", "description": "Maximum width of the header and footer content, e.g. 1200px" },
+      { "name": "--cws-nav-bg", "description": "Background of the main navigation bar" },
+      { "name": "--cws-nav-fg", "description": "Text colour of the main navigation bar" },
+      { "name": "--cws-header-bg", "description": "Background of the header's main row (logo and search)" },
+      { "name": "--cws-header-upper-bg", "description": "Background of the slim bar above the header (account links, cart)" },
+      { "name": "--cws-footer-bg", "description": "Background of the footer's link columns" },
+      { "name": "--cws-footer-fg", "description": "Text and link colour in the footer's link columns" },
+      { "name": "--cws-footer-title", "description": "Colour of the footer's column headings" },
+      { "name": "--cws-legal-bg", "description": "Background of the bottom bar of the footer (copyright)" },
+      { "name": "--cws-legal-fg", "description": "Text colour of the bottom bar of the footer" },
+      { "name": "--cws-home-band-bg", "description": "Background of the band behind the home page's featured categories" }
+    ],
+    "selectors": [
+      { "selector": ".cw-header", "description": "Site header: account links, logo and search" },
+      { "selector": ".search-box", "description": "Search field and its button, in the header" },
+      { "selector": ".header-menu", "description": "Main navigation bar" },
+      { "selector": ".menu__link", "description": "A link in the main navigation bar" },
+      { "selector": ".page-title", "description": "Title block at the top of a page" },
+      { "selector": ".breadcrumb", "description": "Breadcrumb trail above a category or product" },
+      { "selector": ".block", "description": "Side panel beside the content: categories, account menu, recently viewed" },
+      { "selector": ".item-box", "description": "Card of a product or category in a grid" },
+      { "selector": ".product-title", "description": "Product name on a card" },
+      { "selector": ".button-1", "description": "Primary button" },
+      { "selector": ".button-2", "description": "Secondary button" },
+      { "selector": ".cart", "description": "Table of items in the shopping cart and order summary" },
+      { "selector": ".totals", "description": "Totals panel of the cart" },
+      { "selector": ".opc", "description": "One-page checkout" },
+      { "selector": ".step-title", "description": "Title strip of a checkout step" },
+      { "selector": ".cw-footer", "description": "Site footer" },
+      { "selector": ".cw-footer-newsletter", "description": "Newsletter band at the top of the footer" }
+    ]
+  },
   "sections": [
     {
       "key": "home",
@@ -33,7 +73,8 @@
       "default": "roomy",
       "layouts": [
         { "key": "roomy", "title": "Roomy grid", "type": "css-class", "cssClass": "", "wireframe": "grid-2" },
-        { "key": "compact", "title": "Compact grid", "type": "css-class", "cssClass": "cw-catalog--compact", "wireframe": "grid-3" }
+        { "key": "compact", "title": "Compact grid", "type": "css-class", "cssClass": "cw-catalog--compact", "wireframe": "grid-3" },
+        { "key": "centred", "title": "Centred cards (subcategories as tiles)", "type": "css-class", "cssClass": "cw-catalog--centred", "wireframe": "grid-centred" }
       ]
     },
     {

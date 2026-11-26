@@ -39,6 +39,18 @@ public static class CwThemeCoreDefaults
     /// <summary>Button corner radius token (value like "8px"), consumed by themes for button shape.</summary>
     public const string CssVarButtonRadius = "--cw-btn-radius";
 
+    /// <summary>Corner radius of cards and panels (value like "16px"), consumed by themes.</summary>
+    public const string CssVarRadius = "--cw-radius";
+
+    /// <summary>Font stack of the store's chosen font (value like "Poppins", fallbacks), consumed by themes.</summary>
+    public const string CssVarFont = "--cw-font";
+
+    /// <summary>Largest corner radius the admin accepts, in px.</summary>
+    public const int MaxCornerRadius = 48;
+
+    /// <summary>Public path of the shipped fonts; a font's files are in its key's folder.</summary>
+    public const string FontsPath = "/Plugins/CW.ThemeCore/Content/Fonts";
+
     #endregion
 
     #region Layout system (per-store, per-section layout selection)

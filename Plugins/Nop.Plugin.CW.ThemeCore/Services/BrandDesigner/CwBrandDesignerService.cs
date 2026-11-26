@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Nop.Core;
+using Nop.Plugin.CW.ThemeCore.Domain;
 using Nop.Plugin.CW.ThemeCore.Domain.BrandDesigner;
 using Nop.Plugin.CW.ThemeCore.Services.BrandDesigner.Ai;
 using Nop.Services.Localization;
@@ -26,6 +27,7 @@ public class CwBrandDesignerService : ICwBrandDesignerService
     private readonly ICwBrandAiClientResolver _clientResolver;
     private readonly ICwBrandAiLimiter _limiter;
     private readonly ICwBrandAiSettingsService _aiSettingsService;
+    private readonly ICwCssSanitizer _cssSanitizer;
     private readonly ILocalizationService _localizationService;
     private readonly ILogger _logger;
     private readonly IStoreContext _storeContext;
@@ -41,6 +43,7 @@ public class CwBrandDesignerService : ICwBrandDesignerService
         ICwBrandAiClientResolver clientResolver,
         ICwBrandAiLimiter limiter,
         ICwBrandAiSettingsService aiSettingsService,
+        ICwCssSanitizer cssSanitizer,
         ILocalizationService localizationService,
         ILogger logger,
         IStoreContext storeContext,
@@ -50,6 +53,7 @@ public class CwBrandDesignerService : ICwBrandDesignerService
         _clientResolver = clientResolver;
         _limiter = limiter;
         _aiSettingsService = aiSettingsService;
+        _cssSanitizer = cssSanitizer;
         _localizationService = localizationService;
         _logger = logger;
         _storeContext = storeContext;
@@ -76,6 +80,28 @@ public class CwBrandDesignerService : ICwBrandDesignerService
             $"scope {storeScope}, key {keySource}, {connection.Provider.Name}, model {connection.Model}, region {request.Region ?? "none"}, " +
             $"tokens {answer?.InputTokens}/{answer?.OutputTokens}/{answer?.CachedTokens}, {milliseconds} ms, {outcome}: " +
             prompt[..Math.Min(prompt.Length, AUDIT_PROMPT_LENGTH)]);
+    }
+
+    /// <summary>
+    /// Put the answer's CSS on the result as a draft: sanitized with every url() stripped, then cut down to the
+    /// theme's catalogue. What was removed is said in the notes. Without a catalogue, or for a tweak on a selected
+    /// element, CSS is not accepted at all, whatever the model sent.
+    /// </summary>
+    private async Task AddCssAsync(BrandGenerateResult result, string css, BrandAiRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(css) || request.Catalogue is null || BrandRegions.GetFields(request.Region) is not null)
+            return;
+
+        var sanitized = _cssSanitizer.Sanitize(css, CustomCssUrlPolicy.Block);
+        foreach (var warning in sanitized.Warnings)
+            result.Notes.Add(warning);
+
+        result.Css = BrandAiCssFilter.Apply(sanitized.Css, request.Catalogue, out var dropped);
+        if (dropped.Count > 0)
+        {
+            result.Notes.Add(string.Format(await _localizationService.GetResourceAsync("Plugins.CW.ThemeCore.Ai.Note.CssDropped"),
+                string.Join("; ", dropped)));
+        }
     }
 
     private async Task<BrandGenerateResult> GenerateWithAiAsync(BrandAiConnection connection, BrandAiRequest request, int storeScope)
@@ -108,6 +134,8 @@ public class CwBrandDesignerService : ICwBrandDesignerService
                     string.Join(", ", invalid)));
             }
 
+            await AddCssAsync(result, answer.Css, request);
+
             return result;
         }
         catch (BrandAiException e)
@@ -125,7 +153,7 @@ public class CwBrandDesignerService : ICwBrandDesignerService
 
     public IList<BrandPreset> GetPresets() => BrandPresets.All;
 
-    public async Task<BrandGenerateResult> GenerateAsync(string prompt, BrandStyle current, string region = null)
+    public async Task<BrandGenerateResult> GenerateAsync(string prompt, BrandStyle current, string region = null, BrandAiCatalogue catalogue = null)
     {
         //a vibe chip's whole point is a known result: free, instant, and no AI call
         var preset = BrandPresets.All.FirstOrDefault(p => string.Equals(p.Name, prompt?.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -140,7 +168,7 @@ public class CwBrandDesignerService : ICwBrandDesignerService
         if (string.IsNullOrWhiteSpace(prompt))
             return await ErrorAsync(BrandAiMessages.EmptyPrompt, connection);
 
-        return await GenerateWithAiAsync(connection, new BrandAiRequest(prompt.Trim(), current, region), storeScope);
+        return await GenerateWithAiAsync(connection, new BrandAiRequest(prompt.Trim(), current, region, catalogue), storeScope);
     }
 
     public BrandStyle Random() => _mock.Random();

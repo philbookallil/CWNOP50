@@ -46,6 +46,16 @@ Only changes to the **ThemeCore plugin itself** (C#) need a rebuild + app restar
 | `--cw-warning` | Warning | Warnings |
 | `--cw-dark` | Dark | Ink / dark surfaces (nav bar, footer) |
 
+The same page also sets **Button radius** (`--cw-btn-radius`), **Corner radius** (cards and panels, `--cw-radius`) and
+**Font** (one of the fonts shipped with ThemeCore, served by the store: `--cw-font` plus its `@font-face` rules).
+`CW.Standard` reads them through `--cws-radius-sm`, `--cws-radius` and `--cws-font`.
+
+**Surface styles (CW Standard theme page, per store, no code):** header Light / Dark, navigation bar Light / Dark /
+Brand, footer Light / Dark, and a dark band behind the home categories. They use the Primary and Dark colours above.
+`Head.cshtml` turns each into overrides of the surface tokens in `cw-brand.css` (`--cws-header-*`, `--cws-nav-*`,
+`--cws-footer-*`, `--cws-legal-*`, `--cws-home-band-*`), whose defaults are the light look — a new theme copied from
+CW.Standard keeps them working. Reach for these before Custom CSS; see `ThemeCore_Plugin_Reference.md` §4d.
+
 **"Don't apply accent colours" toggle:** when checked (per store), ThemeCore stops emitting the `--cw-*` block and the theme controls colour entirely (using its own fallbacks). Custom CSS is unaffected.
 
 ---

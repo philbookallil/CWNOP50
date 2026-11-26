@@ -270,11 +270,12 @@ public partial class CwCssSanitizer : ICwCssSanitizer
         //escaped letters (@\69mport, \75rl, \68ttps) are decoded, so every check below sees the keyword the browser sees
         css = DecodeEscapes(css, IsAsciiLetter);
 
-        //always-blocked: markup-breakout characters
-        if (css.Contains('<') || css.Contains('>'))
+        //always-blocked: '<', which is what markup needs to break out (</style>, <script>). '>' stays: it is CSS's
+        //child combinator (ul > li), and removing it silently turns such a selector into a descendant one
+        if (css.Contains('<'))
         {
-            css = css.Replace("<", string.Empty).Replace(">", string.Empty);
-            result.Warnings.Add("Removed '<' / '>' characters (not valid in CSS; markup-injection guard).");
+            css = css.Replace("<", string.Empty);
+            result.Warnings.Add("Removed '<' characters (markup-injection guard).");
         }
 
         //always-blocked: @import

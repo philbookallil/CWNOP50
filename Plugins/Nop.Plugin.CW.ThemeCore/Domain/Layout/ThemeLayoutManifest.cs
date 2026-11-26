@@ -1,3 +1,5 @@
+using Nop.Plugin.CW.ThemeCore.Domain.BrandDesigner;
+
 namespace Nop.Plugin.CW.ThemeCore.Domain.Layout;
 
 /// <summary>
@@ -27,6 +29,12 @@ public class ThemeLayoutManifest
     /// specific→general (the first match wins). Elements carrying <c>data-cw-style</c> take precedence over this.
     /// </summary>
     public List<ThemeRegionRule> RegionMap { get; set; } = new();
+
+    /// <summary>
+    /// Optional catalogue of what the AI assistant may write CSS for. Absent → the assistant changes colours and
+    /// button shape only for this theme.
+    /// </summary>
+    public BrandAiCatalogue AiCatalogue { get; set; }
 
     /// <summary>An empty manifest for a theme that ships none (or one that failed to parse).</summary>
     public static ThemeLayoutManifest Empty(string themeSystemName) => new()

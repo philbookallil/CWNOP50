@@ -25,8 +25,8 @@ public record BrandAiConnection
     public int OwnerStoreId { get; init; }
 }
 
-/// <summary>What the admin asked for.</summary>
-public record BrandAiRequest(string Prompt, BrandStyle Current, string Region);
+/// <summary>What the admin asked for. A catalogue means the answer may carry CSS, limited to what it lists.</summary>
+public record BrandAiRequest(string Prompt, BrandStyle Current, string Region, BrandAiCatalogue Catalogue = null);
 
 /// <summary>The model's answer, parsed but not yet validated.</summary>
 public record BrandAiAnswer
@@ -34,6 +34,9 @@ public record BrandAiAnswer
     public BrandStyle Style { get; init; }
 
     public string Summary { get; init; }
+
+    /// <summary>Extra CSS, exactly as the model wrote it.</summary>
+    public string Css { get; init; }
 
     public int? InputTokens { get; set; }
 

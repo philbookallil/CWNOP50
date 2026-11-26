@@ -39,6 +39,10 @@
     <Content Include="Content\BrandPreview\cw-preview-bridge.js">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
+    <!-- the shipped fonts (CwFontCatalogue): every woff2 and licence under Content\Fonts, so adding a font needs no entry here -->
+    <Content Include="Content\Fonts\**\*.woff2;Content\Fonts\**\OFL.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

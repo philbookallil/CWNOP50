@@ -28,22 +28,60 @@
 
     //Theme-specific options from the CW.Theme.Standard plugin (read by setting key, so the theme
     //doesn't depend on the plugin's types; falls back to defaults when the plugin isn't installed).
+    //Each option only overrides cw-brand.css tokens (whose defaults are the light look) with fixed strings below:
+    //the setting values pick a branch, they are never written into the page. Enums are stored by name.
     var storeId = (await storeContext.GetCurrentStoreAsync()).Id;
-    var darkNavBar = await settingService.GetSettingByKeyAsync("standardthemesettings.darknavbar", false, storeId, true);
+    var pageWidth = await settingService.GetSettingByKeyAsync("standardthemesettings.pagewidth", "Standard", storeId, true);
+    var headerStyle = await settingService.GetSettingByKeyAsync("standardthemesettings.headerstyle", "Light", storeId, true);
+    var navBarStyle = await settingService.GetSettingByKeyAsync("standardthemesettings.navbarstyle", "Light", storeId, true);
+    var footerStyle = await settingService.GetSettingByKeyAsync("standardthemesettings.footerstyle", "Light", storeId, true);
+    var homeCategoriesBand = await settingService.GetSettingByKeyAsync("standardthemesettings.homecategoriesband", false, storeId, true);
+    var quantityBox = await settingService.GetSettingByKeyAsync("standardthemesettings.quantitybox", false, storeId, true);
+
+    //the product box's quantity box (Views/Shared/_ProductBox.cshtml). Registered here, not in the product box: boxes
+    //also arrive by AJAX (catalogue paging), where a registration would go nowhere. Add (end of the list), not Append
+    //(which inserts at the front): the script needs jQuery and nop's AjaxCart to load first
+    if (quantityBox)
+    {
+        NopHtml.AddScriptParts(ResourceLocation.Footer, $"~/Themes/{themeName}/Content/js/cw-product-box.js");
+    }
     var squareCorners = await settingService.GetSettingByKeyAsync("standardthemesettings.squarecorners", false, storeId, true);
 
+    static bool Is(string value, string name) => string.Equals(value, name, StringComparison.OrdinalIgnoreCase);
+
     var themeOverrides = string.Empty;
+    //the page follows the window up to 1650 px, 15 px from each edge; the side column narrows so it keeps about its width
+    if (Is(pageWidth, "Wide"))
+        themeOverrides += "--cws-page-width:min(1650px, calc(100% - 30px));--cws-container:1650px;--cws-side-width:20%;--cws-center-width:78%;";
+    if (Is(headerStyle, "Dark"))
+        themeOverrides += "--cws-header-bg:var(--cws-ink);--cws-header-bleed:var(--cws-ink);--cws-header-fg:#fff;--cws-header-upper-bg:#fff;";
+    if (Is(footerStyle, "Dark"))
+        themeOverrides += "--cws-footer-bg:var(--cws-ink);--cws-footer-fg:rgba(255,255,255,.82);--cws-footer-link-hover:#fff;" +
+                          "--cws-footer-title:var(--cws-primary-on-dark);--cws-legal-bg:var(--cws-primary);--cws-legal-fg:#fff;" +
+                          "--cws-footer-icon:#fff;--cws-footer-divider:rgba(255,255,255,.12);--cws-newsletter-divider:rgba(255,255,255,.12);";
+    if (homeCategoriesBand)
+        themeOverrides += "--cws-home-band-bg:var(--cws-ink);--cws-home-band-fg:#fff;--cws-home-band-accent:var(--cws-primary-on-dark);--cws-home-band-pad:40px 0;";
     if (squareCorners)
-    {
         themeOverrides += "--cws-radius:0 !important;--cws-radius-sm:0 !important;";
-    }
-}
-@if (darkNavBar)
-{
+
     //desktop only: below this width the menu is a drawer on a white page, not a bar
-    <style>@@media (min-width:1001px){:root{--cws-nav-bg:var(--cws-ink) !important;--cws-nav-fg:#fff !important;--cws-nav-hover-bg:var(--cws-primary) !important;--cws-nav-hover-fg:#fff !important;--cws-nav-item-bg:transparent !important;--cws-nav-divider:rgba(255,255,255,.2) !important;}}</style>
+    var navBarOverrides = Is(navBarStyle, "Dark")
+        ? "--cws-nav-bg:var(--cws-ink);--cws-nav-hover-bg:var(--cws-primary);"
+        : Is(navBarStyle, "Brand")
+            ? "--cws-nav-bg:var(--cws-primary);--cws-nav-hover-bg:var(--cws-primary-dark);"
+            : string.Empty;
+    if (!string.IsNullOrEmpty(navBarOverrides))
+        navBarOverrides += "--cws-nav-fg:#fff;--cws-nav-hover-fg:#fff;--cws-nav-item-bg:transparent;--cws-nav-divider:rgba(255,255,255,.2);--cws-nav-border:transparent;--cws-nav-margin:0;";
+}
+@*
+    html:root, not :root: this block may come before cw-brand.css in the page, and the higher specificity lets it win
+    over the stylesheet's :root defaults without !important (so a store's Custom CSS can still override with html:root)
+*@
+@if (!string.IsNullOrEmpty(navBarOverrides))
+{
+    <style>@@media (min-width:1001px){html:root{@Html.Raw(navBarOverrides)}}</style>
 }
 @if (!string.IsNullOrEmpty(themeOverrides))
 {
-    <style>:root{@Html.Raw(themeOverrides)}</style>
+    <style>html:root{@Html.Raw(themeOverrides)}</style>
 }

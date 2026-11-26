@@ -41,6 +41,20 @@ public record CwThemeSettingsModel : BaseNopModel
     public int ButtonRadius { get; set; } = 8;
     public bool ButtonRadius_OverrideForStore { get; set; }
 
+    [NopResourceDisplayName("Plugins.CW.ThemeCore.Fields.CornerRadius")]
+    public int CornerRadius { get; set; }
+    public bool CornerRadius_OverrideForStore { get; set; }
+
+    [NopResourceDisplayName("Plugins.CW.ThemeCore.Fields.FontFamily")]
+    public string FontFamily { get; set; }
+    public bool FontFamily_OverrideForStore { get; set; }
+
+    /// <summary>The shipped fonts for the Font dropdown, with "Theme default" (empty value) first.</summary>
+    public IList<FontOptionModel> AvailableFonts { get; set; } = new List<FontOptionModel>();
+
+    /// <summary>CSS that loads every shipped font on the settings page, so each dropdown option shows in its own font.</summary>
+    public string FontPreviewCss { get; set; }
+
     [NopResourceDisplayName("Plugins.CW.ThemeCore.Fields.LogoPictureId")]
     [UIHint("Picture")]
     public int LogoPictureId { get; set; }
@@ -128,6 +142,14 @@ public record PreviewViewModel : BaseNopModel
     public string Key { get; set; }
     public string Title { get; set; }
     public string Html { get; set; }
+}
+
+/// <summary>One Font dropdown option: the setting value, the name shown and the CSS family it is drawn in (empty for the theme's).</summary>
+public record FontOptionModel : BaseNopModel
+{
+    public string Key { get; set; }
+    public string Name { get; set; }
+    public string Family { get; set; }
 }
 
 /// <summary>One "vibe" preset chip: its name (also the prompt) and its primary colour (hex, no '#') used as the chip fill.</summary>

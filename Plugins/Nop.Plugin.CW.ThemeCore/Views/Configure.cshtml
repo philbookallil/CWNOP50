@@ -25,6 +25,17 @@
                 "<rect class='wf-card' x='8' y='26' width='30' height='50' rx='2'/>" +
                 "<rect class='wf-card' x='45' y='26' width='30' height='50' rx='2'/>" +
                 "<rect class='wf-card' x='82' y='26' width='30' height='50' rx='2'/>",
+            "grid-centred" =>
+                "<rect class='wf-bar' x='8' y='8' width='104' height='10' rx='2'/>" +
+                "<rect class='wf-card' x='8' y='26' width='30' height='50' rx='2'/>" +
+                "<rect class='wf-card' x='45' y='26' width='30' height='50' rx='2'/>" +
+                "<rect class='wf-card' x='82' y='26' width='30' height='50' rx='2'/>" +
+                "<rect class='wf-line' x='14' y='58' width='18' height='4' rx='1'/>" +
+                "<rect class='wf-line' x='51' y='58' width='18' height='4' rx='1'/>" +
+                "<rect class='wf-line' x='88' y='58' width='18' height='4' rx='1'/>" +
+                "<rect class='wf-btn' x='16' y='66' width='14' height='6' rx='1'/>" +
+                "<rect class='wf-btn' x='53' y='66' width='14' height='6' rx='1'/>" +
+                "<rect class='wf-btn' x='90' y='66' width='14' height='6' rx='1'/>",
             "split" =>
                 "<rect class='wf-bar' x='8' y='8' width='104' height='10' rx='2'/>" +
                 "<rect class='wf-img' x='8' y='26' width='50' height='50' rx='2'/>" +
@@ -196,6 +207,38 @@
                             </div>
                         </div>
 
+                        <div class="form-group row">
+                            <div class="col-md-6">
+                                <nop-override-store-checkbox asp-for="CornerRadius_OverrideForStore" asp-input="CornerRadius" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                                <nop-label asp-for="CornerRadius" />
+                            </div>
+                            <div class="col-md-6">
+                                <div class="cw-radius-row">
+                                    <input type="range" id="CornerRadius_range" min="0" max="48" step="1" />
+                                    <nop-editor asp-for="CornerRadius" />
+                                </div>
+                                <span asp-validation-for="CornerRadius"></span>
+                            </div>
+                        </div>
+
+                        <div class="form-group row">
+                            <div class="col-md-6">
+                                <nop-override-store-checkbox asp-for="FontFamily_OverrideForStore" asp-input="FontFamily" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                                <nop-label asp-for="FontFamily" />
+                            </div>
+                            <div class="col-md-6">
+                                @* the shipped fonts are loaded on this page so each option is drawn in its own font *@
+                                <style>@Html.Raw(Model.FontPreviewCss)</style>
+                                <select asp-for="FontFamily" class="form-control cw-font-select">
+                                    @foreach (var font in Model.AvailableFonts)
+                                    {
+                                        <option value="@font.Key" style="@(string.IsNullOrEmpty(font.Family) ? null : $"font-family: \"{font.Family}\", sans-serif;")">@font.Name</option>
+                                    }
+                                </select>
+                                <span asp-validation-for="FontFamily"></span>
+                            </div>
+                        </div>
+
                     @if (Model.LayoutSections.Any())
                     {
                         <p class="text-muted">@T("Plugins.CW.ThemeCore.Configure.Layouts.Hint")</p>
@@ -204,7 +247,22 @@
                             <input type="hidden" asp-for="LayoutSections[i].SectionKey" />
                             <div class="form-group row">
                                 <div class="col-md-3">
-                                    <nop-override-store-checkbox asp-for="LayoutSections[i].OverrideForStore" asp-input="LayoutSections[i].SelectedLayoutKey" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                                    @*
+                                        Drawn by hand, not with nop-override-store-checkbox: that tag helper reads the box's state with
+                                        Html.CheckBox(name), which cannot look up a list item ("LayoutSections[1].OverrideForStore"), so the
+                                        box always rendered unticked and the next Save deleted the store's own layout. Same markup and
+                                        script hook as the tag helper's, shown only for a single store, as it does.
+                                    *@
+                                    @if (Model.ActiveStoreScopeConfiguration > 0)
+                                    {
+                                        var selectId = $"LayoutSections_{i}__SelectedLayoutKey";
+                                        <input type="checkbox" class="multi-store-override-option" value="true"
+                                               id="LayoutSections_@(i)__OverrideForStore" name="LayoutSections[@i].OverrideForStore"
+                                               checked="@Model.LayoutSections[i].OverrideForStore"
+                                               data-for-input-selector="#@selectId"
+                                               onclick="checkOverriddenStoreValue(this, '#@selectId')" />
+                                        <input type="hidden" name="LayoutSections[@i].OverrideForStore" value="false" />
+                                    }
                                     <label class="col-form-label">@Model.LayoutSections[i].Title</label>
                                 </div>
                                 <div class="col-md-9">
@@ -247,6 +305,21 @@
                             </button>
                             <small class="text-muted ml-2">Tip: press Ctrl+Enter to generate.</small>
                             <div id="cw-ai-status" class="cw-ai-status" role="status"></div>
+                            <div id="cw-ai-css-pane" class="cw-ai-css-pane" style="display: none;">
+                                <label class="cw-ai-label">@T("Plugins.CW.ThemeCore.Configure.AiAssistant.CssPane.Title")</label>
+                                <p class="cw-ai-hint text-muted">@T("Plugins.CW.ThemeCore.Configure.AiAssistant.CssPane.Hint")</p>
+                                <pre id="cw-ai-css-text" class="cw-ai-css-text"></pre>
+                                <button type="button" id="cw-ai-css-preview" class="btn btn-outline-primary btn-sm">
+                                    <i class="far fa-eye"></i> @T("Plugins.CW.ThemeCore.Configure.AiAssistant.CssPane.Preview")
+                                </button>
+                                <button type="button" id="cw-ai-css-append" class="btn btn-primary btn-sm">
+                                    <i class="fas fa-plus"></i> @T("Plugins.CW.ThemeCore.Configure.AiAssistant.CssPane.Append")
+                                </button>
+                                <button type="button" id="cw-ai-css-discard" class="btn btn-outline-secondary btn-sm">
+                                    @T("Plugins.CW.ThemeCore.Configure.AiAssistant.CssPane.Discard")
+                                </button>
+                                <div id="cw-ai-css-status" class="cw-ai-status" role="status"></div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -503,6 +576,8 @@
 
 <style>
     .cw-ai-status { margin-top: 8px; font-size: 13px; }
+    .cw-ai-css-pane { margin-top: 14px; padding: 12px; border: 1px solid #dee2e6; border-radius: 4px; background: #fafbfc; }
+    .cw-ai-css-text { max-height: 260px; overflow: auto; margin: 0 0 10px; padding: 10px; background: #fff; border: 1px solid #e6e8ec; font-size: 12px; white-space: pre-wrap; }
     .cw-ai-status[data-kind="error"] { color: #c62828; }
     .cw-ai-status[data-kind="ok"] { color: #2e7d32; }
     .cw-ai-status[data-kind="offline"], .cw-ai-status[data-kind="working"] { color: #6b7280; }
@@ -525,6 +600,7 @@
     .cw-radius-row { display: flex; align-items: center; gap: 12px; max-width: 200px; }
     .cw-radius-row input[type="range"] { flex: 1 1 auto; min-width: 0; padding: 0; margin: 0; }
     .cw-radius-row .form-control { flex: 0 0 72px; width: 72px; }
+    .cw-font-select { max-width: 260px; font-size: 16px; }
     .cw-ai-label { display: block; font-weight: 600; margin-bottom: 2px; color: #22262e; }
     .cw-ai-hint { margin-bottom: 8px; font-size: 13px; }
     .cw-designer-row { margin-top: 18px; }
@@ -620,6 +696,7 @@
      data-ai-failed="@T("Plugins.CW.ThemeCore.Configure.AiAssistant.Failed")"
      data-ai-saved="@T("Plugins.CW.ThemeCore.Configure.AiAssistant.Saved")"
      data-ai-test-ok="@T("Plugins.CW.ThemeCore.Configure.AiAssistant.TestOk")"
+     data-ai-css-locked="@T("Plugins.CW.ThemeCore.Configure.AiAssistant.CssPane.Locked")"
      data-refresh-token-url="@Url.Action("RefreshPreviewToken", "CwThemeCore")"
      data-live-enabled="@(Model.LivePreviewEnabled ? "true" : "false")"
      data-preview-store-id="@Model.PreviewStoreId"
@@ -660,6 +737,13 @@
             if (isNaN(n) || n < 0) n = 0;
             if (n > 999) n = 999;
             return n;
+        }
+        var cornerInput = document.getElementById('CornerRadius');
+        var cornerRange = document.getElementById('CornerRadius_range');
+        function currentCornerRadius() {
+            var n = parseInt(cornerInput && cornerInput.value, 10);
+            if (isNaN(n) || n < 0) n = 0;
+            return Math.min(n, parseInt(cornerRange && cornerRange.max, 10) || 48);
         }
         function applyRadiusToPreview() {
             var n = currentRadius();
@@ -797,7 +881,52 @@
             if (res.Summary) parts.push(res.Summary);
             (res.Notes || []).forEach(function (note) { parts.push(note); });
             setStatus($status, parts.join(' '), res.IsOffline ? 'offline' : 'ok');
+
+            //a new draft replaces the one in the pane; an answer without CSS leaves a pending draft alone
+            if (res.Css) setDraftCss(res.Css, res.Summary);
         }
+
+        // AI draft CSS: what the assistant proposed beyond the colours. It is reviewed here and reaches the store
+        // only if the admin appends it to Custom CSS and saves.
+        var $cssPane = $('#cw-ai-css-pane');
+        var $cssStatus = $('#cw-ai-css-status');
+        var draftCss = '', draftSummary = '', draftShown = false;
+
+        // also sent when the frame (re)loads, so a previewed draft survives a change of view
+        function postDraftCss() {
+            if (!liveReady || !liveFrame || !liveFrame.contentWindow || !storeOrigin) return;
+            try { liveFrame.contentWindow.postMessage({ type: 'cw-preview:css', css: draftShown ? draftCss : '' }, storeOrigin); } catch (e) { /* frame gone */ }
+        }
+
+        function setDraftCss(css, summary) {
+            draftCss = css || '';
+            draftSummary = summary || '';
+            draftShown = false;
+            $('#cw-ai-css-text').text(draftCss);
+            $('#cw-ai-css-preview').toggle(liveEnabled).removeClass('active');
+            setStatus($cssStatus, '', '');
+            $cssPane.toggle(!!draftCss);
+            postDraftCss();
+        }
+
+        $('#cw-ai-css-preview').on('click', function () {
+            draftShown = !draftShown;
+            $(this).toggleClass('active', draftShown);
+            postDraftCss();
+        });
+
+        $('#cw-ai-css-append').on('click', function () {
+            var area = document.getElementById('CustomCss');
+            if (!area || area.disabled) { setStatus($cssStatus, $cfg.data('aiCssLocked'), 'error'); return; }
+
+            var header = '/* AI, ' + new Date().toISOString().slice(0, 10) + ': ' + draftSummary.replace(/\*\//g, '') + ' */';
+            area.value = (area.value ? area.value.replace(/\s+$/, '') + '\n\n' : '') + header + '\n' + draftCss + '\n';
+            setDraftCss('', '');
+            area.scrollIntoView({ block: 'center' });
+            markChanged(area);
+        });
+
+        $('#cw-ai-css-discard').on('click', function () { setDraftCss('', ''); });
 
         function generate(prompt) {
             var $btn = $('#cw-brand-generate');
@@ -908,6 +1037,29 @@
             radiusRange.addEventListener('input', function () { radiusInput.value = radiusRange.value; refresh(); });
             radiusInput.addEventListener('input', refresh);
             radiusInput.addEventListener('change', refresh);
+        }
+
+        // corner radius: the same slider <-> number pairing; drives the live storefront preview
+        if (cornerRange && cornerInput) {
+            cornerRange.value = Math.min(currentCornerRadius(), parseInt(cornerRange.max, 10) || 24);
+            cornerRange.addEventListener('input', function () { cornerInput.value = cornerRange.value; refresh(); });
+            cornerInput.addEventListener('input', function () {
+                cornerRange.value = Math.min(currentCornerRadius(), parseInt(cornerRange.max, 10) || 24);
+                refresh();
+            });
+            cornerInput.addEventListener('change', refresh);
+        }
+
+        // font: draw the closed dropdown in the chosen font too (each option already is)
+        var fontSelect = document.getElementById('FontFamily');
+        function showSelectedFont() {
+            if (!fontSelect) return;
+            var option = fontSelect.options[fontSelect.selectedIndex];
+            fontSelect.style.fontFamily = option ? option.style.fontFamily : '';
+        }
+        if (fontSelect) {
+            fontSelect.addEventListener('change', showSelectedFont);
+            showSelectedFont();
         }
 
         // ---- Point-and-click element editor (scoped to the preview sandbox) ----
@@ -1169,6 +1321,9 @@
                 var v = normalize(el.value); if (hexRe.test(v)) t[map[id]] = '#' + v;
             });
             t['--cw-btn-radius'] = currentRadius() + 'px';
+            //0 = the theme's own radius: an empty value removes the draft property in the frame
+            var corner = currentCornerRadius();
+            t['--cw-radius'] = corner > 0 ? corner + 'px' : '';
             return t;
         }
         function buildLayout(name) {
@@ -1206,6 +1361,7 @@
                 if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
                 if (liveFallback) liveFallback.style.display = 'none';
                 postDraftToFrame();
+                postDraftCss();
                 if (editModeOn()) sendEditMode(true); // re-arm edit mode after a (re)load
             } else if (e.data.type === 'cw-preview:selected') {
                 if (!regionConfig[e.data.region]) return;

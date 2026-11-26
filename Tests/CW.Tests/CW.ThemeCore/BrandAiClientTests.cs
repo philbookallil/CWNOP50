@@ -298,5 +298,39 @@ public class BrandAiClientTests
         JsonNode.Parse(BrandAiPrompt.Schema)!["required"]!.AsArray().Should().HaveCount(3);
     }
 
+
+    [Test]
+    public void Without_a_catalogue_the_message_says_no_css()
+    {
+        BrandAiPrompt.UserMessage(Request()).Should().EndWith("CSS allowed: no");
+    }
+
+    [Test]
+    public void A_catalogue_is_listed_and_css_allowed()
+    {
+        var catalogue = new BrandAiCatalogue
+        {
+            Tokens = [new() { Name = "--cws-radius", Description = "Card radius" }],
+            Selectors = [new() { Selector = ".cw-footer", Description = "Site footer" }]
+        };
+
+        var message = BrandAiPrompt.UserMessage(Request() with { Catalogue = catalogue });
+
+        message.Should().Contain("CSS allowed: yes").And.Contain("--cws-radius — Card radius").And.Contain(".cw-footer — Site footer");
+    }
+
+    [Test]
+    public void A_selected_element_gets_no_css_even_with_a_catalogue()
+    {
+        var catalogue = new BrandAiCatalogue { Selectors = [new() { Selector = ".cw-footer", Description = "Site footer" }] };
+
+        BrandAiPrompt.UserMessage(Request("button") with { Catalogue = catalogue }).Should().EndWith("CSS allowed: no");
+    }
+
+    [Test]
+    public void The_answers_css_is_read()
+    {
+        BrandAiPrompt.ParseAnswer(STYLE.Replace("\"css\":\"\"", "\"css\":\".a { b: c; }\"")).Css.Should().Be(".a { b: c; }");
+    }
     #endregion
 }

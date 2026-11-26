@@ -5,6 +5,7 @@ using Nop.Core.Domain.Seo;
 using Nop.Core.Domain.Stores;
 using Nop.Plugin.CW.ThemeCore.Areas.Admin.Models;
 using Nop.Plugin.CW.ThemeCore.Domain.BrandDesigner;
+using Nop.Plugin.CW.ThemeCore.Domain.Fonts;
 using Nop.Plugin.CW.ThemeCore.Domain.Layout;
 using Nop.Plugin.CW.ThemeCore.Services;
 using Nop.Plugin.CW.ThemeCore.Services.BrandDesigner;
@@ -124,6 +125,8 @@ public class CwThemeCoreController : BasePluginController
             WarningColor = settings.WarningColor,
             DarkColor = settings.DarkColor,
             ButtonRadius = settings.ButtonRadius,
+            CornerRadius = settings.CornerRadius,
+            FontFamily = CwFontCatalogue.Find(settings.FontFamily)?.Key ?? string.Empty,
             LogoPictureId = settings.LogoPictureId,
             SecondLogoPictureId = settings.SecondLogoPictureId,
             SecondLogoLinkUrl = settings.SecondLogoLinkUrl,
@@ -143,6 +146,8 @@ public class CwThemeCoreController : BasePluginController
             model.WarningColor_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.WarningColor, storeScope);
             model.DarkColor_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.DarkColor, storeScope);
             model.ButtonRadius_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.ButtonRadius, storeScope);
+            model.CornerRadius_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.CornerRadius, storeScope);
+            model.FontFamily_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.FontFamily, storeScope);
             model.LogoPictureId_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.LogoPictureId, storeScope);
             model.SecondLogoPictureId_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.SecondLogoPictureId, storeScope);
             model.SecondLogoLinkUrl_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.SecondLogoLinkUrl, storeScope);
@@ -159,6 +164,7 @@ public class CwThemeCoreController : BasePluginController
         var manifest = previewTheme is null ? null : await _manifestService.GetManifestAsync(previewTheme);
 
         await PrepareLayoutSectionsAsync(model, previewTheme, manifest, storeScope);
+        await PrepareFontOptionsAsync(model);
 
         model.AiCard = await PrepareAiCardAsync(storeScope);
 
@@ -206,6 +212,8 @@ public class CwThemeCoreController : BasePluginController
         settings.WarningColor = NormalizeHex(model.WarningColor);
         settings.DarkColor = NormalizeHex(model.DarkColor);
         settings.ButtonRadius = Math.Clamp(model.ButtonRadius, 0, 999);
+        settings.CornerRadius = Math.Clamp(model.CornerRadius, 0, CwThemeCoreDefaults.MaxCornerRadius);
+        settings.FontFamily = CwFontCatalogue.Find(model.FontFamily)?.Key ?? string.Empty;
         settings.LogoPictureId = model.LogoPictureId;
         settings.SecondLogoPictureId = model.SecondLogoPictureId;
         settings.SecondLogoLinkUrl = model.SecondLogoLinkUrl;
@@ -221,6 +229,8 @@ public class CwThemeCoreController : BasePluginController
         await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.WarningColor, model.WarningColor_OverrideForStore, storeScope, false);
         await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.DarkColor, model.DarkColor_OverrideForStore, storeScope, false);
         await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.ButtonRadius, model.ButtonRadius_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.CornerRadius, model.CornerRadius_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.FontFamily, model.FontFamily_OverrideForStore, storeScope, false);
         await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.LogoPictureId, model.LogoPictureId_OverrideForStore, storeScope, false);
         await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.SecondLogoPictureId, model.SecondLogoPictureId_OverrideForStore, storeScope, false);
         await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.SecondLogoLinkUrl, model.SecondLogoLinkUrl_OverrideForStore, storeScope, false);
@@ -258,7 +268,12 @@ public class CwThemeCoreController : BasePluginController
     [CheckPermission(CwThemeCorePermissionConfigManager.MANAGE)]
     public async Task<IActionResult> GenerateBrand(BrandGenerateRequest request)
     {
-        return Json(await _brandDesigner.GenerateAsync(request?.Prompt, request?.Current, request?.Region));
+        //the scope's theme decides whether the AI may also propose CSS, and for what
+        var storeScope = await _storeContext.GetActiveStoreScopeConfigurationAsync();
+        var theme = await ResolveThemeForScopeAsync(storeScope);
+        var catalogue = theme is null ? null : (await _manifestService.GetManifestAsync(theme))?.AiCatalogue;
+
+        return Json(await _brandDesigner.GenerateAsync(request?.Prompt, request?.Current, request?.Region, catalogue));
     }
 
     /// <summary>A fresh random style ("Surprise me").</summary>
@@ -359,6 +374,30 @@ public class CwThemeCoreController : BasePluginController
     /// <summary>
     /// Strip a leading '#' and whitespace so colours are stored consistently as bare hex.
     /// </summary>
+    /// <summary>
+    /// The Font dropdown: "Theme default" then the shipped fonts, and the CSS that loads them all on this page so
+    /// each option is drawn in its own font
+    /// </summary>
+    private async Task PrepareFontOptionsAsync(CwThemeSettingsModel model)
+    {
+        model.AvailableFonts.Add(new FontOptionModel
+        {
+            Key = string.Empty,
+            Name = await _localizationService.GetResourceAsync("Plugins.CW.ThemeCore.Fields.FontFamily.ThemeDefault"),
+            Family = string.Empty
+        });
+
+        var fontsBaseUrl = Url.Content("~" + CwThemeCoreDefaults.FontsPath);
+        var css = new System.Text.StringBuilder();
+        foreach (var font in CwFontCatalogue.Fonts)
+        {
+            model.AvailableFonts.Add(new FontOptionModel { Key = font.Key, Name = font.Name, Family = font.Family });
+            CwFontCss.AppendFontFaces(css, font, fontsBaseUrl);
+        }
+
+        model.FontPreviewCss = css.ToString();
+    }
+
     private static string NormalizeHex(string value)
         => string.IsNullOrWhiteSpace(value) ? value : value.Trim().TrimStart('#');
 

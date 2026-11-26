@@ -12,14 +12,71 @@
             <div class="card-body">
                 @await Component.InvokeAsync("StoreScopeConfiguration")
 
+                <p class="text-muted">@T("Plugins.CW.Theme.Standard.Configure.ColoursHint")</p>
+
                 <div class="form-group row">
                     <div class="col-md-3">
-                        <nop-override-store-checkbox asp-for="DarkNavBar_OverrideForStore" asp-input="DarkNavBar" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
-                        <nop-label asp-for="DarkNavBar" />
+                        <nop-override-store-checkbox asp-for="PageWidth_OverrideForStore" asp-input="PageWidth" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="PageWidth" />
                     </div>
                     <div class="col-md-9">
-                        <nop-editor asp-for="DarkNavBar" />
-                        <span asp-validation-for="DarkNavBar"></span>
+                        <nop-select asp-for="PageWidth" asp-items="Model.AvailablePageWidths" />
+                        <span asp-validation-for="PageWidth"></span>
+                    </div>
+                </div>
+
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="HeaderStyle_OverrideForStore" asp-input="HeaderStyle" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="HeaderStyle" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="HeaderStyle" asp-items="Model.AvailableHeaderStyles" />
+                        <span asp-validation-for="HeaderStyle"></span>
+                    </div>
+                </div>
+
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="NavBarStyle_OverrideForStore" asp-input="NavBarStyle" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="NavBarStyle" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="NavBarStyle" asp-items="Model.AvailableNavBarStyles" />
+                        <span asp-validation-for="NavBarStyle"></span>
+                    </div>
+                </div>
+
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="FooterStyle_OverrideForStore" asp-input="FooterStyle" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="FooterStyle" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="FooterStyle" asp-items="Model.AvailableFooterStyles" />
+                        <span asp-validation-for="FooterStyle"></span>
+                    </div>
+                </div>
+
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="HomeCategoriesBand_OverrideForStore" asp-input="HomeCategoriesBand" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="HomeCategoriesBand" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-editor asp-for="HomeCategoriesBand" />
+                        <span asp-validation-for="HomeCategoriesBand"></span>
+                    </div>
+                </div>
+
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="QuantityBox_OverrideForStore" asp-input="QuantityBox" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="QuantityBox" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-editor asp-for="QuantityBox" />
+                        <span asp-validation-for="QuantityBox"></span>
                     </div>
                 </div>
 

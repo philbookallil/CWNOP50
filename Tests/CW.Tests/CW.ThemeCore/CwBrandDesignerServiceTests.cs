@@ -4,6 +4,7 @@ using Nop.Core;
 using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Logging;
 using Nop.Plugin.CW.ThemeCore.Domain.BrandDesigner;
+using Nop.Plugin.CW.ThemeCore.Services;
 using Nop.Plugin.CW.ThemeCore.Services.BrandDesigner;
 using Nop.Plugin.CW.ThemeCore.Services.BrandDesigner.Ai;
 using Nop.Services.Localization;
@@ -59,9 +60,9 @@ public class CwBrandDesignerServiceTests
         DailyLimit = 300
     };
 
-    private void AiAnswers(BrandStyle style) => _client
+    private void AiAnswers(BrandStyle style, string css = null!) => _client
         .Setup(x => x.GenerateAsync(It.IsAny<BrandAiConnection>(), It.IsAny<BrandAiRequest>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(new BrandAiAnswer { Style = style, Summary = "Done." });
+        .ReturnsAsync(new BrandAiAnswer { Style = style, Summary = "Done.", Css = css });
 
     private void Connected() => _settings.Setup(x => x.GetConnectionAsync(It.IsAny<int>())).ReturnsAsync(Connection());
 
@@ -77,12 +78,12 @@ public class CwBrandDesignerServiceTests
         resolver.Setup(x => x.Get(It.IsAny<BrandAiClientKind>())).Returns(_client.Object);
 
         var localization = new Mock<ILocalizationService>();
-        localization.Setup(x => x.GetResourceAsync(It.IsAny<string>())).ReturnsAsync((string key) => key.EndsWith("InvalidColours") ? "Bad: {0}" : key);
+        localization.Setup(x => x.GetResourceAsync(It.IsAny<string>())).ReturnsAsync((string key) => key.EndsWith("InvalidColours") ? "Bad: {0}" : key.EndsWith("CssDropped") ? "Dropped: {0}" : key);
 
         var workContext = new Mock<IWorkContext>();
         workContext.Setup(x => x.GetCurrentCustomerAsync()).ReturnsAsync(new Customer { Id = 7 });
 
-        _service = new CwBrandDesignerService(_activity.Object, resolver.Object, _limiter.Object, _settings.Object,
+        _service = new CwBrandDesignerService(_activity.Object, resolver.Object, _limiter.Object, _settings.Object, new CwCssSanitizer(),
             localization.Object, new Mock<ILogger>().Object, new Mock<IStoreContext>().Object, workContext.Object);
     }
 
@@ -255,6 +256,85 @@ public class CwBrandDesignerServiceTests
         style.PrimaryColor.Should().Be("112233");
         style.ButtonRadius.Should().Be(999);
         style.DangerColor.Should().Be("c62828");
+    }
+
+    #endregion
+
+    #region CSS
+
+    private static readonly BrandAiCatalogue _catalogue = new()
+    {
+        Tokens = [new() { Name = "--cws-radius", Description = "Card radius" }],
+        Selectors = [new() { Selector = ".item-box", Description = "Card" }]
+    };
+
+    [Test]
+    public async Task With_a_catalogue_the_css_reaches_the_result_as_a_draft()
+    {
+        Connected();
+        AiAnswers(Answer(), ":root { --cws-radius: 16px; } .item-box { box-shadow: none; }");
+
+        var result = await _service.GenerateAsync("rounder cards", Current(), catalogue: _catalogue);
+
+        result.Css.Should().Contain("--cws-radius: 16px").And.Contain(".item-box { box-shadow: none; }");
+        result.Notes.Should().BeEmpty();
+        _client.Verify(x => x.GenerateAsync(It.IsAny<BrandAiConnection>(),
+            It.Is<BrandAiRequest>(r => r.Catalogue == _catalogue), It.IsAny<CancellationToken>()));
+    }
+
+    [Test]
+    public async Task Without_a_catalogue_css_is_never_accepted()
+    {
+        Connected();
+        AiAnswers(Answer(), ".item-box { box-shadow: none; }");
+
+        (await _service.GenerateAsync("rounder cards", Current())).Css.Should().BeNullOrEmpty();
+    }
+
+    [Test]
+    public async Task A_tweak_on_a_selected_element_never_carries_css()
+    {
+        Connected();
+        AiAnswers(Answer(), ".item-box { box-shadow: none; }");
+
+        (await _service.GenerateAsync("rounder", Current(), "button", _catalogue)).Css.Should().BeNullOrEmpty();
+    }
+
+    [Test]
+    public async Task Css_outside_the_catalogue_is_dropped_with_a_note()
+    {
+        Connected();
+        AiAnswers(Answer(), "#nav-menu { display: none; } .item-box { margin: 0; }");
+
+        var result = await _service.GenerateAsync("hide the menu", Current(), catalogue: _catalogue);
+
+        result.Css.Should().Be(".item-box { margin: 0; }");
+        result.Notes.Should().ContainSingle().Which.Should().Be("Dropped: #nav-menu");
+    }
+
+    [Test]
+    public async Task Imports_and_urls_never_survive()
+    {
+        Connected();
+        AiAnswers(Answer(), "@import url('https://fonts.example/x.css'); .item-box { background: url(https://example.com/a.png); color: red; }");
+
+        var result = await _service.GenerateAsync("use a web font", Current(), catalogue: _catalogue);
+
+        result.Css.Should().NotContain("@import").And.NotContain("url(").And.NotContain("example");
+        result.Notes.Should().NotBeEmpty();
+    }
+
+    [Test]
+    public async Task The_style_still_applies_when_all_the_css_is_dropped()
+    {
+        Connected();
+        AiAnswers(Answer(), ".evil { margin: 0; }");
+
+        var result = await _service.GenerateAsync("x", Current(), catalogue: _catalogue);
+
+        result.Style.PrimaryColor.Should().Be("112233");
+        result.Css.Should().BeEmpty();
+        result.Error.Should().BeNull();
     }
 
     #endregion

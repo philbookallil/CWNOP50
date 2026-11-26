@@ -54,7 +54,8 @@ public class CwThemeHeadViewComponent : NopViewComponent
 
         var model = new CwThemeHeadModel
         {
-            RootCss = await _themeCssService.GenerateRootCssAsync(store.Id)
+            //the fonts URL through Url.Content so a site under a path base still reaches them
+            RootCss = await _themeCssService.GenerateRootCssAsync(store.Id, Url.Content("~" + CwThemeCoreDefaults.FontsPath))
         };
 
         var cssRef = await _themeCssFileService.GetRenderRefAsync(store.Id);

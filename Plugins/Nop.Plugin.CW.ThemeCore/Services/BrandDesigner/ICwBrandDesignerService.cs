@@ -19,8 +19,11 @@ public interface ICwBrandDesignerService
     /// <param name="region">
     /// Optional selected preview element (e.g. "hero", "danger", "button"). When set, only that element's fields change.
     /// </param>
+    /// <param name="catalogue">
+    /// The active theme's catalogue. With one, the AI may also propose CSS for what it lists; without, never.
+    /// </param>
     /// <returns>The result; its Error is set, and its Style null, when generation failed</returns>
-    Task<BrandGenerateResult> GenerateAsync(string prompt, BrandStyle current, string region = null);
+    Task<BrandGenerateResult> GenerateAsync(string prompt, BrandStyle current, string region = null, BrandAiCatalogue catalogue = null);
 
     /// <summary>A fresh, tasteful random style ("Surprise me").</summary>
     BrandStyle Random();

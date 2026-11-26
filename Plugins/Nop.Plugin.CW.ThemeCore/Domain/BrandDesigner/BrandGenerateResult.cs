@@ -16,6 +16,12 @@ public class BrandGenerateResult
     /// <summary>The style to apply. Null with <see cref="Error"/>, which leaves the form unchanged.</summary>
     public BrandStyle Style { get; set; }
 
+    /// <summary>
+    /// Extra CSS the AI proposes: sanitized and cut down to the theme's catalogue. A draft for the admin to review,
+    /// never applied or saved by itself. Empty when there is none.
+    /// </summary>
+    public string Css { get; set; }
+
     /// <summary>Validation notes, shown beside the summary.</summary>
     public IList<string> Notes { get; set; } = new List<string>();
 

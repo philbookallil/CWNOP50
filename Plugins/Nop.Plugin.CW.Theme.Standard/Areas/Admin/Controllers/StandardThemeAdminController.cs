@@ -2,6 +2,7 @@ using Nop.Core;
 using Nop.Plugin.CW.ThemeCore.Areas.Admin.Controllers;
 using Nop.Plugin.CW.Theme.Standard.Areas.Admin.Models;
 using Nop.Plugin.CW.Theme.Standard.Settings;
+using Nop.Services;
 using Nop.Services.Configuration;
 using Nop.Services.Localization;
 using Nop.Services.Messages;
@@ -29,25 +30,50 @@ public class StandardThemeAdminController : BaseCwThemeAdminController<StandardT
 
     protected override async Task PrepareModelAsync(StandardThemeSettingsModel model, StandardThemeSettings settings, int storeScope)
     {
-        model.DarkNavBar = settings.DarkNavBar;
+        model.PageWidth = settings.PageWidth;
+        model.HeaderStyle = settings.HeaderStyle;
+        model.NavBarStyle = settings.NavBarStyle;
+        model.FooterStyle = settings.FooterStyle;
+        model.HomeCategoriesBand = settings.HomeCategoriesBand;
+        model.QuantityBox = settings.QuantityBox;
         model.SquareCorners = settings.SquareCorners;
+
+        model.AvailablePageWidths = await settings.PageWidth.ToSelectListAsync();
+        model.AvailableHeaderStyles = await settings.HeaderStyle.ToSelectListAsync();
+        model.AvailableNavBarStyles = await settings.NavBarStyle.ToSelectListAsync();
+        model.AvailableFooterStyles = await settings.FooterStyle.ToSelectListAsync();
 
         if (storeScope > 0)
         {
-            model.DarkNavBar_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.DarkNavBar, storeScope);
+            model.PageWidth_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.PageWidth, storeScope);
+            model.HeaderStyle_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.HeaderStyle, storeScope);
+            model.NavBarStyle_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.NavBarStyle, storeScope);
+            model.FooterStyle_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.FooterStyle, storeScope);
+            model.HomeCategoriesBand_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.HomeCategoriesBand, storeScope);
+            model.QuantityBox_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.QuantityBox, storeScope);
             model.SquareCorners_OverrideForStore = await _settingService.SettingExistsAsync(settings, x => x.SquareCorners, storeScope);
         }
     }
 
     protected override void MapToSettings(StandardThemeSettingsModel model, StandardThemeSettings settings)
     {
-        settings.DarkNavBar = model.DarkNavBar;
+        settings.PageWidth = model.PageWidth;
+        settings.HeaderStyle = model.HeaderStyle;
+        settings.NavBarStyle = model.NavBarStyle;
+        settings.FooterStyle = model.FooterStyle;
+        settings.HomeCategoriesBand = model.HomeCategoriesBand;
+        settings.QuantityBox = model.QuantityBox;
         settings.SquareCorners = model.SquareCorners;
     }
 
     protected override async Task SaveOverridablePerStoreAsync(StandardThemeSettingsModel model, StandardThemeSettings settings, int storeScope)
     {
-        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.DarkNavBar, model.DarkNavBar_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.PageWidth, model.PageWidth_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.HeaderStyle, model.HeaderStyle_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.NavBarStyle, model.NavBarStyle_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.FooterStyle, model.FooterStyle_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.HomeCategoriesBand, model.HomeCategoriesBand_OverrideForStore, storeScope, false);
+        await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.QuantityBox, model.QuantityBox_OverrideForStore, storeScope, false);
         await _settingService.SaveSettingOverridablePerStoreAsync(settings, x => x.SquareCorners, model.SquareCorners_OverrideForStore, storeScope, false);
     }
 }

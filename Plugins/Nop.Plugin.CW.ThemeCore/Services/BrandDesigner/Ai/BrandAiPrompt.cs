@@ -44,7 +44,6 @@ internal static partial class BrandAiPrompt
     [GeneratedRegex(@"^```[a-zA-Z]*\s*|\s*```$")]
     private static partial Regex CodeFence();
 
-
     private static string Text(JsonObject source, string name)
         => source[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
@@ -82,7 +81,24 @@ internal static partial class BrandAiPrompt
                 .Append(". Change only: ").AppendLine(string.Join(", ", fields));
         }
 
-        return message.Append("CSS allowed: no").ToString();
+        //a tweak on a selected element is a tweak of its own fields, so it never carries CSS
+        var catalogue = fields is null ? request.Catalogue : null;
+        if (catalogue is null || catalogue.IsEmpty)
+            return message.Append("CSS allowed: no").ToString();
+
+        message.AppendLine("CSS allowed: yes, only when the style fields cannot express the request. Rules:")
+            .AppendLine("- Write rules only for the page areas listed below. Every class in a selector must be one of them; no ids, no attribute selectors, no other classes.")
+            .AppendLine("- To change a design token, set it in a :root rule. Only the tokens listed below may be set.")
+            .AppendLine("- @media is allowed; no other at-rule.")
+            .AppendLine("Design tokens:");
+        foreach (var token in catalogue.Tokens)
+            message.Append("  ").Append(token.Name).Append(" — ").AppendLine(token.Description);
+
+        message.AppendLine("Page areas:");
+        foreach (var area in catalogue.Selectors)
+            message.Append("  ").Append(area.Selector).Append(" — ").AppendLine(area.Description);
+
+        return message.ToString().TrimEnd();
     }
 
     /// <summary>
@@ -116,7 +132,8 @@ internal static partial class BrandAiPrompt
                 DarkColor = Text(style, "darkColor"),
                 ButtonRadius = Number(style, "buttonRadius")
             },
-            Summary = Text(answer, "summary")
+            Summary = Text(answer, "summary"),
+            Css = Text(answer, "css")
         };
     }
 

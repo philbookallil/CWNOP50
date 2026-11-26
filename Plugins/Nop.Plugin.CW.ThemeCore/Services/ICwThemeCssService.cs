@@ -8,9 +8,11 @@ namespace Nop.Plugin.CW.ThemeCore.Services;
 public interface ICwThemeCssService
 {
     /// <summary>
-    /// Generate the <c>:root { --cw-*: … }</c> custom-property block for the given store.
-    /// Returns an empty string when no valid colours are configured.
+    /// Generate the store's theme CSS: the @font-face rules of its chosen font (if any), then the
+    /// <c>:root { --cw-*: … }</c> custom-property block. Returns an empty string when nothing valid is configured.
     /// </summary>
     /// <param name="storeId">Store identifier (0 = default/all-stores settings)</param>
-    Task<string> GenerateRootCssAsync(int storeId);
+    /// <param name="fontsBaseUrl">URL of the shipped fonts folder as the browser reaches it (the site's path base
+    /// included); null = <see cref="CwThemeCoreDefaults.FontsPath"/></param>
+    Task<string> GenerateRootCssAsync(int storeId, string fontsBaseUrl = null);
 }

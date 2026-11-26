@@ -38,6 +38,17 @@ public class CwThemeSettings : ISettings
     /// </summary>
     public int ButtonRadius { get; set; } = 8;
 
+    /// <summary>
+    /// Corner radius of cards and panels in px, exposed as the <c>--cw-radius</c> token. 0 = emit nothing (the theme's own).
+    /// </summary>
+    public int CornerRadius { get; set; }
+
+    /// <summary>
+    /// Key of the shipped font the store uses (<see cref="Domain.Fonts.CwFontCatalogue"/>), exposed as the <c>--cw-font</c>
+    /// token with its @font-face rules. Empty or unknown = the theme's own font.
+    /// </summary>
+    public string FontFamily { get; set; }
+
     // NOTE (decide later): this theme LogoPictureId may overlap with nop core's
     // StoreInformationSettings.LogoPictureId (Admin → Settings → General & Common), which is also
     // per-store and likely points at the same logo. Options to revisit:
