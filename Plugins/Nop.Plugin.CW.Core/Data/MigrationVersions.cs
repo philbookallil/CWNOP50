@@ -34,4 +34,10 @@ public static class MigrationVersions
     /// The packname → customer key that clears the link, on a database installed when the key refused the customer's delete
     /// </summary>
     public const string PackNameCustomerForeignKey = "2026/11/25 12:00:00";
+
+    /// <summary>
+    /// The delivery address source of a packname order's destinations and the packname's PO number on its lines, on a
+    /// database installed before the columns were in the schema
+    /// </summary>
+    public const string PackNameOrderDeliveryDetails = "2026/12/01 12:00:00";
 }

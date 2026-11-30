@@ -55,6 +55,19 @@ public class OrderShipping : BaseEntity
     /// </summary>
     public decimal ShippingExclTax { get; set; }
 
+    /// <summary>
+    /// Gets or sets the identifier of where the delivery address was chosen from at checkout
+    /// </summary>
+    public int DeliveryAddressSourceId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the identifier of the address chosen at checkout, before it was copied for the order
+    /// </summary>
+    /// <remarks>
+    /// No foreign key: the chosen address may be deleted later, and the order keeps its own copy in ShippingAddressId.
+    /// </remarks>
+    public int? SourceAddressId { get; set; }
+
     #region Custom properties
 
     /// <summary>
@@ -64,6 +77,15 @@ public class OrderShipping : BaseEntity
     {
         get => (ShippingStatus)ShippingStatusId;
         set => ShippingStatusId = (int)value;
+    }
+
+    /// <summary>
+    /// Gets or sets where the delivery address was chosen from at checkout
+    /// </summary>
+    public DeliveryAddressSource DeliveryAddressSource
+    {
+        get => (DeliveryAddressSource)DeliveryAddressSourceId;
+        set => DeliveryAddressSourceId = (int)value;
     }
 
     #endregion

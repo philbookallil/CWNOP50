@@ -123,6 +123,24 @@
                         </div>
                     </nop-card>
 
+                    <nop-card asp-name="odoo-product-settings" asp-icon="fas fa-tags" asp-title="Products from Odoo" asp-hide-block-attribute-name="OdooSettingsPage.HideProductSettingsBlock" asp-hide="false" asp-advanced="false">
+                        <div class="card-body">
+                            <p>
+                                The product sync gives each product the print name option Odoo sets on it: a text box for the name to print, optional or required, or none.
+                            </p>
+                            <hr />
+
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="PrintNameProductAttributeId" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-select asp-for="PrintNameProductAttributeId" asp-items="Model.AvailableProductAttributes" />
+                                </div>
+                            </div>
+                        </div>
+                    </nop-card>
+
                     @if (!string.IsNullOrEmpty(Model.ConnectionStatus))
                     {
                         <nop-card asp-name="odoo-connection-status" asp-icon="fas fa-exchange-alt" asp-title="Connection Status" asp-hide-block-attribute-name="@hideConnectionStatusBlockAttributeName" asp-hide="@hideConnectionStatusBlock" asp-advanced="false">

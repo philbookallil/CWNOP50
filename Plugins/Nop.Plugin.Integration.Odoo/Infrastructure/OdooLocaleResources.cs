@@ -40,6 +40,9 @@ public static class OdooLocaleResources
         [$"{Prefix}.Fields.DeliveryProductCode.Hint"] = "Internal reference of the Odoo product used for shipping lines, e.g. Delivery_007.",
         [$"{Prefix}.Fields.ExchangeFeeProductCode"] = "Odoo exchange fee product",
         [$"{Prefix}.Fields.ExchangeFeeProductCode.Hint"] = "Internal reference of the Odoo service product used for exchange fee lines.",
+        [$"{Prefix}.Fields.PrintNameProductAttributeId"] = "Print name attribute",
+        [$"{Prefix}.Fields.PrintNameProductAttributeId.Hint"] = "The product attribute the product sync uses for Odoo's print name option. A product whose print name is optional or required in Odoo gets it as a text box, required when Odoo requires it; a product with no print name loses it. Choose None to leave print names alone. Choose the same attribute as the \"Print Name\" Product Attribute of the CW store settings, so that the packname's print name is filled in on the product page.",
+        [$"{Prefix}.Fields.PrintNameProductAttributeId.None"] = "None (print names not synced)",
 
         // Orders page
         [$"{Prefix}.Orders.List.Store"] = "Store",

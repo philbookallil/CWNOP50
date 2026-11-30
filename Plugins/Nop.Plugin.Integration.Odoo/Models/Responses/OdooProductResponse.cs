@@ -618,4 +618,12 @@ public class OdooProductResponse
     /// <summary>Change counter — used for incremental sync (stored per product as a generic attribute).</summary>
     [JsonPropertyName("estore_sync_revision")]
     public int SyncRevision { get; set; }
+
+    /// <summary>
+    /// Whether the customer can type a name to print: <c>none</c>, <c>optional</c> or <c>required</c>; null when Odoo
+    /// sends it empty.
+    /// </summary>
+    [JsonPropertyName("estore_print_name")]
+    [JsonConverter(typeof(StringOrFalseJsonConverter))]
+    public string PrintName { get; set; }
 }

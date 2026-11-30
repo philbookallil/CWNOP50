@@ -168,6 +168,35 @@ order status.
 Cache invalidation is already handled: `OrderShippingCacheEventConsumer` evicts the packname-groups key
 whenever an `OrderShipping` row changes.
 
+### 3.7 Where each address came from, and the exchange replacement (2026-11-30)
+
+Placement copies each chosen address (`CWAddressService.InsertCheckoutAddressAsync`), so `OrderShipping.ShippingAddressId`
+never points at the address the customer chose. Each row therefore also records:
+
+| Column | What it holds | Written by |
+|---|---|---|
+| `DeliveryAddressSourceId` (`DeliveryAddressSource`) | where the checkout offered the address from: `Branch` 1 (an address of the branch of the packname's list), `PackName` 2 (one of the packname's own), `PackNameCustomer` 3 (one of the packname's customer account's). `None` 0 = not recorded | `PreparePackNamesShippingInfoAsync` → `SavePackNameOrderDetailsAsync` |
+| `SourceAddressId` | the id of the address chosen, before it was copied. No foreign key: the chosen address may be deleted later | the same |
+
+`ShoppingCartOverrideService.GetCheckoutAddressSourceAsync` answers the source. It asks in the same order as the
+checkout offers: the branch's addresses first, then, only with `AllowHomeDelivery`, the packname's own and then its
+customer's. `IsAddressValidForCheckoutAsync` is now "the source is not `None`", so the check and the source cannot
+drift. Placement refuses a packname whose address gives `None` ("No Address allocated for …"), as before.
+
+CW.Core records the **source**, not the kind of delivery Odoo is told (the Odoo send's A–D): only the Odoo plugin knows
+which branch address its branch sync maintains, so the send turns source + address id into the kind. Rows saved before
+the columns were added (migration `PackNameOrderDeliveryDetailsMigration`, an `Update` migration) read `None` / null.
+
+**The exchange replacement ships to the returned packname's destination.** When CW.Core places the replacement itself
+(`PlaceReturnOrderAsync` → `PrepareReturnOrderDetails`), it takes the pickup flag, the address (pickup or delivery),
+the shipping method and the rate computation method from the returned item's packname's own row on the original order.
+Before, it took the order-level values: on a packname order that is the first destination's address and every
+destination's method joined (§4, `Order.ShippingAddressId`), so a replacement for the packname at destination 2 went to
+destination 1. A plain order has no rows and keeps the order-level values. `SaveReturnOrderDetailsAsync` writes the
+replacement's row with the original row's source and source address id when the replacement has a delivery address
+(`None` / null otherwise), and its line takes the returned line's PO number snapshot. Tested on the dev site
+2026-11-30.
+
 ---
 
 ## 4. Traps worth remembering
@@ -180,7 +209,7 @@ whenever an `OrderShipping` row changes.
 | The admin area uses **Newtonsoft**, not System.Text.Json | `BaseAdminController.Json` overrides it, and `BasePagedListModel` carries `[JsonProperty]`. A first draft justified a model by a System.Text.Json behaviour that does not apply here |
 | `BaseAdminController` already carries `[Area]`, `[AutoValidateAntiforgeryToken]`, `[ValidateIpAddress]`, `[AuthorizeAdmin]`, `[ValidateVendor]` | repeating them on a plugin admin controller implies the base does not have them |
 | Admin view components resolve `View(model)` with no path | `ViewsPathsRegistry` registers `~/Plugins/CW.Core/Areas/Admin/Views/Shared/Components/{1}/{0}.cshtml` — but only for components in `Areas/Admin/Components/` |
-| `Order.ShippingAddressId` on a packname order | a **placeholder** — the first packname's address, set only so nop does not throw. See §7 |
+| `Order.ShippingAddressId` on a packname order | a **placeholder** — the first packname's address, set only so nop does not throw. See §7. `Order.ShippingMethod` is every destination's method joined (`Courier, Standard`). Never read either as a packname's delivery: read its `OrderShipping` row (§3.7) |
 | Shipping per destination | free shipping, additional shipping charges and the shipping discount are evaluated on the lines going to **each destination**: nop's `AdjustShippingRateAsync(rate, cart)` runs `IsFreeShippingAsync(cart)` and adds every product's charge on the cart it is given, so handing it the whole cart made every destination free once the cart passed the threshold (measured: two destinations at $20, free over $400 → $20 each, where the whole-cart rule gave $0). The discount is applied per destination and recorded once |
 | A rate that cannot be computed | is `null` (nop's contract → "calculated during checkout"), never $0; every caller in the plugin handles null |
 | The checkout's AJAX contract | `RemoveShoppingCartItem` / `UpdateShoppingCartItem` answer `success = false` + `ShoppingCart.ItemNotFound` for an id not in the cart; `UpdateShippingAddress` refuses an invalid address (`PackNameCheckout.InvalidShippingAddress`) and leaves the assignment; `ConfirmOrder` logs exceptions; `IsAddressValidForCheckoutAsync` is read-only. A change re-rates only the packname changed (the others keep their options; `RatedFor` says what they were rated for) and the page redraws in one request |
@@ -195,6 +224,8 @@ whenever an `OrderShipping` row changes.
 | Area | Files |
 |---|---|
 | Destination DTO + service | `Domain/Orders/DTOs/OrderShippingDestination.cs`, `Services/Orders/CWOrderService.GetOrderShippingDestinationsAsync` |
+| Address source | `Domain/Orders/DeliveryAddressSource.cs`, `Services/Orders/ShoppingCartOverrideService.GetCheckoutAddressSourceAsync`, `Data/Migrations/Orders/PackNameOrderDeliveryDetailsMigration.cs` |
+| Exchange replacement's destination | `Services/Orders/OrderProcessingOverrideService.PrepareReturnOrderDetails`, `.SaveReturnOrderDetailsAsync` |
 | Order page | `Areas/Admin/Views/Order/Edit.cshtml`, `_CWOrderDetails.BillingShipping.cshtml`, `_CWOrderDetails.BillingAddress.cshtml` |
 | Models | `Areas/Admin/Models/Orders/CWOrderBillingShippingModel.cs`, `CWShipmentModel.cs`, `CWOrderShipmentListModel.cs`, `CWShipmentDestinationModel.cs` |
 | Grid data | `Areas/Admin/Controllers/CWOrderController.cs` |

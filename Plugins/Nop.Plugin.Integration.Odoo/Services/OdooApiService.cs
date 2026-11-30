@@ -290,7 +290,7 @@ public class OdooApiService : IOdooApiService
         };*/
         endpoint = $"{_settings.OdooUrl}/json/2/product.template/search_read";
         var fields = CoreProductFields
-            .Concat(new[] { "estore_ids", "estore_department_ids", "estore_sync_revision" })
+            .Concat(new[] { "estore_ids", "estore_department_ids", "estore_sync_revision", "estore_print_name" })
             .ToArray();
 
         var domain = new object[]
@@ -599,7 +599,7 @@ public class OdooApiService : IOdooApiService
     }
 
     /// <inheritdoc/>
-    public async Task<List<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId)
+    public async Task<List<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId, bool readAddressType)
     {
         try
         {
@@ -614,7 +614,11 @@ public class OdooApiService : IOdooApiService
                     // Include archived addresses so their branches can be deactivated in NOP.
                     new object[] { "active", "in", new[] { true, false } }
                 },
-                fields = PartnerFields
+                // Odoo refuses the whole request when a field does not exist, so the address type is named only
+                // when the caller found it.
+                fields = readAddressType
+                    ? PartnerFields.Append(OdooConstants.PartnerAddressTypeField).ToArray()
+                    : PartnerFields
             };
 
             var json = JsonSerializer.Serialize(bodyObj, _jsonOptions);
@@ -933,13 +937,14 @@ public class OdooApiService : IOdooApiService
             new[] { "name", "active", "sequence", "store_id", "estore_sync_revision" }),
         ("product.template", "product.template", new[] { "read" }, CoreProductFields),
         ("product.template (eStore fields)", "product.template", new[] { "read" },
-            new[] { "estore_ids", "estore_department_ids", "estore_sync_revision", "estore_style_code" }),
+            new[] { "estore_ids", "estore_department_ids", "estore_sync_revision", "estore_style_code", "estore_print_name" }),
         ("product.product", "product.product", new[] { "read" }, new[] { "default_code", "barcode", "lst_price",
             "qty_available", "free_qty", "product_template_attribute_value_ids", "image_variant_1920", "image_1920" }),
         ("product.template.attribute.line", "product.template.attribute.line", new[] { "read" }, Array.Empty<string>()),
         ("product.template.attribute.value", "product.template.attribute.value", new[] { "read" }, Array.Empty<string>()),
         ("product.attribute", "product.attribute", new[] { "read" }, Array.Empty<string>()),
-        ("product.pricelist.item", "product.pricelist.item", new[] { "read" }, Array.Empty<string>())
+        ("product.pricelist.item", "product.pricelist.item", new[] { "read" }, Array.Empty<string>()),
+        ("res.company", "res.company", new[] { "read" }, Array.Empty<string>())
     };
 
     /// <summary>
@@ -1017,6 +1022,46 @@ public class OdooApiService : IOdooApiService
 
         return checks;
     }
+
+    /// <inheritdoc/>
+    public async Task<bool> HasFieldAsync(string model, string field)
+    {
+        var existing = await CallAsync<JsonElement>(model, "fields_get",
+            new { allfields = new[] { field }, attributes = new[] { "type" } });
+
+        return MissingFields(new[] { field }, existing).Count == 0;
+    }
+
+    /// <summary>
+    /// The <c>res.company</c> field naming the company's print-name product attribute.
+    /// </summary>
+    private const string PrintNameAttributeField = "cp_print_name_attribute_id";
+
+    /// <inheritdoc/>
+    public async Task<IList<int>> GetPrintNameAttributeIdsAsync()
+    {
+        if (!await HasFieldAsync("res.company", PrintNameAttributeField))
+            return new List<int>();
+
+        var companies = await CallAsync<List<JsonElement>>("res.company", "search_read",
+            new { domain = Array.Empty<object>(), fields = new[] { PrintNameAttributeField } });
+
+        return Many2OneIds(companies, PrintNameAttributeField);
+    }
+
+    /// <summary>
+    /// The ids a many-to-one field holds across records, each once. Odoo sends <c>[id, name]</c>, or <c>false</c> when
+    /// the field is empty.
+    /// </summary>
+    internal static IList<int> Many2OneIds(IEnumerable<JsonElement> records, string field) =>
+        records
+            .Select(record => record.TryGetProperty(field, out var value)
+                && value.ValueKind == JsonValueKind.Array
+                && value.GetArrayLength() > 0
+                && value[0].TryGetInt32(out var id) ? id : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
 
     #endregion
 

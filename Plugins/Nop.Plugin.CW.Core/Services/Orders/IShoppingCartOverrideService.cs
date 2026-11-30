@@ -1,6 +1,7 @@
 ﻿using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Orders;
+using Nop.Plugin.CW.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Domain.Orders.Views;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Services.Orders;
@@ -77,6 +78,20 @@ public interface IShoppingCartOverrideService : IShoppingCartService
     /// <param name="storeSettings">The store settings that define the rules for address selection.</param>
     /// <returns><see langword="true"/> if the address is valid for checkout; otherwise, <see langword="false"/>.</returns>
     Task<bool> IsAddressValidForCheckoutAsync(int branchId, int packNameId, int addressId, Customer customer, int storeId, MultiStoreSettings storeSettings);
+
+    /// <summary>
+    /// Gets where an address offered at the packname checkout comes from
+    /// </summary>
+    /// <remarks>Read-only. The same checks, in the same order, as <see cref="IsAddressValidForCheckoutAsync"/>: an
+    /// address of the branch first, then, with home delivery on, one of the packname's own addresses and then one of
+    /// its customer's.</remarks>
+    /// <param name="branchId">The identifier of the branch of the packname's list.</param>
+    /// <param name="packNameId">The identifier of the packname.</param>
+    /// <param name="addressId">The identifier of the address.</param>
+    /// <param name="storeSettings">The store settings that define the rules for address selection.</param>
+    /// <returns>Where the address comes from, or <see cref="DeliveryAddressSource.None"/> when the checkout does not offer it
+    /// to the packname.</returns>
+    Task<DeliveryAddressSource> GetCheckoutAddressSourceAsync(int branchId, int packNameId, int addressId, MultiStoreSettings storeSettings);
 
     /// <summary>
     /// Determines whether a packName can add a new address based on the specified store settings.

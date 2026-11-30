@@ -345,26 +345,52 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         //shipping info
         if (await _shoppingCartService.ShoppingCartRequiresShippingAsync(details.Cart))
         {
-            var pickupPoint = await _genericAttributeService.GetAttributeAsync<PickupPoint>(details.Customer,
-                    NopCustomerDefaults.SelectedPickupPointAttribute, storeId);
+            //A packname order ships each packname to its own destination; the order's own address is the first
+            //destination's and its shipping method is every destination's joined. The replacement goes where the
+            //returned item's packname was sent.
+            var returnedPackName = await _cwOrderService.GetPackNameOrderItemAsync(returnRequestItem.ReturnedOrderItemId);
+            var destination = returnedPackName == null
+                ? null
+                : (await _cwOrderService.GetOrderShippingAsync(originalOrder.Id)).FirstOrDefault(row => row.PackNameId == returnedPackName.PackNameId);
 
-            // If Pickup is allowed and the original order is set to it
-            if (_shippingSettings.AllowPickupInStore && pickupPoint != null)
+            if (destination != null)
             {
-                // Take the Pickup info from the Order from which this Return Request derivates
-                details.PickupInStore = true;
-                if (originalOrder.PickupAddressId.HasValue && await _addressService.GetAddressByIdAsync(originalOrder.PickupAddressId.Value) is Address pickupAddress)
-                    details.PickupAddress = _addressService.CloneAddress(pickupAddress);
+                details.PickupInStore = destination.PickupInStore;
+
+                if (destination.PickupInStore)
+                {
+                    if (destination.PickupAddressId.HasValue && await _addressService.GetAddressByIdAsync(destination.PickupAddressId.Value) is Address destinationPickupAddress)
+                        details.PickupAddress = _addressService.CloneAddress(destinationPickupAddress);
+                }
+                else if (destination.ShippingAddressId.HasValue && await _addressService.GetAddressByIdAsync(destination.ShippingAddressId.Value) is Address destinationShippingAddress)
+                    details.ShippingAddress = _addressService.CloneAddress(destinationShippingAddress);
+
+                details.ShippingMethodName = destination.ShippingMethod;
+                details.ShippingRateComputationMethodSystemName = destination.ShippingRateComputationMethodSystemName;
             }
             else
             {
-                // If no Pickup options we take the Shipping address from the original order
-                if (originalOrder.ShippingAddressId.HasValue && await _addressService.GetAddressByIdAsync(originalOrder.ShippingAddressId.Value) is Address shippingAddress)
-                    details.ShippingAddress = _addressService.CloneAddress(shippingAddress);
-            }
+                var pickupPoint = await _genericAttributeService.GetAttributeAsync<PickupPoint>(details.Customer,
+                        NopCustomerDefaults.SelectedPickupPointAttribute, storeId);
 
-            details.ShippingMethodName = originalOrder.ShippingMethod;
-            details.ShippingRateComputationMethodSystemName = originalOrder.ShippingRateComputationMethodSystemName;
+                // If Pickup is allowed and the original order is set to it
+                if (_shippingSettings.AllowPickupInStore && pickupPoint != null)
+                {
+                    // Take the Pickup info from the Order from which this Return Request derivates
+                    details.PickupInStore = true;
+                    if (originalOrder.PickupAddressId.HasValue && await _addressService.GetAddressByIdAsync(originalOrder.PickupAddressId.Value) is Address pickupAddress)
+                        details.PickupAddress = _addressService.CloneAddress(pickupAddress);
+                }
+                else
+                {
+                    // If no Pickup options we take the Shipping address from the original order
+                    if (originalOrder.ShippingAddressId.HasValue && await _addressService.GetAddressByIdAsync(originalOrder.ShippingAddressId.Value) is Address shippingAddress)
+                        details.ShippingAddress = _addressService.CloneAddress(shippingAddress);
+                }
+
+                details.ShippingMethodName = originalOrder.ShippingMethod;
+                details.ShippingRateComputationMethodSystemName = originalOrder.ShippingRateComputationMethodSystemName;
+            }
 
             details.ShippingStatus = ShippingStatus.NotYetShipped;
         }
@@ -539,7 +565,8 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
                     Department = sourcePackName.Department,
                     CostCenterId = sourcePackName.CostCenterId,
                     CostCenter = sourcePackName.CostCenter,
-                    PackNameCustomerId = sourcePackName.PackNameCustomerId
+                    PackNameCustomerId = sourcePackName.PackNameCustomerId,
+                    POEntry = sourcePackName.POEntry
                 });
             }
 
@@ -605,6 +632,7 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
             Department = sourcePackName.Department,
             CostCenterId = sourcePackName.CostCenterId,
             CostCenter = sourcePackName.CostCenter,
+            POEntry = sourcePackName.POEntry,
         }).ToList();
     }
 
@@ -699,6 +727,11 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
 
         if (destinationPackName != null)
         {
+            //The replacement goes to the destination the returned item's packname had on the original order, so it
+            //keeps where that destination's address was chosen from
+            var originalDestination = (await _cwOrderService.GetOrderShippingAsync(originalOrder.Id))
+                .FirstOrDefault(row => row.PackNameId == destinationPackName.PackNameId);
+
             await _cwOrderService.InsertOrderShippingAsync(new OrderShipping
             {
                 OrderId = order.Id,
@@ -711,6 +744,10 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
                 ShippingRateComputationMethodSystemName = details.ShippingRateComputationMethodSystemName,
                 ShippingInclTax = details.OrderShippingTotalInclTax,
                 ShippingExclTax = details.OrderShippingTotalExclTax,
+                DeliveryAddressSource = shippingAddressId.HasValue
+                    ? originalDestination?.DeliveryAddressSource ?? DeliveryAddressSource.None
+                    : DeliveryAddressSource.None,
+                SourceAddressId = shippingAddressId.HasValue ? originalDestination?.SourceAddressId : null,
             });
         }
 
@@ -752,14 +789,17 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
             var item = details.PackNamesCart.FirstOrDefault(item => item.PackNameId == packNameId);
 
             var branchId = item?.BranchId ?? 0;
-            var store = item?.StoreName ?? string.Empty;
 
             var packName = await _packNameService.GetPackNameByIdAsync(packNameId) ?? throw new NopException($"No PackName could be loaded");
 
-            //Selected shipping address
+            //Selected shipping address, and where the checkout offered it from
             var packNameAddressId = assignments.GetAddressId(packNameId);
 
-            if (!packNameAddressId.HasValue || packNameAddressId.Value == 0 || !await _shoppingCartService.IsAddressValidForCheckoutAsync(branchId, packNameId, packNameAddressId.Value, details.Customer, processPaymentRequest.StoreId, storeSettings))
+            var addressSource = packNameAddressId is > 0
+                ? await _shoppingCartService.GetCheckoutAddressSourceAsync(branchId, packNameId, packNameAddressId.Value, storeSettings)
+                : DeliveryAddressSource.None;
+
+            if (addressSource == DeliveryAddressSource.None)
                 throw new NopException($"No Address allocated for {packName.Name}");
 
             var shippingAddress = addressMap.GetValueOrDefault(packNameAddressId.Value) ?? throw new NopException($"No Address allocated for {packName.Name}");
@@ -781,7 +821,9 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
                 ShippingAddress = shippingAddress,
                 ShippingMethodName = shippingOption.Name,
                 ShippingRateComputationMethodSystemName = shippingOption.ShippingRateComputationMethodSystemName,
-                ShippingStatus = ShippingStatus.NotYetShipped
+                ShippingStatus = ShippingStatus.NotYetShipped,
+                DeliveryAddressSource = addressSource,
+                SourceAddressId = packNameAddressId.Value
             };
 
             details.ShippingData.Add(shippingData);
@@ -1097,6 +1139,8 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
                 ShippingRateComputationMethodSystemName = shippingData.ShippingRateComputationMethodSystemName,
                 ShippingInclTax = shippingData.ShippingInclTax,
                 ShippingExclTax = shippingData.ShippingExclTax,
+                DeliveryAddressSource = shippingData.DeliveryAddressSource,
+                SourceAddressId = shippingData.SourceAddressId,
             };
 
             if (shippingData.PickupAddress != null)
@@ -1281,7 +1325,8 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
                     Department = sc.Department,
                     CostCenterId = sc.CostCenterId,
                     CostCenter = sc.CostCenter,
-                    PackNameCustomerId = sc.PackNameCustomerId
+                    PackNameCustomerId = sc.PackNameCustomerId,
+                    POEntry = sc.POEntry
                 };
 
                 await _cwOrderService.InsertPackNameOrderItemAsync(packNameOrderItem);
@@ -2361,6 +2406,16 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         /// Gets or sets the shipping (exclude tax)
         /// </summary>
         public decimal ShippingExclTax { get; set; }
+
+        /// <summary>
+        /// Gets or sets where the delivery address was chosen from at checkout
+        /// </summary>
+        public DeliveryAddressSource DeliveryAddressSource { get; set; }
+
+        /// <summary>
+        /// Gets or sets the identifier of the address chosen at checkout, before it is copied for the order
+        /// </summary>
+        public int? SourceAddressId { get; set; }
     }
 
     #endregion

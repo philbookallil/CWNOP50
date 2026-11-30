@@ -868,6 +868,7 @@ public class CWDatabaseService : ICWDatabaseService
 					pn.[Group],
 					pn.CustomerId as PackNameCustomerId,
 					pn.Colour,
+					pn.POEntry,
                     b.BranchCode,
                     b.Name as Branch,
 					b.Id as BranchId,

@@ -24,8 +24,10 @@ public interface IBranchSyncService
 
 /// <summary>
 /// Aggregated result of a full branch sync run. Every Odoo partner the run handled — head-office
-/// companies and delivery addresses — is counted exactly once (Skipped = archived and never synced, or
-/// failed), so Processed is their sum by construction. Stores are the containers, not what is counted.
+/// companies and delivery addresses — is counted exactly once (Skipped = archived and never synced, an eStore
+/// delivery address with no active branch to deactivate, or failed; Updated includes a branch deactivated because its
+/// contact became an eStore delivery address), so Processed is their sum by construction. Stores are the containers,
+/// not what is counted.
 /// </summary>
 public record BranchSyncResult(
     bool Success,

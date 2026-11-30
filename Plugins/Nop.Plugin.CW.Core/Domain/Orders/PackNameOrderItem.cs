@@ -25,4 +25,9 @@ public partial class PackNameOrderItem : BaseEntity
     public int CostCenterId { get; set; }
 
     public string CostCenter { get; set; }
+
+    /// <summary>
+    /// Gets or sets the packname's PO number as it was when the order was placed
+    /// </summary>
+    public string POEntry { get; set; }
 }

@@ -1049,20 +1049,39 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     /// <returns><see langword="true"/> if the address is valid for checkout; otherwise, <see langword="false"/>.</returns>
     public virtual async Task<bool> IsAddressValidForCheckoutAsync(int branchId, int packNameId, int addressId, Customer customer, int storeId, MultiStoreSettings storeSettings)
     {
-        var validAddress = true;
+        return await GetCheckoutAddressSourceAsync(branchId, packNameId, addressId, storeSettings) != DeliveryAddressSource.None;
+    }
 
-        // Check if the address is a shipping address from the branch
-        var branchAddress = await _branchService.GetBranchAddressAsync(branchId, addressId);
-        validAddress = branchAddress != null;
+    /// <summary>
+    /// Gets where an address offered at the packname checkout comes from
+    /// </summary>
+    /// <remarks>Read-only. The same checks, in the same order, as <see cref="IsAddressValidForCheckoutAsync"/>: an
+    /// address of the branch first, then, with home delivery on, one of the packname's own addresses and then one of
+    /// its customer's.</remarks>
+    /// <param name="branchId">The identifier of the branch of the packname's list.</param>
+    /// <param name="packNameId">The identifier of the packname.</param>
+    /// <param name="addressId">The identifier of the address.</param>
+    /// <param name="storeSettings">The store settings that define the rules for address selection.</param>
+    /// <returns>Where the address comes from, or <see cref="DeliveryAddressSource.None"/> when the checkout does not offer it
+    /// to the packname.</returns>
+    public virtual async Task<DeliveryAddressSource> GetCheckoutAddressSourceAsync(int branchId, int packNameId, int addressId, MultiStoreSettings storeSettings)
+    {
+        ArgumentNullException.ThrowIfNull(storeSettings);
 
-        // If not a valid branch shipping address and branch addresses are not enforced, check packname addresses
-        if (!validAddress && storeSettings.AllowHomeDelivery)
-        {
-            var packNameAddress = await _packNameService.GetCustomerPackNameAddressAsync(packNameId, addressId);
-            validAddress = packNameAddress != null;
-        }
+        if (await _branchService.GetBranchAddressAsync(branchId, addressId) != null)
+            return DeliveryAddressSource.Branch;
 
-        return validAddress;
+        if (!storeSettings.AllowHomeDelivery)
+            return DeliveryAddressSource.None;
+
+        if (await _packNameService.GetPackNameAddressAsync(packNameId, addressId) != null)
+            return DeliveryAddressSource.PackName;
+
+        var packNameCustomerId = (await _packNameService.GetPackNameByIdAsync(packNameId))?.CustomerId ?? 0;
+
+        return packNameCustomerId > 0 && await _customerService.GetCustomerAddressAsync(packNameCustomerId, addressId) != null
+            ? DeliveryAddressSource.PackNameCustomer
+            : DeliveryAddressSource.None;
     }
 
     /// <summary>

@@ -31,4 +31,9 @@ public partial class PackNameShoppingCartItem : ShoppingCartItem
     public int PackNameListId { get; set; }
 
     public string StoreName { get; set; }
+
+    /// <summary>
+    /// Gets or sets the packname's PO number
+    /// </summary>
+    public string POEntry { get; set; }
 }

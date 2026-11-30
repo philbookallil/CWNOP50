@@ -40,6 +40,7 @@ public class ProductSyncService : IProductSyncService
     private readonly IAclOverrideService _aclService;
     private readonly IGenericAttributeService _genericAttributeService;
     private readonly IRepository<Product> _productRepository;
+    private readonly OdooSettings _settings;
 
     /// <summary>
     /// Prefix of the Odoo link kept in <c>ManufacturerPartNumber</c>: <c>ODOO_{template id}</c> on a product,
@@ -63,6 +64,24 @@ public class ProductSyncService : IProductSyncService
     /// The ids of the active Odoo stores, loaded at the start of each run.
     /// </summary>
     private HashSet<int> _activeOdooStoreIds = new();
+
+    /// <summary>
+    /// The product attribute that carries Odoo's print name (<see cref="OdooSettings.PrintNameProductAttributeId"/>),
+    /// checked at the start of each run; 0 when print names are not synced.
+    /// </summary>
+    private int _printNameAttributeId;
+
+    /// <summary>
+    /// The Odoo attributes the companies name as their print-name attribute, loaded at the start of each run while a
+    /// print-name attribute is set: the attribute step makes no specification from them for a product with a print name.
+    /// </summary>
+    private readonly HashSet<int> _odooPrintNameAttributeIds = new();
+
+    /// <summary>
+    /// The nop specification attributes made from those Odoo attributes: the print-name step removes a product's rows
+    /// of them where the product has a print name.
+    /// </summary>
+    private readonly HashSet<int> _printNameSpecificationAttributeIds = new();
 
     /// <summary>Per-run cache: Odoo department id → resolved nop department id (null = unresolved).</summary>
     private readonly Dictionary<int, int?> _nopDeptIdCache = new();
@@ -98,7 +117,8 @@ public class ProductSyncService : IProductSyncService
         IMultiStoreService multiStoreService,
         IAclOverrideService aclService,
         IGenericAttributeService genericAttributeService,
-        IRepository<Product> productRepository)
+        IRepository<Product> productRepository,
+        OdooSettings settings)
     {
         _productService = productService;
         _storeService = storeService;
@@ -116,6 +136,7 @@ public class ProductSyncService : IProductSyncService
         _aclService = aclService;
         _genericAttributeService = genericAttributeService;
         _productRepository = productRepository;
+        _settings = settings;
     }
     #endregion
 
@@ -343,12 +364,23 @@ public class ProductSyncService : IProductSyncService
                     // A product synced before the variant id was recorded gets it without a full resync.
                     await SaveSingleVariantIdAsync(existingProduct, odooProduct);
 
+                    // The print-name attribute also follows the plugin's setting, which can change while the product
+                    // does not. This path runs it on every sync, so a failure (logged) is simply tried again.
+                    var printName = await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct);
+
                     // Odoo decides what is published, so one unpublished in NOP is published again.
                     if (!existingProduct.Published)
                     {
                         existingProduct.Published = true;
                         await _productService.UpdateProductAsync(existingProduct);
                         await _odooLog.InformationAsync($"Product SKU {odooSku} unchanged ({currentMarker}), published again: it is on an active Odoo store.",
+                            logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: existingProduct.Id);
+                        return SyncOutcome.Updated;
+                    }
+
+                    if (printName.Changed)
+                    {
+                        await _odooLog.InformationAsync($"Product SKU {odooSku} unchanged ({currentMarker}), its print name attribute brought up to date.",
                             logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: existingProduct.Id);
                         return SyncOutcome.Updated;
                     }
@@ -364,8 +396,9 @@ public class ProductSyncService : IProductSyncService
                 await SaveSingleVariantIdAsync(existingProduct, odooProduct);
                 await CheckMainImageOnUpdateAsync(logEventId, existingProduct, odooProduct);
                 var attributesSynced = await SyncAttributesAndVariants(logEventId, existingProduct, odooProduct);
+                var printNameSynced = (await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct)).Succeeded;
                 await SyncProductCategory(logEventId, existingProduct, odooProduct);
-                await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, attributesSynced);
+                await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, attributesSynced && printNameSynced);
 
                 return SyncOutcome.Updated;
             }
@@ -387,14 +420,15 @@ public class ProductSyncService : IProductSyncService
             await _genericAttributeService.SaveAttributeAsync(product, OdooImageFingerprintAttribute, GetImageFingerprint(odooProduct));
             await SaveSingleVariantIdAsync(product, odooProduct);
 
-            // Sync attributes and variants
+            // Sync attributes and variants, then the print-name attribute
             var attributesCreated = await SyncAttributesAndVariants(logEventId, product, odooProduct);
+            var printNameCreated = (await SyncPrintNameAttributeAsync(logEventId, product, odooProduct)).Succeeded;
 
             // Sync category
             await SyncProductCategory(logEventId, product, odooProduct);
 
             // Sync store mapping (estore_ids) and department ACL (estore_department_ids)
-            await SyncVisibilityAndMarkSyncedAsync(logEventId, product, odooProduct, attributesCreated);
+            await SyncVisibilityAndMarkSyncedAsync(logEventId, product, odooProduct, attributesCreated && printNameCreated);
 
             return SyncOutcome.Created;
         }
@@ -863,6 +897,13 @@ public class ProductSyncService : IProductSyncService
                         logEventId, entityType: "Attribute", odooEntityId: line.Attribute.Id);
                     continue;
                 }
+
+                // Where the product has the print name text box (estore_print_name), Odoo's print-name attribute is that box
+                if (_odooPrintNameAttributeIds.Contains(odooAttr.Id)
+                    && !odooAttr.CreateVariant.Contains("always", StringComparison.OrdinalIgnoreCase)
+                    && ParsePrintNameRequirement(odooProduct.PrintName) is PrintNameRequirement.Optional or PrintNameRequirement.Required)
+                    continue;
+
                 var visibility = odooAttr.Visibility.Contains("visible", StringComparison.OrdinalIgnoreCase);
 
                 // Find or create the global ProductAttribute in nopCommerce
@@ -1097,6 +1138,185 @@ public class ProductSyncService : IProductSyncService
         };
         await _specificationAttributeService.InsertSpecificationAttributeOptionAsync(nopValue);
         return nopValue;
+    }
+
+    #endregion
+
+    #region Print name sync
+
+    /// <summary>
+    /// What Odoo's <c>estore_print_name</c> asks of a product. Empty (Odoo sends <c>false</c>) is none; a value this
+    /// code does not know is null, which the caller logs and treats as none.
+    /// </summary>
+    internal static PrintNameRequirement? ParsePrintNameRequirement(string value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            null or "" or "none" => PrintNameRequirement.None,
+            "optional" => PrintNameRequirement.Optional,
+            "required" => PrintNameRequirement.Required,
+            _ => null
+        };
+
+    /// <summary>
+    /// Reads which Odoo attributes the companies name as their print-name attribute, and finds the specification
+    /// attributes made from them (by exact name, as the attribute step names them). A failure is logged and leaves both
+    /// sets empty, so the run syncs attributes as before.
+    /// </summary>
+    private async Task LoadOdooPrintNameAttributesAsync(int logEventId)
+    {
+        try
+        {
+            var odooAttributeIds = await _odooApiService.GetPrintNameAttributeIdsAsync();
+            if (odooAttributeIds.Count == 0)
+                return;
+
+            var odooAttributes = (await _odooApiService.GetProductAttributesAsync())
+                .Where(attribute => odooAttributeIds.Contains(attribute.Id))
+                .ToList();
+
+            foreach (var odooAttribute in odooAttributes)
+            {
+                _odooPrintNameAttributeIds.Add(odooAttribute.Id);
+
+                var name = odooAttribute.Name ?? odooAttribute.DisplayName ?? "Unknown";
+                // The name search matches any name containing it; only the attribute of exactly this name is the print name's
+                var specificationAttribute = (await _specificationAttributeService.GetSpecificationAttributesByNameAsync(name: name))
+                    .FirstOrDefault(attribute => string.Equals(attribute.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (specificationAttribute != null)
+                    _printNameSpecificationAttributeIds.Add(specificationAttribute.Id);
+
+                await _odooLog.InformationAsync(
+                    $"Odoo's print name attribute '{name}' (ID {odooAttribute.Id}) is synced as the print name text box, not as a specification.",
+                    logEventId, entityType: "ProductSync", odooEntityId: odooAttribute.Id);
+            }
+        }
+        catch (Exception ex)
+        {
+            await _odooLog.WarningAsync(
+                $"Could not read Odoo's print name attribute ({ex.Message}). Its values are synced as a specification in this run.",
+                logEventId, entityType: "ProductSync");
+            _odooPrintNameAttributeIds.Clear();
+            _printNameSpecificationAttributeIds.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Removes the product's rows of the specification attributes made from Odoo's print-name attribute, which the
+    /// print name text box replaces.
+    /// </summary>
+    /// <returns>Whether a row was removed.</returns>
+    private async Task<bool> RemovePrintNameSpecificationsAsync(int logEventId, Product product, OdooProductResponse odooProduct)
+    {
+        if (_printNameSpecificationAttributeIds.Count == 0)
+            return false;
+
+        var removed = false;
+        foreach (var productSpecification in await _specificationAttributeService.GetProductSpecificationAttributesAsync(product.Id))
+        {
+            var option = await _specificationAttributeService.GetSpecificationAttributeOptionByIdAsync(productSpecification.SpecificationAttributeOptionId);
+            if (option == null || !_printNameSpecificationAttributeIds.Contains(option.SpecificationAttributeId))
+                continue;
+
+            await _specificationAttributeService.DeleteProductSpecificationAttributeAsync(productSpecification);
+            removed = true;
+        }
+
+        if (removed)
+            await _odooLog.InformationAsync(
+                $"_____Removed the print name specification from product '{product.Name}' (ID: {product.Id}): the print name text box replaces it.",
+                logEventId, entityType: "ProductSpecification", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Makes the product's mapping of the print-name attribute match Odoo's <c>estore_print_name</c>: none removes it;
+    /// optional and required keep a text box the customer may, or must, fill in. nop treats a text box as
+    /// non-combinable, so the combinations an order line is matched against are not affected. Mappings of other
+    /// attributes are not touched, nor is a mapping of the print-name attribute that is not a text box. Where Odoo asks
+    /// for a print name, also removes the product's specification made from Odoo's own print-name attribute, which
+    /// the text box replaces. Does nothing while no print-name attribute is set.
+    /// </summary>
+    /// <returns>Whether the step completed (false: the error is logged, and the product must not be recorded as
+    /// synced), and whether it changed the product's mappings or specifications.</returns>
+    private async Task<(bool Succeeded, bool Changed)> SyncPrintNameAttributeAsync(int logEventId, Product product,
+        OdooProductResponse odooProduct)
+    {
+        if (_printNameAttributeId <= 0)
+            return (true, false);
+
+        try
+        {
+            var requirement = ParsePrintNameRequirement(odooProduct.PrintName);
+            if (requirement == null)
+                await _odooLog.WarningAsync(
+                    $"_____Odoo print name '{odooProduct.PrintName}' of product '{product.Name}' (ID: {product.Id}) is not none, optional or required; treated as none.",
+                    logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+
+            // The text box replaces the specification only where Odoo asks for a print name
+            var specificationRemoved = requirement is PrintNameRequirement.Optional or PrintNameRequirement.Required
+                && await RemovePrintNameSpecificationsAsync(logEventId, product, odooProduct);
+
+            var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id);
+            var mapping = mappings.FirstOrDefault(m => m.ProductAttributeId == _printNameAttributeId);
+
+            if (mapping != null && mapping.AttributeControlType != AttributeControlType.TextBox)
+            {
+                await _odooLog.WarningAsync(
+                    $"_____The print name attribute of product '{product.Name}' (ID: {product.Id}) is a {mapping.AttributeControlType}, not a text box. Left as it is.",
+                    logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+                return (true, specificationRemoved);
+            }
+
+            if (requirement is null or PrintNameRequirement.None)
+            {
+                if (mapping == null)
+                    return (true, specificationRemoved);
+
+                await _productAttributeService.DeleteProductAttributeMappingAsync(mapping);
+                await _odooLog.InformationAsync(
+                    $"_____Removed the print name attribute from product '{product.Name}' (ID: {product.Id}): it has no print name in Odoo.",
+                    logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+                return (true, true);
+            }
+
+            var isRequired = requirement == PrintNameRequirement.Required;
+            var requiredText = isRequired ? "required" : "optional";
+
+            if (mapping == null)
+            {
+                mapping = new ProductAttributeMapping
+                {
+                    ProductId = product.Id,
+                    ProductAttributeId = _printNameAttributeId,
+                    AttributeControlType = AttributeControlType.TextBox,
+                    IsRequired = isRequired,
+                    // After the attributes the product already has
+                    DisplayOrder = mappings.Count == 0 ? 0 : mappings.Max(m => m.DisplayOrder) + 1
+                };
+                await _productAttributeService.InsertProductAttributeMappingAsync(mapping);
+                await _odooLog.InformationAsync(
+                    $"_____Added the print name attribute to product '{product.Name}' (ID: {product.Id}), {requiredText}.",
+                    logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+                return (true, true);
+            }
+
+            if (mapping.IsRequired == isRequired)
+                return (true, specificationRemoved);
+
+            mapping.IsRequired = isRequired;
+            await _productAttributeService.UpdateProductAttributeMappingAsync(mapping);
+            await _odooLog.InformationAsync(
+                $"_____The print name of product '{product.Name}' (ID: {product.Id}) is now {requiredText}.",
+                logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+            return (true, true);
+        }
+        catch (Exception ex)
+        {
+            await _odooLog.ErrorAsync($"_____Error syncing the print name attribute of product {odooProduct.Id}: {ex.Message}",
+                logEventId, fullMessage: ex.ToString(), entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+            return (false, false);
+        }
     }
 
     #endregion
@@ -1523,6 +1743,22 @@ public class ProductSyncService : IProductSyncService
             .Select(store => store.Id)
             .ToHashSet();
         _productIdByOdooLink = await LoadOdooLinkedProductsAsync();
+
+        // The print-name attribute, checked once per run: one deleted from nop since it was chosen syncs nothing.
+        _printNameAttributeId = _settings.PrintNameProductAttributeId;
+        if (_printNameAttributeId > 0 && await _productAttributeService.GetProductAttributeByIdAsync(_printNameAttributeId) == null)
+        {
+            await _odooLog.WarningAsync(
+                $"The print name attribute set on the Odoo Settings page (ID {_printNameAttributeId}) no longer exists in nop. Print names are not synced in this run.",
+                logEventId, entityType: "ProductSync");
+            _printNameAttributeId = 0;
+        }
+
+        // Odoo's own print-name attribute becomes the text box, not a specification as well
+        _odooPrintNameAttributeIds.Clear();
+        _printNameSpecificationAttributeIds.Clear();
+        if (_printNameAttributeId > 0)
+            await LoadOdooPrintNameAttributesAsync(logEventId);
 
         // Every Odoo template the run looks at is counted exactly once (see SyncTally).
         var tally = new SyncTally();

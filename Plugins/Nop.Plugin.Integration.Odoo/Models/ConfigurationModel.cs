@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using Nop.Web.Framework.Models;
 using Nop.Web.Framework.Mvc.ModelBinding;
 
@@ -61,4 +62,15 @@ public record ConfigurationModel : BaseNopModel
     /// </summary>
     [NopResourceDisplayName("Integration.Odoo.Fields.ExchangeFeeProductCode")]
     public string ExchangeFeeProductCode { get; init; }
+
+    /// <summary>
+    /// The nop product attribute that carries Odoo's print-name option; 0 when print names are not synced.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.PrintNameProductAttributeId")]
+    public int PrintNameProductAttributeId { get; init; }
+
+    /// <summary>
+    /// The product attributes to choose from, "None" (0) first.
+    /// </summary>
+    public IList<SelectListItem> AvailableProductAttributes { get; set; } = new List<SelectListItem>();
 }

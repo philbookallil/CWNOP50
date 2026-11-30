@@ -88,6 +88,15 @@ public class OdooPartnerResponse
 
     [JsonPropertyName("properties")]
     public List<OdooPartnerProperty> Properties { get; set; } = new();
+
+    /// <summary>
+    /// The eStore address type (<c>branch_extra</c>, <c>packname</c>, …) of a contact the eStore made as one of its own
+    /// delivery addresses; null for any other contact, and when the field was not read (Odoo sends <c>false</c> when
+    /// it is empty).
+    /// </summary>
+    [JsonPropertyName(OdooConstants.PartnerAddressTypeField)]
+    [JsonConverter(typeof(StringOrFalseJsonConverter))]
+    public string AddressType { get; set; }
 }
 
 /// <summary>

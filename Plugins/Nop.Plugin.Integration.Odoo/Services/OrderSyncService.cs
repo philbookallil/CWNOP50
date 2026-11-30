@@ -10,7 +10,6 @@ using Nop.Plugin.CW.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Orders;
-using Nop.Plugin.CW.Core.Services.PackNames;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Services.Catalog;
@@ -41,7 +40,6 @@ public class OrderSyncService : IOrderSyncService
     protected readonly IOdooApiService _odooApiService;
     protected readonly IOdooLogService _odooLog;
     protected readonly IOrderService _orderService;
-    protected readonly IPackNameService _packNameService;
     protected readonly IProductAttributeParser _productAttributeParser;
     protected readonly IProductService _productService;
     protected readonly IRepository<OdooOrderMapping> _orderMappingRepository;
@@ -63,7 +61,6 @@ public class OrderSyncService : IOrderSyncService
         IOdooApiService odooApiService,
         IOdooLogService odooLog,
         IOrderService orderService,
-        IPackNameService packNameService,
         IProductAttributeParser productAttributeParser,
         IProductService productService,
         IRepository<OdooOrderMapping> orderMappingRepository,
@@ -80,7 +77,6 @@ public class OrderSyncService : IOrderSyncService
         _odooApiService = odooApiService;
         _odooLog = odooLog;
         _orderService = orderService;
-        _packNameService = packNameService;
         _productAttributeParser = productAttributeParser;
         _productService = productService;
         _orderMappingRepository = orderMappingRepository;
@@ -381,16 +377,11 @@ public class OrderSyncService : IOrderSyncService
             ? $"{uncovered} order line(s) belong to no delivery destination, so the order would be sent incomplete."
             : null;
 
-        // Who each line is for, as it was at placement, and the packnames' PO numbers as they are now
+        // Who each line is for, and the packname's PO number, as they were at placement
         var packNameItems = new Dictionary<int, PackNameOrderItem>();
         foreach (var item in items)
             if (await _cwOrderService.GetPackNameOrderItemAsync(item.Id) is { } packNameItem)
                 packNameItems[item.Id] = packNameItem;
-
-        var packNameIds = packNameItems.Values.Select(packNameItem => packNameItem.PackNameId).Distinct().ToArray();
-        var purchaseOrderByPackNameId = packNameIds.Length == 0
-            ? new Dictionary<int, string>()
-            : (await _packNameService.GetPackNamesByIdsAsync(packNameIds)).ToDictionary(packName => packName.Id, packName => packName.POEntry);
 
         var isExchange = (await _exchangeService.GetReturnRequestItemsForOrderItemsAsync(items.Select(item => item.Id).ToArray())).Any();
         var fees = isExchange
@@ -438,7 +429,7 @@ public class OrderSyncService : IOrderSyncService
                 }
 
                 packNameItems.TryGetValue(item.Id, out var packNameItem);
-                var purchaseOrder = packNameItem != null && purchaseOrderByPackNameId.TryGetValue(packNameItem.PackNameId, out var po) ? po : null;
+                var purchaseOrder = packNameItem?.POEntry;
                 var info = packNameItem == null
                     ? null
                     : OdooOrderBuilder.PackNameInfo(packNameItem.PackName, packNameItem.Branch, packNameItem.Department, packNameItem.CostCenter);

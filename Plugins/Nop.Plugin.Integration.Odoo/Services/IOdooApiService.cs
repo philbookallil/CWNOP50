@@ -29,6 +29,19 @@ public interface IOdooApiService
     Task<IList<OdooAccessCheck>> CheckAccessAsync();
 
     /// <summary>
+    /// Whether an Odoo model has a field the API user can see (<c>fields_get</c>). Read-only.
+    /// </summary>
+    /// <param name="model">The Odoo model, e.g. <c>res.partner</c>.</param>
+    /// <param name="field">The field's technical name.</param>
+    Task<bool> HasFieldAsync(string model, string field);
+
+    /// <summary>
+    /// The Odoo product attributes the companies name as their print-name attribute
+    /// (<c>res.company.cp_print_name_attribute_id</c>); empty when Odoo has no such field. Read-only.
+    /// </summary>
+    Task<IList<int>> GetPrintNameAttributeIdsAsync();
+
+    /// <summary>
     /// Fetches a page of active, sellable product templates, read product by product: a product Odoo
     /// returns in an unexpected shape is reported in the page's errors instead of failing the page.
     /// </summary>
@@ -60,11 +73,13 @@ public interface IOdooApiService
 
     /// <summary>
     /// Retrieves all child partners of a given parent company that have type = "delivery".
-    /// These map to nopCommerce Branches.
+    /// These map to nopCommerce Branches, except the ones the eStore marked as its own delivery addresses.
     /// </summary>
     /// <param name="parentPartnerId">The Odoo res.partner ID of the parent company.</param>
+    /// <param name="readAddressType">Whether to read the eStore address type (<see cref="OdooPartnerResponse.AddressType"/>):
+    /// only when <see cref="HasFieldAsync"/> found the field, since Odoo refuses a request naming a field it does not have.</param>
     /// <returns>List of delivery address partners.</returns>
-    Task<List<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId);
+    Task<List<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId, bool readAddressType);
 
     /// <summary>
     /// Retrieves the given res.partner records (including archived ones), e.g. a store's companies,

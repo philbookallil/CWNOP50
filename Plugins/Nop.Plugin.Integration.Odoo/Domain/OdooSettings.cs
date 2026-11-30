@@ -44,4 +44,11 @@ public class OdooSettings : ISettings
     /// Internal reference (<c>default_code</c>) of the Odoo service product used for exchange fee lines.
     /// </summary>
     public string ExchangeFeeProductCode { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The nop product attribute that carries Odoo's print-name option (<c>product.template.estore_print_name</c>):
+    /// the product sync gives a product a text box mapping of it, required or not, or removes it. 0 = print names are
+    /// not synced.
+    /// </summary>
+    public int PrintNameProductAttributeId { get; set; }
 }

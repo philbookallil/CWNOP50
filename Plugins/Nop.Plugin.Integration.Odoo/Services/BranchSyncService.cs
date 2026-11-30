@@ -18,7 +18,8 @@ namespace Nop.Plugin.Integration.Odoo.Services;
 ///   - upsert every company in partner_link_ids (res.partner, type company) as an invoiceable Head
 ///     Office: a top-level CW.Core <see cref="Branch"/> with the company's address,
 ///   - upsert each of that company's delivery addresses (res.partner, type delivery) as a Branch whose
-///     parent is the Head Office.
+///     parent is the Head Office; a contact the eStore marked as one of its own delivery addresses
+///     (<c>estore_address_type</c>) is not a branch, and a branch made from it earlier is deactivated.
 /// Every branch is keyed on CardCode = its Odoo res.partner id, and written through
 /// <see cref="IBranchService"/> / <see cref="IAddressService"/>. A new branch then gets what CW.Core gives a
 /// branch created in the admin (<see cref="IPackNameProvisioningService.ProvisionNewBranchAsync"/>: its default
@@ -64,6 +65,12 @@ public class BranchSyncService : IBranchSyncService
     #endregion
 
     #region Utilities
+
+    /// <summary>
+    /// Whether an Odoo delivery contact is a branch: it is, unless the eStore marked it as one of its own delivery
+    /// addresses (<see cref="OdooPartnerResponse.AddressType"/> set, whatever the value).
+    /// </summary>
+    internal static bool IsBranchContact(OdooPartnerResponse partner) => string.IsNullOrWhiteSpace(partner.AddressType);
 
     /// <param name="parentBranchId">Null for a head office (company); the head office's branch id for a
     /// delivery address.</param>
@@ -241,6 +248,22 @@ public class BranchSyncService : IBranchSyncService
 
             await LogInfoAsync($"Found {odooStores.Count} Odoo store(s) to evaluate.", logEventId, "Branch", null, null);
 
+            // A contact with an eStore address type is a delivery address the eStore made (a packname's, an extra
+            // or a customer's), never a branch. Odoo refuses a request naming a field it does not have, so the type
+            // is read only where the field exists. A failed check fails the run (outer catch) rather than create
+            // branches from contacts it cannot tell apart.
+            var readAddressType = await _odooApiService.HasFieldAsync("res.partner", OdooConstants.PartnerAddressTypeField);
+            if (readAddressType)
+                await LogInfoAsync(
+                    $"Odoo contacts have {OdooConstants.PartnerAddressTypeField}: contacts marked with it are eStore delivery addresses and are not synced as branches.",
+                    logEventId, "Branch", null, null);
+            else
+                await LogWarningAsync(
+                    $"Odoo contacts have no {OdooConstants.PartnerAddressTypeField}: every delivery contact is synced as a branch.",
+                    logEventId, "Branch", null, null);
+
+            var storeAddressesSkipped = 0;
+
             foreach (var odooStore in odooStores)
             {
                 try
@@ -339,7 +362,7 @@ public class BranchSyncService : IBranchSyncService
                         List<OdooPartnerResponse> deliveryAddresses;
                         try
                         {
-                            deliveryAddresses = await _odooApiService.GetDeliveryAddressesAsync(company.Id);
+                            deliveryAddresses = await _odooApiService.GetDeliveryAddressesAsync(company.Id, readAddressType);
                         }
                         catch (Exception ex)
                         {
@@ -356,7 +379,28 @@ public class BranchSyncService : IBranchSyncService
                             try
                             {
                                 var cardCode = partner.Id.ToString();
-                                if (branchesByCardCode.TryGetValue(cardCode, out var existingBranch))
+                                branchesByCardCode.TryGetValue(cardCode, out var existingBranch);
+
+                                if (!IsBranchContact(partner))
+                                {
+                                    storeAddressesSkipped++;
+
+                                    // Its name and address are a packname's or a customer's, so a branch made from
+                                    // it before it was marked is only deactivated, never updated from it.
+                                    if (existingBranch is { Active: true })
+                                    {
+                                        existingBranch.Active = false;
+                                        existingBranch.UpdatedOnUtc = DateTime.UtcNow;
+                                        await _branchService.UpdateBranchAsync(existingBranch);
+
+                                        await LogWarningAsync(
+                                            $"Deactivated branch '{existingBranch.Name}' (ID {existingBranch.Id}): Odoo contact {partner.Id} is an eStore delivery address ({partner.AddressType}), not a branch.",
+                                            logEventId, "Branch", partner.Id, existingBranch.Id);
+                                        outcome = SyncOutcome.Updated;
+                                    }
+                                    // else: not a branch, counted as skipped.
+                                }
+                                else if (existingBranch != null)
                                 {
                                     // Also deactivates the branch when the address is archived in Odoo, and
                                     // re-parents branches created before head offices existed.
@@ -396,7 +440,7 @@ public class BranchSyncService : IBranchSyncService
 
             var result = new BranchSyncResult(true, tally.Created, tally.Updated, tally.Skipped, null);
             await LogInfoAsync(
-                $"Branch sync complete: {storesProcessed} store(s) processed; {result.Processed} Odoo partner(s): {result.Created} created, {result.Updated} updated, {result.Skipped} skipped.",
+                $"Branch sync complete: {storesProcessed} store(s) processed; {result.Processed} Odoo partner(s): {result.Created} created, {result.Updated} updated, {result.Skipped} skipped; {storeAddressesSkipped} eStore delivery address(es) not synced as branches.",
                 logEventId, "Branch", null, null);
 
             return result;

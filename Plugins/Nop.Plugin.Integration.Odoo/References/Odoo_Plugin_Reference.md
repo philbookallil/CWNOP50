@@ -13,8 +13,8 @@ A one-way sync from Odoo 19 to nopCommerce over Odoo's JSON-2 API (`POST {url}/j
 |---|---|---|
 | Stores | `x_store` | nop `Store`, linked through `Odoo_StoreMapping` |
 | Departments | `x_department` (its `x_studio_store`) | CW.Core `Department` and its `DEP_{storeId}_{name}` customer role |
-| Products | `product.template` / `product.product`, attributes, images | nop `Product`, attributes, combinations, pictures, categories, store mappings, department ACL |
-| Branches | `x_store.x_studio_companies` (`res.partner`, type company) and their delivery addresses | CW.Core `Branch`: the company a top-level Head Office, each delivery address a branch under it |
+| Products | `product.template` / `product.product`, attributes, images | nop `Product`, attributes, combinations, pictures, categories, store mappings, department ACL, the print-name text box (§4.1) |
+| Branches | `x_store.x_studio_companies` (`res.partner`, type company) and their delivery addresses | CW.Core `Branch`: the company a top-level Head Office, each delivery address a branch under it, except the eStore's own delivery addresses (§4.2) |
 
 **Run order: Stores → Departments → Products → Branches.** Each sync resolves its parents from the ones before it;
 a record whose parent is not mapped yet is logged and skipped. The Sync Log page shows the buttons in that order.
@@ -39,12 +39,12 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 
 | Part | Where |
 |---|---|
-| Admin pages | `Controllers/OdooAdminController` — Configure (settings, Test Connection, Run Diagnostics) and Sync Log (sync buttons, events grid with a child grid of traces, trace view). All actions `[CheckPermission(MANAGE_PLUGINS)]`. Views in `Views/OdooAdmin/`, script `Content/Admin/Odoo/odoo-admin.js` (server values through `.odoo-configure-config` / `.odoo-synclog-config`). |
+| Admin pages | `Controllers/OdooAdminController` — Configure (settings, the *Products from Odoo* card, Test Connection, Run Diagnostics) and Sync Log (sync buttons, events grid with a child grid of traces, trace view). All actions `[CheckPermission(MANAGE_PLUGINS)]`. Views in `Views/OdooAdmin/`, script `Content/Admin/Odoo/odoo-admin.js` (server values through `.odoo-configure-config` / `.odoo-synclog-config`). |
 | Background syncs | `IOdooSyncQueue` / `OdooSyncQueue` over a bounded channel; `OdooSyncBackgroundService` runs one request at a time, each in its own DI scope. A sync type is claimed when queued and released in a `finally` when done, so the same sync cannot be queued twice. |
 | Odoo API | `IOdooApiService` / `OdooApiService` (named `HttpClient`, 30 s timeout). Responses in `Models/Responses/`; Odoo's `false` for an empty field and its `[id, name]` many-to-ones are read by the converters in `StringOrFalseJsonConverter.cs` and `OdooMany2OneConverter.cs`. A record that cannot be read is reported in the page's errors, not thrown. |
 | Syncs | `StoreSyncService`, `DepartmentSyncService`, `ProductSyncService`, `BranchSyncService`; each counts every record once (`SyncTally`). |
 | Sync log | `Odoo_LogEvent` (one row per sync run with its totals) and `Odoo_Log` (its traces); `IOdooLogService`. |
-| Settings | `OdooSettings`, global (store 0): URL, database, username, API key, last sync. |
+| Settings | `OdooSettings`, global (store 0): URL, database, username, API key, last sync, the delivery and exchange fee product codes of the order send, and `PrintNameProductAttributeId` (the *Products from Odoo* card on Configure, §4.1). |
 | Locale | `Infrastructure/OdooLocaleResources.cs`, keys `Integration.Odoo.*` (`OdooLocaleResources.Prefix`), installed on install and on a DATA version update. Until 2026-11-17 the prefix was `Plugins.Integration.Odoo.*`; the update deletes what is left under it (`PreviousPrefix`). |
 
 **CW.Core coupling** (`CLAUDE.md` §10.2 Pattern C): the `.csproj` references the built
@@ -57,7 +57,79 @@ The services used: `IBranchService`, `IMultiStoreService`, `ICustomerOverrideSer
 **Feature switches.** The plugin reads no CW.Core feature switch. Departments, branches and department ACL are written
 whatever `MultiStoreSettings` says, as in 4.9: the sync fills the data, the switches decide what the store uses.
 
-## 4. Odoo 19 and Odoo 20
+## 4. Print name, eStore delivery addresses and the PO number (2026-11-30)
+
+Version `2026_12_01_DATA_1.8`. Tested on the dev site against the staging instance on 2026-11-30.
+
+### 4.1 Print name in the product sync
+
+Odoo's `product.template.estore_print_name` says whether the customer may type a name to print on the product: `none`,
+`optional` or `required` (`false` when empty, read as none).
+
+- **The setting.** *Odoo › Settings › Products from Odoo › Print name attribute* (`OdooSettings.PrintNameProductAttributeId`,
+  0 = None). One plugin setting, not a store setting, because one Odoo product can be on several stores. The CW store
+  setting *"Print Name" Product Attribute* (`MultiStoreSettings.PrintNameProductAttributeId`) should name the same
+  attribute, so CW.Core's packname print-name prefill fills the box. With None the step does nothing.
+- **Per run.** `SyncOdooProductsAsync` reads the setting once. An attribute deleted from nop since it was chosen gives one
+  warning and the run syncs no print names.
+- **Per product** (`SyncPrintNameAttributeAsync`): `none` removes the product's mapping of the attribute; `optional` /
+  `required` add a **text box** mapping (after the product's other mappings) or set its *Is required*. Only a text box
+  mapping of that attribute is touched: a mapping of another control type is left alone with a warning, so an admin who
+  picks an attribute the variant sync also uses (such as *Size*) loses nothing. A value the code does not know
+  (`ParsePrintNameRequirement`, case and spaces ignored) is logged and treated as none. nop treats a text box as
+  non-combinable, so combinations are not affected.
+- **When it runs.** On create and update, after attributes and variants: a failure keeps the product's marker unsaved,
+  like a failed attribute step, so the next run retries it. On the unchanged (skipped) path it runs every time, because
+  the setting can change while the product does not; a change there makes the product count Updated.
+- **No duplicate specification.** Odoo names its print-name attribute per company in
+  `res.company.cp_print_name_attribute_id` (on staging `[9, "Print Name"]`, value "Add Name"). While a print-name
+  attribute is set, the run reads those ids (`IOdooApiService.GetPrintNameAttributeIdsAsync`; empty when `res.company`
+  has no such field) and finds the nop specification attributes the attribute step made from them, by exact name.
+  For a product whose `estore_print_name` is optional or required, the attribute step makes no specification from
+  that attribute (unless its `create_variant` is `always`), and the print-name step deletes the product's rows of those specification
+  attributes (counted Updated). A product whose print name is none keeps the specification: it has no text box, so the
+  specification is its only sign of the print name. The specification attribute itself is never deleted. A failure to
+  read the company setting is a warning, and the run syncs specifications as before.
+- **Going back to None** removes nothing. A product's specification comes back only when Odoo next changes the product,
+  since its marker has not moved.
+
+### 4.2 The branch sync skips eStore delivery addresses
+
+The eStore addon marks a `res.partner` contact it made as one of its own delivery addresses (a packname's, an extra
+branch address, a customer's) with `estore_address_type`. Such a contact is never a branch (`IsBranchContact`: any
+value means not a branch).
+
+- Once per run, before the store loop, the sync asks Odoo whether the field exists (`IOdooApiService.HasFieldAsync`,
+  `fields_get`). Present: the delivery addresses are read with it and the log says the filter is on. Absent (an older
+  addon): a warning, and every delivery contact is synced as today. **If the check itself fails, the run fails**: no
+  branches are made from contacts it cannot tell apart.
+- A marked contact whose branch exists and is active: that branch is **deactivated**, writing only `Active` and
+  `UpdatedOnUtc`, never through the normal update, which would copy a packname's or customer's address onto it. Counted
+  Updated. A marked contact with no branch, or an inactive one, is Skipped. The summary line ends with
+  "N eStore delivery address(es) not synced as branches".
+
+### 4.3 The order send's PO number
+
+The send reads each line's PO number from CW.Core's snapshot `PackNameOrderItem.POEntry`, taken at placement, instead
+of the packname's current `POEntry`. Changing a packname's PO number no longer changes what a placed order sends.
+`OrderSyncService` no longer depends on `IPackNameService`. Lines placed before the snapshot existed send no PO number.
+When every line of an Odoo order has the same PO it goes into the sales order's `client_order_ref`; otherwise each
+line's text carries its own (`PO: …`).
+
+### 4.4 Run Diagnostics
+
+The *product.template (eStore fields)* line also checks `estore_print_name`; a new line checks that the API user may read
+`res.company`.
+
+### 4.5 Traps
+
+| Trap | What happens |
+|---|---|
+| Odoo refuses a request naming a field it does not have | the whole `search_read` fails. So a field not every Odoo has is read only after `fields_get` finds it (`HasFieldAsync`): `estore_address_type`, `cp_print_name_attribute_id`. `estore_print_name` is read without a check (decided): an Odoo without that addon field fails **every** product fetch |
+| nop's specification-attribute name search is a *contains* match | `GetSpecificationAttributesByNameAsync("Print Name")` also returns "Print Name Position". The print-name step deletes rows, so it keeps only the attribute whose name equals Odoo's exactly |
+| The print-name setting and the CW store setting are separate | the sync uses the plugin's; CW.Core's prefill uses the store's. Point both at the same attribute |
+
+## 5. Odoo 19 and Odoo 20
 
 Checked 2026-10-28 against the client's Odoo 20.0+e test instance and Odoo's 19.0 / 20.0 documentation.
 
@@ -82,13 +154,18 @@ Checked 2026-10-28 against the client's Odoo 20.0+e test instance and Odoo's 19.
   one2many (via `res.partner.x_studio_estore`). Every requested field is read except the core `product_variant_ids`;
   the unused `x_studio_external_id` and `x_studio_contract_version` requests were removed on 2026-10-28.
 
-## 5. Tests
+## 6. Tests
 
 `Tests/CW.Tests/Integration.Odoo/`: the sync queue (claim, refusal, release, release on a failed write), `SyncTally`,
 and the Odoo JSON converters. The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
 §8.3).
 
-## 6. Open items
+`PrintNameAndBranchContactTests` pins the `estore_print_name` parse, `IsBranchContact` and the `false`-as-empty reads of
+both new fields; `Many2OneIdsTests` the company print-name attribute ids; `OrderSyncServiceTests` that the PO number
+comes from `PackNameOrderItem.POEntry`. CW.Core's `CheckoutAddressSourceTests` cover the address source a packname
+order records.
+
+## 7. Open items
 
 | # | Item |
 |---|---|
@@ -101,3 +178,9 @@ and the Odoo JSON converters. The syncs themselves need a live Odoo and are test
 | P3 | **Run 2026-10-28** against the client's Odoo test instance (Odoo 20.0+e; address in `CLAUDE.local.md`): all four syncs, a no-change second run and a change run pass (`CWPlans/Odoo_Port_Spec.md` §5.1). |
 | P4 | **Closed 2026-10-28.** The Store and Department fetches requested `x_studio_external_id`, which nothing read; an Odoo without it refused the whole request. Removed from both requests and response classes. A field the plugin requests must exist in every Odoo it syncs from: Odoo fails the whole `search_read` on one unknown field. |
 | P5 | An Odoo image nop cannot decode (an SVG, such as Odoo's default *Expenses* icon) is logged as a warning and the product syncs without a picture. |
+| P6 | **Order send, still to be written** (once Odoo's updated contract arrives): read the order status back from Odoo; one Odoo destination per delivery address; the delivery kind (A–D) worked out at send from the destination's `OrderShipping.DeliveryAddressSource` and `SourceAddressId` (CW.Core, `CWPlans/PackName_Order_Shipments.md` §3.7) and the address the branch sync maintains. The branch sync does not record which address that is: `SyncAddressAsync` updates the branch's **oldest** address (`GetAddressesByBranchIdAsync(...).FirstOrDefault()`), so an older admin address can be overwritten, and the send has no reliable "is this the Odoo contact's address" test until the synced address is marked. |
+| P7 | **Price extra of an optional print name** (manager question Q17). Odoo charges it (Summit Jacket "Add Name" +$7.50, "Optional (price extra)"); the nop text box carries no price, so nop does not charge it. |
+| P8 | **A required print name and CW.Core's exchange check.** `ReturnSubmissionLogic` wants a chosen value for every required attribute; a text box has none, so a product with a required print name can never be an exchange replacement. A CW.Core defect that any required text box triggers; its own change. The bulk-order grid sends no print name either, so nop refuses such a product there; accepted, since Odoo refuses the line without a name too. |
+| P9 | **Odoo's `estore_address_type` has no `customer` value yet** (staging has `branch_extra` and `packname`). The filter treats any value as "not a branch", so a new value needs no change here. |
+| P10 | **Addon version.** Staging runs `cityweb_estore` 20.0.4.0.0, while Odoo's list names 20.0.3.0.0 for PP18c: which version carries PP18c is asked. |
+| P11 | **Dead code to remove** (found 2026-11-30, a small cleanup change): `ProductSyncService.GetMimeTypeFromFilePath` (no caller) and the test line `var productId = 0; //245; …` in `SyncOdooProductsAsync`; `OdooPartnerResponse.CompanyType`, `Type`, `ParentId`, `ChildIds`, `Ref`, `IsCompany`, `Properties` and the class `OdooPartnerProperty` (never requested or read); `OdooApiService.FetchProductsAsync`'s commented-out code and its `endpoint` assigned twice; two doc comments in `OdooApiService` without `<summary>` and one in `IOdooApiService` with lost characters; in CW.Core, the unused `customer` and `storeId` parameters of `IShoppingCartOverrideService.IsAddressValidForCheckoutAsync`. |

@@ -9,7 +9,7 @@ using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Orders;
-using Nop.Plugin.CW.Core.Services.PackNames;
+using Nop.Plugin.CW.Core.Domain.Orders;
 using Nop.Plugin.Integration.Odoo;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
@@ -37,6 +37,8 @@ public class OrderSyncServiceTests
     private List<OdooOrderMapping> _mappings = null!;
     private Mock<IOdooApiService> _odoo = null!;
     private Mock<IBranchService> _branches = null!;
+    private Mock<ICWOrderService> _cwOrders = null!;
+    private IDictionary<string, object>? _sentValues;
     private Order _order = null!;
     private Product _product = null!;
     private OrderSyncService _service = null!;
@@ -92,8 +94,13 @@ public class OrderSyncServiceTests
         exchanges.Setup(service => service.GetReturnRequestItemsForOrderItemsAsync(It.IsAny<int[]>()))
             .ReturnsAsync(new List<ReturnRequestItem>());
 
+        _cwOrders = new Mock<ICWOrderService>();
+
+        _sentValues = null;
         _odoo = new Mock<IOdooApiService>();
-        _odoo.Setup(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>())).ReturnsAsync(OdooOrderId);
+        _odoo.Setup(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>()))
+            .Callback((IDictionary<string, object> values) => _sentValues = values)
+            .ReturnsAsync(OdooOrderId);
         _odoo.Setup(api => api.GetSaleOrderAsync(OdooOrderId))
             .ReturnsAsync(() => new OdooSaleOrderResponse { Id = OdooOrderId, Name = "S00900", State = _odooState, AmountUntaxed = _odooUntaxed });
         _odoo.Setup(api => api.ConfirmSaleOrderAsync(OdooOrderId)).Returns(() =>
@@ -115,13 +122,12 @@ public class OrderSyncServiceTests
             Mock.Of<IAddressService>(),
             _branches.Object,
             Mock.Of<ICountryService>(),
-            Mock.Of<ICWOrderService>(),
+            _cwOrders.Object,
             exchanges.Object,
             genericAttributes.Object,
             _odoo.Object,
             Mock.Of<IOdooLogService>(),
             orders.Object,
-            Mock.Of<IPackNameService>(),
             Mock.Of<IProductAttributeParser>(),
             products.Object,
             mappingRepository.Object,
@@ -261,5 +267,29 @@ public class OrderSyncServiceTests
         cancelled.Should().Be(new OrderSyncResult(Created: 0, Updated: 1, Skipped: 0));
         Mapping.Status.Should().Be(OdooOrderStatus.Cancelled);
         Mapping.Message.Should().BeNull();
+    }
+
+    [Test]
+    public async Task The_PO_number_sent_is_the_one_the_line_had_at_placement()
+    {
+        _cwOrders.Setup(service => service.GetPackNameOrderItemAsync(50))
+            .ReturnsAsync(new PackNameOrderItem { OrderItemId = 50, PackNameId = 3, PackName = "Anna Lee", POEntry = "PO-7" });
+
+        await SendAsync();
+
+        _sentValues.Should().NotBeNull();
+        _sentValues!["client_order_ref"].Should().Be("PO-7");
+    }
+
+    [Test]
+    public async Task A_line_without_a_PO_number_sends_none()
+    {
+        _cwOrders.Setup(service => service.GetPackNameOrderItemAsync(50))
+            .ReturnsAsync(new PackNameOrderItem { OrderItemId = 50, PackNameId = 3, PackName = "Anna Lee" });
+
+        await SendAsync();
+
+        _sentValues.Should().NotBeNull();
+        _sentValues!.ContainsKey("client_order_ref").Should().BeFalse();
     }
 }

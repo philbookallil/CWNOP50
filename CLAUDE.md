@@ -1190,8 +1190,8 @@ the override simply goes on doing what the old version did.
 | `CW.Core/Services/Catalog/ProductOverrideService.SearchProductsAsync` | `Nop.Services/Catalog/ProductService.cs` | nop's query with one addition: the restricted packname's visible product ids (`IPackNameCatalogGate`) applied inside the query (the method is marked with an upgrade note in code); re-diffed against the final 5.00 (the AI branch only for a keyword search and joined to the query, a category's products in their own display order) |
 | `CW.Core/Services/Common/PdfOverrideService.PrintPackagingSlipToPdfAsync` | `Nop.Services/Common/PdfService.cs` | builds a `CWShipmentDocument` (prints each product's attribute lines — and so the For line — under its name, which nop's `ShipmentDocument` does not); `Address` comes from the shipment's destination via a stand-in `Order` |
 | `CW.Core/Services/Messages/MessageTokenProviderOverride.WriteTotalsAsync` | `Nop.Services/Messages/MessageTokenProvider.cs` (~200 lines) | for a **packname** order with a settlement row (`CORE_PN_OrderSettlement`): nop's subtotal-discount and payment-fee rows are skipped; after the tax rows `WriteSettlementTotalsAsync` writes "Total before subsidy and credit", subsidy for goods, subsidy for shipping and store credit, then `AppendTotalsRow` writes the subtotal discount and the fee; the order discount and total rows take the CW labels ("Order discount", "Payable balance"). A **plain** order keeps nop's layout, with a store-credit row (when it has a settlement row) after the reward points. Before the total, `WriteExchangeFeesTotalsAsync` (fees come after every deduction) — seven places differ from nop's body |
-| `CW.Core/Services/Orders/OrderProcessingOverrideService.SavePackNameOrderDetailsAsync`, `.SaveReturnOrderDetailsAsync` | `Nop.Services/Orders/OrderProcessingService.SaveOrderDetailsAsync` | the packname order (one shipping row per destination, CW's checkout address copies) and the exchange return order (paid, no payment method). 5.00's desired-delivery-date block is **not** in the packname copy (post-port work) |
-| `CW.Core/Services/Orders/OrderProcessingOverrideService.PlacePackNameOrderAsync`, `.PreparePlacePackNameOrderDetailsAsync`, `.PrepareAndValidatePackNameCartAndCheckoutAttributesAsync`, `.PrepareAndValidatePackNameTotalsAsync`, `.MovePackNameShoppingCartItemsToOrderItemsAsync`, `.ReOrderAsync` | `OrderProcessingService.PlaceOrderAsync` (with its lock), `PreparePlaceOrderDetailsAsync`, `PrepareAndValidateShoppingCartAndCheckoutAttributesAsync`, `PrepareAndValidateTotalsAsync`, `MoveShoppingCartItemsToOrderItemsAsync`, `ReOrderAsync` | the packname placement: the packname cart, its settlement and shipping data. The cart check is nop's with one difference: it loads the packname cart, so a line of no packname is neither checked nor counted towards the minimum order amounts |
+| `CW.Core/Services/Orders/OrderProcessingOverrideService.SavePackNameOrderDetailsAsync`, `.SaveReturnOrderDetailsAsync` | `Nop.Services/Orders/OrderProcessingService.SaveOrderDetailsAsync` | the packname order (one shipping row per packname, CW's checkout address copies; each row records where its address was chosen from and the id of the address chosen, `DeliveryAddressSource` / `SourceAddressId`) and the exchange return order (paid, no payment method). The return order's shipping row copies the source of the returned packname's row on the original order when it has a delivery address. The replacement ships where that packname's goods went: `PrepareReturnOrderDetails` takes the pickup flag, address and method from the packname's own row of the original order, and the order-level values only for a plain order (`PackName_Order_Shipments.md` §3.7). 5.00's desired-delivery-date block is **not** in the packname copy (post-port work) |
+| `CW.Core/Services/Orders/OrderProcessingOverrideService.PlacePackNameOrderAsync`, `.PreparePlacePackNameOrderDetailsAsync`, `.PrepareAndValidatePackNameCartAndCheckoutAttributesAsync`, `.PrepareAndValidatePackNameTotalsAsync`, `.MovePackNameShoppingCartItemsToOrderItemsAsync`, `.ReOrderAsync` | `OrderProcessingService.PlaceOrderAsync` (with its lock), `PreparePlaceOrderDetailsAsync`, `PrepareAndValidateShoppingCartAndCheckoutAttributesAsync`, `PrepareAndValidateTotalsAsync`, `MoveShoppingCartItemsToOrderItemsAsync`, `ReOrderAsync` | the packname placement: the packname cart, its settlement and shipping data. The cart check is nop's with one difference: it loads the packname cart, so a line of no packname is neither checked nor counted towards the minimum order amounts. Each line's `PackNameOrderItem` snapshot also takes the packname's PO number (`POEntry`, from the cart view); an exchange replacement's line takes the returned line's |
 | `CW.Core/Services/Orders/ShoppingCartOverrideService.AddToCartAsync` (the packname add) | `Nop.Services/Orders/ShoppingCartService.AddToCartAsync` | the line is added to the selected packname's cart and mapped to it (`CORE_PN_PackNameCartItem`) |
 | `CW.Core/Services/Catalog/ProductOverrideService.GetProductsMarkedAsNewAsync` | `ProductService.GetProductsMarkedAsNewAsync` | the restricted packname's visible products (upgrade note in code) |
 | `CW.Core/Services/Subsidies/SubsidyCatalogCartService.SearchProductsAsync` | `ProductService.SearchProductsAsync` (a cut-down copy) | the subsidy catalogue's product query by product ids |
@@ -1426,7 +1426,7 @@ Plugins/Nop.Plugin.CW.<Feature>/
 | SystemName | `CW.Core` |
 | Group | `CW` |
 | FriendlyName | `CW Core Plugin` |
-| Supported NOP Version | `5.00` (`plugin.json` `SupportedVersions`; version `2026_10_31_DATA_0.2` at the end of the port, `2026_11_09_DATA_0.2` with the subsidy expiry reminders, `2026_11_25_DATA_0.4` with order approvals, `2026_11_25_DATA_0.5` with the packname customer key) |
+| Supported NOP Version | `5.00` (`plugin.json` `SupportedVersions`; version `2026_10_31_DATA_0.2` at the end of the port, `2026_11_09_DATA_0.2` with the subsidy expiry reminders, `2026_11_25_DATA_0.4` with order approvals, `2026_11_25_DATA_0.5` with the packname customer key, `2026_12_01_DATA_0.6` with the delivery address source and PO number at placement) |
 | DLL | `Nop.Plugin.CW.Core.dll` |
 
 ### 13.2 Key Domains
@@ -1457,7 +1457,7 @@ Nop.Plugin.CW.Core/
 │   │                        migrations was not ported, decision D1; the SQL views, functions and procedures are
 │   │                        created by ICWDatabaseService on install and update); a table added since also has
 │   │                        an Update migration for sites already installed (Subsidies/SubsidyReminderMigration)
-│   └── MigrationVersions.cs — InitialSchema, SubsidyReminder, OrderApproval, ApprovalRuleUniqueScope, PackNameCustomerForeignKey
+│   └── MigrationVersions.cs — InitialSchema, SubsidyReminder, OrderApproval, ApprovalRuleUniqueScope, PackNameCustomerForeignKey, PackNameOrderDeliveryDetails
 ├── Background/            — IBackgroundTaskQueue + QueuedHostedService
 ├── Components/            — Public store ViewComponents (selector, info strip, subsidy bar, widgets)
 ├── Constants/             — Widget zones, activity types, message template / token names
@@ -1700,16 +1700,22 @@ Id, ShoppingCartItemId (FK, cascade), PackNameId (FK, cascade)
 #### `PackNameOrderItem` → `CORE_PN_PackNameOrderItem`
 ```
 Id, OrderItemId (FK, cascade), PackNameId, PackName, PackNameCustomerId?, BranchId, BranchCode, Branch,
-DepartmentId, Department, CostCenterId, CostCenter
+DepartmentId, Department, CostCenterId, CostCenter, POEntry
 ```
-A snapshot of the packname and its branch / department / cost centre **as they were at placement**, so an order reads
-the same after the packname moves or is renamed.
+A snapshot of the packname and its branch / department / cost centre / PO number **as they were at placement**, so an
+order reads the same after the packname moves, is renamed or changes its PO number. `POEntry` is taken whatever
+`POEntryEnabled` says (a hidden field is empty); lines placed before it was added have none.
 #### `OrderShipping` → `CORE_PN_OrderShipping` (`Domain/Orders`)
 ```
 Id, OrderId, PackNameId?, ShippingAddressId?, PickupAddressId?, PickupInStore, ShippingStatusId,
-ShippingMethod, ShippingRateComputationMethodSystemName, ShippingInclTax, ShippingExclTax
+ShippingMethod, ShippingRateComputationMethodSystemName, ShippingInclTax, ShippingExclTax,
+DeliveryAddressSourceId, SourceAddressId?
 ```
-One row per destination of a packname order — `PackName_Order_Shipments.md`.
+One row per packname of a packname order — `PackName_Order_Shipments.md`. `ShippingAddressId` is the order's copy of the
+address; `SourceAddressId` is the address chosen at checkout (no foreign key: it may be deleted later), and
+`DeliveryAddressSource` (enum: `None` 0, `Branch` 1, `PackName` 2, `PackNameCustomer` 3) says where the checkout
+offered it from (`IShoppingCartOverrideService.GetCheckoutAddressSourceAsync`). Rows saved before the columns were added
+read `None` / null.
 #### Views: `PackNameShoppingCartItem` → `vw_CORE_PN_PackNameShoppingCartItem` (the lines of the packname cart, with `CanOrder` — `subsidy-system.md` §8.6), `PackNameFullOrderItem` → `vw_CORE_PN_PackNameOrderItem`, `ShipmentAddress` → `vw_CORE_PN_ShipmentAddress` (the shipment list's destination filters)
 
 ### 14.3 MultiStore Entities (Department / CostCenter)

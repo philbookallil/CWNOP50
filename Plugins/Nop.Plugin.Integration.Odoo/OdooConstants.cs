@@ -38,4 +38,11 @@ public static class OdooConstants
     /// combination instead.
     /// </summary>
     public const string ProductVariantIdAttribute = "Odoo.ProductVariantId";
+
+    /// <summary>
+    /// The <c>res.partner</c> field the eStore sets on a contact it made as one of its own delivery addresses (a
+    /// packname's, an extra or a customer's). Such a contact is never a branch. Not every Odoo has the field, so it is
+    /// read only after checking that it exists.
+    /// </summary>
+    public const string PartnerAddressTypeField = "estore_address_type";
 }

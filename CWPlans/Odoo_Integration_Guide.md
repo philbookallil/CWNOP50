@@ -1,0 +1,683 @@
+# Odoo integration: a guide for getting up to speed
+
+2026-11-26. Written for Eduardo, who is taking over the order sync. It explains what Odoo is, what the
+`Nop.Plugin.Integration.Odoo` plugin does today, how to watch each sync on both sides, and what the manager's
+order brief (`CWPlans/nopcommerce-orders-prompt26Nov26.md`) changes.
+
+The staging instance's address is in `CLAUDE.local.md`, not here: this repository is public (`CLAUDE.md` §0.9). In the
+examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings* page; it is never written into a file.
+
+**Contents**
+
+1. Where things stand, in one page
+2. Odoo in 15 minutes
+3. The plugin: architecture and admin pages
+4. The four catalogue syncs, and how to compare them
+5. The order send as built today
+6. The manager's brief: what has to change
+7. The CW business rules the order send has to respect
+8. Proposed next steps and the questions to ask first
+9. Cheat sheet: SQL, API calls, Odoo screens
+
+---
+
+## 1. Where things stand, in one page
+
+| Area | State |
+|---|---|
+| Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database) |
+| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the price extra of an optional print name (Q17) |
+| Order send (nop → Odoo) | **Built for the old design**: one `sale.order` per delivery destination, created and confirmed by the plugin, by hand from *Odoo › Orders*. 20 cases passed on the **old** Odoo; one order sent and cancelled on the new one. Since 2026-11-30 it sends the PO number kept on the order line at placement |
+| Delivery details at placement (CW.Core) | **Built 2026-11-30.** Each packname destination records where its address came from (branch / packname / packname's account) and the id of the address chosen; each line keeps the packname's PO number. An exchange replacement now ships to the returned packname's own destination. The send's A–D decision is made at send time from these (`PackName_Order_Shipments.md` §3.7) |
+| Order status (Odoo → nop) | **Not built.** Nothing is read back from Odoo |
+| Automatic send | **Not built.** Only the buttons on *Odoo › Orders* send |
+| Manager's brief (2026-11-26) | **Replaces the send mechanism.** The addon now has two methods: `estore.store/estore_import_order` (one call per nop order, Odoo splits it by branch) and `estore.store/estore_order_status` (deliveries, con notes, boxes, invoices). The plugin must use them, send automatically, and show the status to customers and admins |
+
+**In short:** the catalogue side is in good shape. The order side has to be rebuilt around the addon's two methods.
+About half of the existing send (variant lookup, the queue, the Sync Log, the Orders page) can stay. The rest (sale
+order create, confirm and cancel, delivery contacts, one Odoo order per destination) is replaced, because Odoo now does
+it.
+
+---
+
+## 2. Odoo in 15 minutes
+
+### 2.1 What Odoo is
+
+Odoo is the client's ERP: sales, stock, invoicing and accounting in one database. In this project **Odoo is the
+master of the catalogue and of fulfilment**. nop is the web shop in front of it. Odoo owns the products, stores,
+departments and customer companies. nop owns the shopping experience: packnames, subsidies, approvals, exchanges.
+
+Everything in Odoo is a **record of a model**. A model is a table with a dotted name (`sale.order`), every record has an
+integer `id`, and every screen is a view of one model. The API works on models and their methods, so once you know the
+model names you can find anything.
+
+### 2.2 The models this integration touches
+
+| Model | What it is | Odoo menu | nop counterpart |
+|---|---|---|---|
+| `estore.store` | One web store (the addon's own model) | eStore app › Stores | nop `Store` (`Odoo_StoreMapping`) |
+| `estore.department` | A department of one store | eStore app › Departments | CW.Core `Department` + its `DEP_` customer role |
+| `product.template` | A product as people think of it ("Staff Polo") | Sales › Products › Products | nop `Product`, `ManufacturerPartNumber = ODOO_{template id}` |
+| `product.product` | A **variant** of a template ("Staff Polo, L, Navy"). A template with no variants still has one `product.product` | Sales › Products › Product Variants (needs the *Variants* setting) | nop `ProductAttributeCombination` (`ODOO_{variant id}`), or the generic attribute `Odoo.ProductVariantId` for a single-variant product |
+| `product.attribute` / `.value` | Size, Colour, … | Sales › Configuration › Attributes | nop product attributes |
+| `res.partner` | **Any** contact: a company, a person, an address. `type` = `contact`, `invoice`, `delivery` or `other`; `parent_id` = the company it belongs to | Contacts | CW.Core `Branch`, `CardCode` = partner id |
+| `sale.order` | A sales order ("S00231") | Sales › Orders | nop `Order` |
+| `sale.order.line` | Its lines | inside the order | nop `OrderItem` |
+| `stock.picking` | A transfer; a **delivery** is a picking of type *Delivery Orders* ("WH/OUT/00412") | Inventory › Operations › Deliveries | nop `Shipment` (not linked today) |
+| `account.move` | An invoice or credit note ("INV/2026/00187") | Invoicing › Customers › Invoices | nothing today |
+
+**Product vs variant is the classic trap.** An order line is always on a `product.product` (the variant). The
+template id and the variant id are different numbers, even for a product without variants.
+
+**Companies and branches.** A customer company (e.g. "Summit Schools") is a `res.partner` with `is_company = true`.
+Its campuses or sites are `res.partner` records with `parent_id` = the company and `type = delivery`. A company is
+linked to one store (`estore_id`); every contact under it inherits that store (`estore_inherited_id`). In nop, the
+company becomes a top-level CW.Core branch (the "head office") and each delivery contact a branch beneath it. Both
+keep the Odoo partner id in `Branch.CardCode`.
+
+### 2.3 Finding your way in the Odoo screens
+
+- **Developer mode.** Add `?debug=1` to the address (e.g. `https://<odoo-host>/odoo?debug=1`), or *Settings ›
+  Activate the developer mode*. It shows technical field names on hover, and a bug icon with *View Fields* and *View
+  Metadata*, which gives a record's id and XML id. Turn it on: you need it to compare with nop.
+- **A record's id is in the address bar.** Opening sale order S00126 shows something like `/odoo/sales/126`, and 126 is
+  the `sale.order` id. The same goes for contacts (`/odoo/contacts/57`) and products.
+- **Searching.** Every list has a search box with filters. On Sales › Orders, type a nop number and pick *Source
+  Document* (the field `origin`, which today's send fills with `nop {number}`) or *Customer Reference*
+  (`client_order_ref`). The addon's new method fills Customer Reference and an "eStore Order" field with the nop
+  number.
+- **Smart buttons** across the top of a form jump to related records: on a sales order, *Delivery* (its pickings) and
+  *Invoices*.
+- **Archived records** are hidden. Use the filter *Archived* to see them. "Archived" is Odoo's soft delete
+  (`active = false`).
+
+### 2.4 States you will meet
+
+| Record | States (UI label → API value) |
+|---|---|
+| Sales order | Quotation → `draft`; Quotation Sent → `sent`; Sales Order → `sale`; Cancelled → `cancel` |
+| Delivery (picking) | Draft → `draft`; Waiting → `waiting` / `confirmed`; Ready → `assigned`; Done → `done`; Cancelled → `cancel` |
+| Invoice | Draft → `draft`; Posted → `posted`; Cancelled → `cancel`. Payment: `not_paid`, `in_payment`, `paid`, `partial`, `reversed` |
+
+**Backorders.** When the warehouse ships only part of a delivery, Odoo asks whether to create a backorder: a second
+delivery for what is left. The status call reports it with `backorder_of` = the first delivery.
+
+### 2.5 The API
+
+The plugin uses only Odoo's **JSON-2 API**: `POST https://<odoo-host>/json/2/<model>/<method>`, with headers
+`Authorization: bearer <API key>` and `Content-Type: application/json` (plus `X-Odoo-Database` when the server hosts
+several databases). The body is a JSON object of named arguments, and the answer is plain JSON. The generic methods are
+`search_read` (domain + fields), `read` (ids + fields), `search`, `create`, `write`. The addon adds its own:
+`estore_import_order` and `estore_order_status`.
+
+A **domain** is Odoo's filter syntax: a list of `[field, operator, value]`, e.g.
+`[["estore_inherited_id", "=", 3], ["type", "=", "delivery"]]`.
+
+Two facts that bite:
+
+- **One unknown field fails the whole call.** Ask `search_read` for a field the instance does not have and the
+  request is refused. *Odoo › Settings › Run Diagnostics* in nop lists which fields exist.
+- **API keys expire** after at most three months. An expired key fails every sync and *Test Connection*.
+
+Section 9.2 has a small PowerShell helper so you can call the API yourself and look at what Odoo returns.
+
+---
+
+## 3. The plugin: architecture and admin pages
+
+### 3.1 Where it sits
+
+`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_01_DATA_1.8`. It is CW-owned
+(`CLAUDE.md` §2) and compiles against the **built CW.Core DLL** (`CLAUDE.md` §10.2 Pattern C, `DependsOnSystemNames:
+CW.Core`). It may call CW.Core services directly: `IBranchService`, `IMultiStoreService`, `ICWOrderService`,
+`IExchangeService`, …. Never install it without CW.Core: the site would not start (lessons #22).
+
+nop always calls Odoo. Odoo never calls nop. Everything runs from nop, either from a button or (to be built) from a
+scheduled task.
+
+### 3.2 The admin pages (menu **Odoo** in nop's admin)
+
+| Page | URL | What you do there | Permission |
+|---|---|---|---|
+| **Settings** | `/Admin/OdooAdmin/Configure` | URL, database, username, API key; delivery product code (`Delivery_007`) and exchange fee product code; *Products from Odoo › Print name attribute* (6.3); **Test Connection** (database, user, product count); **Run Diagnostics** (what the API user may read, create and write; which requested fields exist; whether the product codes are found). Read-only checks | *Manage plugins* |
+| **Sync Log** | `/Admin/OdooAdmin/SyncLogs` | Buttons **Sync Stores → Sync Departments → Sync Products → Sync Branches** (run them in that order). A grid of runs (one row per run, with counts), each with a child grid of traces (one line per record: created, updated, skipped, warning, error). *View* opens one trace in full | *Manage plugins* |
+| **Orders** | `/Admin/OdooAdmin/Orders` | Every nop order with its Odoo sync state; *Sync* per row, *Sync selected*, *Sync all listed*; *Cancel in Odoo* for an order cancelled or deleted in nop. Filters: store, sync state, payment status, dates | *Send orders to Odoo* (`Integration.Odoo.SendOrders`) |
+
+### 3.3 How a run works inside
+
+Each button queues a request on `IOdooSyncQueue` (an in-memory channel, `Services/IProductSyncQueue.cs`), and
+`ProductSyncBackgroundService` runs one request at a time, each in its own DI scope. The page answers at once, and the
+run writes a **log event** (`Odoo_LogEvent`) with **traces** (`Odoo_Log`). Refresh the Sync Log to follow it.
+
+Two limits matter for the order work:
+
+- **One run per type at a time.** A second `OrderSend` while one is queued or running is refused (`null`). The page
+  uses that as its double-click guard.
+- **The queue lives in memory.** A restart loses what is queued. An automatic trigger therefore needs somewhere
+  durable to wait (section 8).
+
+### 3.4 Code map
+
+| What | File |
+|---|---|
+| HTTP calls, every Odoo model and method used | `Services/OdooApiService.cs` (`CallAsync` is the generic JSON-2 call) |
+| The syncs | `Services/StoreSyncService.cs`, `DepartmentSyncService.cs`, `ProductSyncService.cs`, `BranchSyncService.cs` |
+| Order send and cancel | `Services/OrderSyncService.cs`, `Services/OdooSaleOrderDraft.cs` (`OdooOrderBuilder`, pure, unit-tested) |
+| Row text and buttons on *Orders* | `Services/OdooOrderSyncSummary.cs` |
+| Queue and background run | `Services/IProductSyncQueue.cs`, `Services/ProductSyncBackgroundService.cs`, `Domain/SyncEventType.cs` |
+| Admin controller, views, script | `Controllers/OdooAdminController.cs`, `Views/OdooAdmin/*.cshtml`, `Content/Admin/Odoo/odoo-admin.js` |
+| Tables | `Odoo_StoreMapping`, `Odoo_OrderMapping`, `Odoo_LogEvent`, `Odoo_Log` (`Data/`) |
+| Settings | `Domain/OdooSettings.cs` (global, store 0). The API key is stored in plain text in `Setting` (open item P1) |
+| Locale | `Infrastructure/OdooLocaleResources.cs`, keys `Integration.Odoo.*`; a new key needs a DATA bump in `plugin.json` |
+| Tests | `Tests/CW.Tests/Integration.Odoo/`: `dotnet test Tests/CW.Tests -p:SolutionDir=<repo root> --filter "FullyQualifiedName~Odoo"` |
+
+Documents: `References/Odoo_Plugin_Reference.md` (the sync rules, still written for the Studio names in places),
+`CWPlans/Odoo_eStore_Addon_Changeover_Spec.md` (the move to the addon, with live results), `CWPlans/Odoo_Order_Sync_Spec.md`
+(the order send as built, 200 KB, with every decision A1–A19 and B1–B7), `CWPlans/Handover/Odoo_Order_Sync_Handover.md`,
+and the client's own contract `Plugins/Nop.Plugin.Integration.Odoo/NopCommerce_eStore_Odoo_Changeover.md`.
+
+---
+
+## 4. The four catalogue syncs, and how to compare them
+
+Run them in order: **Stores → Departments → Products → Branches.** Each needs the ones before it (a product whose store
+is not mapped yet is skipped and logged).
+
+### 4.1 Stores
+
+| Odoo (`estore.store`) | nop |
+|---|---|
+| `id` | `Odoo_StoreMapping.OdooStoreId` ↔ `NopStoreId` |
+| `name` | `Store.Name` |
+| `url` | added to `Store.Url` / `Hosts`, never blanked |
+| `active = false` | **logged only**; nop stores are never deleted |
+| `estore_sync_revision`, `write_date` | kept on the mapping row; both unchanged = skipped |
+
+**Compare:** eStore app › Stores in Odoo against *Configuration › Stores* in nop and `SELECT * FROM Odoo_StoreMapping`.
+
+### 4.2 Departments
+
+| Odoo (`estore.department`) | nop |
+|---|---|
+| `store_id`, `name` | CW.Core `Department` (store, name) — the natural key; no Odoo id is stored |
+| — | a customer role `DEP_{storeId}_{name}` (a department **is** a role, `CLAUDE.md` §15.2) |
+| `active = false` | department deactivated ("no new assignments") |
+
+The same name on two stores gives two nop departments. Departments are upserted on every run (no skip).
+
+**Compare:** eStore app › Departments against nop *CW Admin › Manage Store › Departments*, and `CORE_Department`.
+
+### 4.3 Products
+
+| Odoo | nop |
+|---|---|
+| `product.template.id` | `Product.ManufacturerPartNumber = ODOO_{id}` |
+| `name`, `default_code`, `list_price`, `description_sale`, `weight`, `barcode`, `categ_id` | name, SKU, price, description, weight, GTIN, category |
+| `estore_ids` (stores) | store mappings. **On at least one active store = published; on none = unpublished** (decided 2026-11-25) |
+| `estore_department_ids` | department ACL: none = the whole store sees it; some = only those department roles |
+| attribute lines that create variants | nop attributes + combinations, each `ODOO_{product.product id}` |
+| attributes with `create_variant = no_variant` | a **read-only specification**. Except Odoo's print-name attribute (`res.company.cp_print_name_attribute_id`) on a product whose print name is optional or required: that product gets the text box instead (6.3) |
+| `estore_print_name` (`none` / `optional` / `required`) | the print-name text box: none, optional or required (6.3) |
+| a template with one variant | the generic attribute `Odoo.ProductVariantId` = its `product.product` id |
+| `qty_available` on variants | stock on each combination (all warehouses; per-store stock is open) |
+| `image_1920` | first picture only; afterwards nop owns the pictures |
+| archived template | unpublished, marker cleared (never deleted) |
+| `standard_price` (cost) | **no longer copied** |
+
+A product is skipped when its `estore_sync_revision` and `write_date` both match its marker (generic attribute
+`Odoo.ProductSyncMarker`).
+
+**Compare:** in Odoo open the product (Sales › Products) and its *Variants* smart button; in nop open the product by
+SKU, look at *Product attributes › Attribute combinations* (each combination's MPN is `ODOO_{variant id}`) and *Stores* /
+*Access control*.
+
+**Try it:** change a product's sales price in Odoo, run *Sync Products*: the Sync Log shows that product updated and
+the others skipped. Untag it from its store (`estore_ids`), sync: it is unpublished. Re-tag, sync: published.
+
+### 4.4 Branches
+
+| Odoo (`res.partner`) | nop (CW.Core `Branch`) |
+|---|---|
+| each company in the store's `partner_link_ids` | a top-level branch (head office), `CardCode` = company id, `BranchCode = ODOO_{id}` |
+| each of its contacts with `type = delivery` | a branch under the head office, `CardCode` = contact id, with its address |
+| archived delivery contact | branch deactivated |
+| a delivery contact with `estore_address_type` set (an eStore delivery address: a packname's, an extra, a customer's) | **not a branch**; a branch made from it earlier is deactivated (only `Active` is written) |
+
+A new branch goes through CW.Core's provisioning (its default packname list when the store uses branches as packname
+lists). Branches are upserted every run. Each run first checks that `res.partner` has `estore_address_type`
+(`fields_get`); without it every delivery contact syncs as before, and if the check fails the run fails. The summary line
+ends "N eStore delivery address(es) not synced as branches".
+
+**Compare:** Contacts › the company › tab *Contacts & Addresses* against nop *CW Admin › Branches* (or Manage Store ›
+Branches), and `SELECT Id, Name, ParentBranchId, CardCode, StoreId FROM CORE_Branch`.
+
+**Why this matters for orders:** the manager's brief sends each line with `branch_id` = an Odoo `res.partner` id. That
+is exactly `Branch.CardCode`, so the branch sync is what makes orders sendable.
+
+### 4.5 Making test data in Odoo
+
+- **A product for a store:** Sales › Products › New; set the eStore stores (and departments if you want it
+  restricted); for sizes, add an attribute line on the *Attributes & Variants* tab. Save, then *Sync Products*.
+- **A branch:** Contacts › open the company › *Contacts & Addresses* › Add › type *Delivery Address*, with a full
+  address. Then *Sync Branches*.
+- **A department:** eStore app › Departments › New, on a store. Then *Sync Departments*.
+- Archive (Action › Archive) rather than delete: the plugin cannot see hard deletes yet.
+
+---
+
+## 5. The order send as built today
+
+This is what the previous developer built (`CWPlans/Odoo_Order_Sync_Spec.md` §6). Read it to understand the code; most
+of it changes in section 6.
+
+### 5.1 What happens when you press *Sync*
+
+`OrderSyncService.SendOrdersAsync` → `SendOrderAsync` → `BuildDraftsAsync` + `SendDraftAsync`:
+
+1. **Destinations.** A packname order is split into one Odoo order per CW.Core destination
+   (`ICWOrderService.GetOrderShippingDestinationsAsync`: packnames that share an address and shipping method). A plain
+   order has one destination (key 0).
+2. **Customer.** The ordering customer's branch, walked up to the head office; its `CardCode` is `partner_id`. No
+   branch, or a card code that is not a number: the order is **Held**.
+3. **Lines.** The variant id (combination `ODOO_` link, else `Odoo.ProductVariantId`), the quantity, the unit price
+   `PriceExclTax ÷ quantity`. The line text carries nop's attribute description (so the print name), a "For: … ·
+   Branch: … · Dept: … · CC: …" line from the `PackNameOrderItem` snapshot, and the PO when it differs between lines
+   (the snapshot's `POEntry` since 2026-11-30; one PO shared by every line goes into `client_order_ref` instead).
+   A product not linked to Odoo holds that destination.
+4. **Shipping** as a line on the delivery product (`Delivery_007`).
+5. **First destination only:** exchange fee lines, and a note with the nop number, the UTC date, "Exchange replacement
+   order", the subsidy and store credit amounts, "Paid in nop".
+6. **Send:** a `Pending` row in `Odoo_OrderMapping` first; then look for an existing Odoo order by `origin`
+   (`nop {number}`, plus `/ {key}` when there are several destinations); otherwise `sale.order/create`; save the id;
+   `action_confirm`; read back. `Confirmed` only when Odoo says `sale`. Odoo's untaxed total is compared with nop's
+   (more than one cent apart = a warning).
+7. **Delivery address:** found in Odoo by street, postcode and city under the company, or **created** as a new
+   delivery contact.
+
+Cancel (*Cancel in Odoo*): `action_cancel` on each open Odoo order, then read back.
+
+### 5.2 How to watch it
+
+- In nop: *Odoo › Orders* (the row's status and message), *Odoo › Sync Log* (an *Order Send* run with a trace per
+  order), and `SELECT * FROM Odoo_OrderMapping`.
+- In Odoo: Sales › Orders, search *Source Document* = `nop {number}`. Open it: customer, delivery address, lines, the
+  *Other Info* tab and the note. The *Delivery* smart button shows the picking that confirming created.
+
+### 5.3 Testing it now (only if you want to see it work before it is replaced)
+
+You need a nop order whose customer is in a branch from the new Odoo, with products synced from the new Odoo. The
+test-data scripts (`CWPlans/Handover/TestData/`) were written for the **old** Odoo's ids, so they need new ids first.
+Every send creates a **real confirmed sales order** on staging; cancel it afterwards (from nop, or in Odoo: open the
+order › Cancel).
+
+Since the brief replaces this mechanism, I would not spend time re-running the 20 old cases. Section 8 suggests
+checking the two new addon methods directly instead.
+
+---
+
+## 6. The manager's brief: what has to change
+
+The brief (`CWPlans/nopcommerce-orders-prompt26Nov26.md`) is the new contract. The addon now does in Odoo what the
+plugin did by hand: it splits by branch, creates and confirms the orders, and guards against duplicates.
+
+### 6.1 The two addon methods
+
+**Send:** `POST /json/2/estore.store/estore_import_order` with `{"payload": {store_id, order_number, note, lines[]}}`,
+each line `{line_id, product_id, quantity, branch_id, packname, department, print_name, unit_price}`. Odoo checks every
+line first, so **all or nothing**. It makes one confirmed sales order per branch, all carrying the nop number. Sending
+the same `order_number` again changes nothing and returns the status, so a retry is safe.
+
+**Status:** `POST /json/2/estore.store/estore_order_status` with `{store_id, order_number}`. The answer gives, per
+branch: the Odoo order name, its state, `delivery_status`, every line (ordered / shipped / to come), the deliveries
+(address, carrier, con notes with links, boxes, satchels per packname, backorders) and the invoices. `found: false`
+means Odoo does not have the order: send it again.
+
+### 6.2 Today against the brief
+
+| Topic | Today | The brief | Consequence |
+|---|---|---|---|
+| Call | `sale.order` create + confirm, `res.partner` create, per destination | One `estore_import_order` per nop order | `SendDraftAsync`, `ResolveShippingPartnerAsync`, the origin search and the confirm logic go |
+| Split | nop splits by destination (address + method) | Odoo splits by **branch** | `GetDestinationsAsync` goes; no destination keys |
+| Customer | head office company of the **ordering customer** | `branch_id` **per line** (the contact the goods go to) | per line: the packname's branch (`PackNameOrderItem.BranchId` → `Branch.CardCode`); a plain order: the customer's branch, **not** walked up |
+| Store | not sent | `store_id` required | read `Odoo_StoreMapping` for `order.StoreId`; no mapping = held |
+| Product | variant id | variant id, tagged to the store | unchanged (`ResolveVariantIdAsync` stays) |
+| Packname, department | free text in the line description | structured `packname`, `department` per line | from the `PackNameOrderItem` snapshot |
+| Print name | in the attribute description text | `print_name` per line; Odoo **refuses** a line without one when the product's `estore_print_name = required` | the product sync reads `estore_print_name` and gives nop a text box (built, section 6.3); the send still has to send it |
+| Price | nop's `PriceExclTax ÷ qty` always | `unit_price` optional; leave it out to use the store's Odoo pricelist | **decision** (section 8.2) |
+| Shipping | a delivery line on `Delivery_007` | no shipping field | **question** |
+| Exchange fees, subsidy, store credit | fee lines + note | no field except `note` | note only, or a question |
+| Home / packname addresses | a delivery contact created in Odoo | the goods go to `branch_id`; the integration user creates nothing | **question** (Q2): three of the four kinds of address a packname can choose are not an Odoo contact (7.4a) |
+| Duplicate guard | `origin` search | `order_number` unique per store | simpler; `order_number` = nop's `CustomOrderNumber` |
+| When | by hand | automatically when paid (or placed, for pay-on-account) | event + durable pending list + scheduled task |
+| Cancel | `action_cancel` from the Orders page | **not in the brief**; the user "cannot change anything else" | **question** |
+| Status back | nothing | `estore_order_status` after sending, every 30 min until shipped and invoiced, then daily for 30 days, and when a page opens | new: stored JSON, a scheduled task, display |
+| Display | *Odoo › Orders* only | customer order page and admin order page per branch; an "Odoo" column on nop's admin order list | widgets (section 6.4) |
+| Courier links | — | a table of courier tracking addresses in the settings, used when `url` is `false` | new setting |
+| Errors | Odoo's message on the row | show to an admin, log it, retry later **only** for network errors and HTTP 5xx | retry policy: a 4xx is final until someone fixes the data and presses *Send again* |
+
+### 6.3 Print Name, in detail
+
+**Built 2026-11-30** (product sync; tested on staging). The detail is in `References/Odoo_Plugin_Reference.md` §4.1.
+
+- Odoo: `product.template.estore_print_name` is `none`, `optional` (costs extra; Odoo prices it) or `required`.
+- **One plugin setting** (decided): *Odoo › Settings › Products from Odoo › Print name attribute* names the nop product
+  attribute. Set the CW store setting *"Print Name" Product Attribute* (`MultiStoreSettings.PrintNameProductAttributeId`)
+  to the same attribute, so `PrintNamePrefillEventConsumer` pre-fills it with the packname's `PrintName`.
+- The product sync gives each product a **text box** mapping of that attribute: none for `none`, optional for `optional`,
+  required for `required`. It touches only text box mappings of that attribute, runs on every sync (unchanged products
+  included), and a failure leaves the product to be retried.
+- **No duplicate specification.** The sync reads Odoo's print-name attribute from `res.company.cp_print_name_attribute_id`
+  (staging: "Print Name", value "Add Name"). For a product with an optional or required print name it makes no
+  specification from it and removes the one made before. A product whose print name is `none` keeps the specification.
+- On staging: Summit Staff Polo has a required text box, Summit Jacket an optional one, the other six none. A second run
+  changes nothing; setting the attribute to None changes nothing on the products.
+- Still to do: the send reads the value from the line's `AttributesXml` and sends it as `print_name` (the send spec).
+- Open: Q17, the price extra of an optional print name, which nop does not charge. And a required print name blocks
+  CW.Core's exchange check (a required text box has no chosen value): its own CW.Core change. The bulk-order grid sends
+  no print name, so nop refuses a product whose print name is required there (accepted).
+
+### 6.4 Where the status shows in nop
+
+| Place | Hook | Note |
+|---|---|---|
+| Customer *My account › Order details* | a public widget zone on the order details page (e.g. `PublicWidgetZones.OrderDetailsPageBottom`); CW.Core already draws its approval status in `OrderDetailsPageTop` | CW.Core forks `Views/Order/Details.cshtml` (`CLAUDE.md` §10.4): add to it through a widget zone, never by editing the fork from this plugin |
+| Admin order page | `AdminWidgetZones.OrderDetailsBlock` (CW.Core's packname card uses it too) | per branch: Odoo order, deliveries, con notes, boxes, invoices |
+| Admin order list, column "Odoo" | `AdminWidgetZones.OrderListButtons` + a script that adds to each row after each grid draw | exactly how CW.Core's E / R badges work (`OrderListBadgesViewComponent`, `admin.order.badges.js`); copy the pattern |
+
+The last answer is stored on the nop side (JSON) so a page never waits on Odoo; a page may ask for a refresh when the
+stored answer is old.
+
+---
+
+## 7. The CW business rules the order send has to respect
+
+A summary of the packname, subsidy, approval, exchange and credit-note documents, limited to what bears on sending an
+order to Odoo. The full stories are in `CWDocs/*_Functional_Guide.md` and the references in `CWPlans/`.
+
+### 7.1 The words, in one line each
+
+| Term | Meaning |
+|---|---|
+| **Store** | One client's shop. Every CW feature is switched on per store: PackName, Subsidy, CreditNotes, Exchanges, BulkOrder, Approvals |
+| **Branch** (`CORE_Branch`) | A site of the client, in a tree (`ParentBranchId`). Has addresses, an optional list of shipping methods, and `CardCode` = the Odoo `res.partner` id. A customer is linked to one branch (`CORE_CustomerBranch`) |
+| **Department** (`CORE_Department`) | A store-wide group that cuts across branches ("Nursing"); a hidden `DEP_` role decides which products its people see |
+| **Cost centre** | Where a line's cost is charged; store-wide or one branch's |
+| **Packname list** | A group of packnames inside a branch; decides which managers reach them |
+| **Packname** | One person (or group) uniforms are ordered **for**. Has a department, cost centre, `PrintName`, `POEntry`, `EmployeeNumber`. With an account the person orders for themselves; a **manager** orders for everyone they reach |
+| **Packname selector** | The "Order for" bar managers use; each cart line belongs to the packname selected when it was added |
+| **Subsidy** | What the client gives each packname to spend in an ordering period: free units and money per product group, plus general money (which may pay delivery). Used before store credit |
+| **Credit note** | Store credit: money owed to a customer (from an approved return, or by hand), spent automatically at checkout |
+| **Exchange / return** | The customer sends items back through CW's wizard. When authorised: subsidy comes back, paid money becomes a credit note, and an exchange produces a **replacement order** |
+| **Order approval** | An order paid on account (default `Payments.CheckMoneyOrder`; never a card order) that a branch or department rule covers is **held** until an approver accepts it |
+| **Bulk ordering** | Only a faster way to fill the cart; the order is an ordinary one |
+
+### 7.2 How each kind of order is placed
+
+| Kind | At placement | When "paid" | Odoo bearing |
+|---|---|---|---|
+| **Plain order** (no packname lines) | nop's checkout. Card (NAB): Paid → Processing. Check / money order: Pending / Pending. $0 (all store credit): Paid | Card at once; on account when an admin marks it paid | Line's branch = the customer's branch. **Settlement is written after `OrderPlacedEvent`**: wait for CW's `PlainOrderSettledEvent` before reading it |
+| **Packname order** | CW's packname checkout: one nop order, many packnames, one destination per (address, shipping method). Writes a `PackNameOrderItem` snapshot per line and one `OrderShipping` row per packname, all before `OrderPlacedEvent` | As above; $0 payable = Paid | Each line carries its own packname, branch and department: a natural fit for the brief's per-line fields. **Cannot be edited** in admin, only cancelled |
+| **Exchange replacement, nothing to pay** (Pathway A) | Placed automatically by the exchange workflow (`PlaceReturnOrderAsync`; the code calls it the "return order"): **Processing + Paid** whatever happens, no shipping, packname copied from the returned item, an order note "Related to Return Request ID …" | Always | Goods to ship: send it. Possibly $0. An **E** badge in admin |
+| **Exchange replacement with a balance or fees** (Pathway B) | The replacement goes into the cart; the customer checks out normally. Fees are added to `OrderTotal` | As a normal order | Fees are inside `OrderTotal`, read through `IExchangeService.GetExchangeFeesAmountsAsync(order)` |
+| **Order held for approval** | Placed as above, stays **Pending**; a `CORE_APR_OrderApproval` row (Pending) records the hold. Admin cannot change its status, ship or edit it | Accept → Processing (payment still Pending); decline or expiry → Cancelled and the lines go back to the cart | **Never send while held.** Send when accepted |
+
+No order is created for the goods coming **back** in a return: the original order stays as it was, and the return
+shows only as restored subsidy and credit notes. So Odoo never learns of a return today (open item B6).
+
+### 7.3 The money
+
+- nop's order columns `OrderSubtotal*`, `OrderShipping*`, `OrderTax` stay **gross**. **`Order.OrderTotal` is what the
+  customer pays.**
+- `CORE_PN_OrderSettlement` (one row per order that subsidy or store credit helped pay, all incl. tax):
+  `SettleableAmount`, `SubsidyStockAmount`, `SubsidyShippingAmount`, `CreditNoteAmount`. Read it through
+  `ICWOrderService.GetOrderSettlementAsync`, never from the ledgers.
+- Exchange fees are not a nop column and not an order item; they are inside `OrderTotal`.
+- So a gross Odoo order (nop prices) will be **higher** than what the customer paid by the subsidy, the store credit
+  and any order-level discount. That is by design until the accountant decides how Odoo carries them (A9). The
+  brief's only place for it is `note`.
+
+### 7.4 What a placed order holds, per line
+
+| Brief field | Where it comes from in nop | Note |
+|---|---|---|
+| `line_id` | `OrderItem.Id` | |
+| `product_id` | combination `ODOO_{id}` or `Odoo.ProductVariantId` | as today |
+| `quantity` | `OrderItem.Quantity` | |
+| `branch_id` | packname line: `PackNameOrderItem.BranchId` → `CORE_Branch.CardCode`; plain line: the customer's branch's `CardCode` | the snapshot keeps the branch id and name, **not** the card code: read it live |
+| `packname` | `PackNameOrderItem.PackName` | snapshot |
+| `department` | `PackNameOrderItem.Department` | snapshot; `DepartmentId` 0 = none |
+| `print_name` | the line's `AttributesXml`, value of the attribute `MultiStoreSettings.PrintNameProductAttributeId` | the product sync makes it a text box since 2026-11-30 (6.3); the attribute is the Odoo setting's, which should equal the store's |
+| `unit_price` | `PriceExclTax ÷ Quantity` | if we send it (Q3) |
+| — cost centre | `PackNameOrderItem.CostCenter` | no field in the brief: `note`, or ask |
+| — PO number | `PackNameOrderItem.POEntry`, the packname's PO **as it was at placement** (since 2026-11-30; older lines have none) | Odoo's answer to Q12: a `po_number` per line |
+| — destination address | `OrderShipping.ShippingAddressId` per packname (the order's copy), with `DeliveryAddressSource` and `SourceAddressId` saying where it was chosen from (since 2026-11-30) | Odoo's answer to Q2: the `destinations` list (PP18c). Only one of the four kinds of address below matches an Odoo contact (7.4a) |
+
+Trap: on a packname order `Order.ShippingAddressId` is only the first packname's address and `Order.ShippingMethod`
+is a joined string ("Standard, Express"). Never read them as the order's delivery.
+
+### 7.4a Where a packname's goods go: the addresses it can choose
+
+At the packname checkout every packname picks **its own** delivery address and shipping method (`_PackNameBox`).
+Packnames sharing an address and method form one destination (`PackName_Order_Shipments.md` §2). The addresses offered
+come from `PackNameCheckoutModelFactory.PrepareAvailableAddressesAsync`, and placement accepts only those
+(`ShoppingCartOverrideService.IsAddressValidForCheckoutAsync`):
+
+| # | Source | Table | Offered when | Who adds it | Known to Odoo? |
+|---|---|---|---|---|---|
+| 1 | The packname's **branch**: its default address first, then its other addresses | `CORE_BranchAddresses` | always | the branch sync (one address per synced branch); an admin can add more on *Manage Store › Branches* or *CW Admin › Branches* | **Only the synced one.** It is the Odoo contact whose id is `Branch.CardCode`. An address added in nop has no Odoo contact |
+| 2 | The **packname's own** addresses | `CORE_PN_PackNameAddresses` | `AllowHomeDelivery` | an admin (*Manage Store › packname › Addresses*); a manager, through the add form's address block or the Excel import's address columns; the customer at checkout (*Add new address*, needs `AllowCustomersToAddAddress` as well) | No |
+| 3 | The addresses of the packname's **customer account** (when it has one), minus those whose content repeats one of 2 | nop `CustomerAddresses` | `AllowHomeDelivery` | nop's My Account / admin customer page; a packname registration gives the account its own copy of the packname's address | No |
+| — | Cost centre addresses | `CORE_PN_CostCenterAddresses` | **never**: they are kept on the admin screens but nothing at the checkout offers them | admin | — |
+
+So `AllowHomeDelivery` decides whether a store's orders can go anywhere other than a branch. With it off, every
+destination is a branch address. Most of the time that is the synced address, the Odoo contact itself, so the brief's
+"the goods go to `branch_id`" holds. With it on, a destination can be a person's home that Odoo has never heard of.
+
+What this means for the send:
+
+- **`branch_id` alone loses the address** in three cases: a nop-only branch address (1, added in nop), a packname
+  address (2) and a customer address (3). The brief gives the import no address field, and the integration user cannot
+  create contacts, so today the goods would go to the branch. Today's code covers these cases by creating a delivery
+  contact in Odoo (`ResolveShippingPartnerAsync`); the brief removes that code.
+- **Which branch:** the line's packname's branch at placement (`PackNameOrderItem.BranchId`, from the packname list's
+  `BranchId`), never the branch the address belongs to. A packname of branch A shipping to its own home address is still
+  A's line.
+- **A plain order** has one nop shipping address picked from the customer's own addresses at nop's checkout. That address
+  is not a branch address either, so the same question applies.
+- **Telling the cases apart** at send time is not an id comparison. Placement stores a **copy** of each destination
+  address (`CWAddressService.InsertCheckoutAddressAsync`, a new `Address` row with no link back to the one chosen), so
+  `OrderShipping.ShippingAddressId` never equals the branch's address id. **Built 2026-11-30:** placement now records
+  the source (`DeliveryAddressSource`: branch / packname / packname's account) and the id of the address chosen
+  (`SourceAddressId`), and the send works out the kind from them. A branch source is the Odoo contact itself only when
+  `SourceAddressId` is the address the branch sync maintains, which needs the hazard below fixed first.
+- **A sync hazard found while checking this:** `BranchSyncService.SyncAddressAsync` updates the **first** address linked to
+  the branch (`GetAddressesByBranchIdAsync(...).FirstOrDefault()`, oldest first), not one it marked as its own. When the
+  sync created the branch, its address is the oldest, so this works. It goes wrong when an admin deletes the synced
+  address, or when the branch already had an older nop address: the sync then overwrites an admin's address with Odoo's.
+  The fix is to mark the synced address, for example as the branch's `DefaultAddressId` or with a generic attribute, and
+  always update that one. It also gives the send a reliable "is this the Odoo contact's address" test. **Still open**
+  (part of the send spec).
+
+### 7.5 Events that decide when to send
+
+| Moment | Event in nop 5.00 | Use |
+|---|---|---|
+| Paid | `OrderPaidEvent` | the brief's main trigger |
+| Placed (pay on account) | `OrderPlacedEvent`; for a plain order wait for `PlainOrderSettledEvent` | order of consumers is not guaranteed: the approval hold is applied by **another** `OrderPlacedEvent` consumer, so check `IOrderApprovalService.IsOrderHeldAsync` (or the `CORE_APR_OrderApproval` row) rather than trusting the moment |
+| Approval accepted | no CW event: `OrderStatusChangedEvent` from Pending to Processing, after the approval row reads Approved | pick held orders up here |
+| Cancelled | `OrderStatusChangedEvent` to Cancelled (**nop 5.00 has no `OrderCancelledEvent`**; the handover names one) | cancel path (Q4) |
+| Deleted | `EntityDeletedEvent<Order>` / the soft delete | cancel path |
+
+Since the handler order is not guaranteed and the queue is in memory, the simplest safe shape is: the events only
+**mark** an order as pending, and a scheduled task decides each time whether it may be sent (not held, not cancelled,
+paid or on account, store mapped).
+
+### 7.6 Loose ends in the CW documents that touch Odoo
+
+- `CWPlans/Order_Approval_Analysis.md` §9.4 / O1: the current Odoo send would send a held order (it skips only
+  cancelled and deleted). The new send must check the hold.
+- The credit-note views ignore `Order.Deleted`: a deleted, not cancelled, order still uses up store credit.
+- A Pathway A replacement is Paid even when a balance was left over (logged, never collected), so Odoo may see a paid
+  order whose `OrderTotal` is above 0.
+- **Today's send overcharges shipping on a shared destination.** Each packname's `OrderShipping` row carries the whole
+  destination's charge (`OrderProcessingOverrideService`, the loop over `details.ShippingData` after `GetShoppingCartShippingTotalsAsync`), and
+  `OrderSyncService.GetDestinationsAsync` adds those rows up. So a destination shared by three packnames sends three times
+  its shipping to Odoo. The new send must take one row's charge per destination, and any other reader of these rows
+  needs checking for the same mistake.
+- `ExchangesLogic` still has a `// TODO Sync the new order to the ERP` at the Pathway A placement, and some exchange
+  documents still say Jim2 where they mean the ERP.
+
+---
+
+## 8. Proposed next steps and the questions to ask first
+
+### 8.1 Steps
+
+| # | Step | Who | Output |
+|---|---|---|---|
+| 0 | **Look at the two addon methods on staging, read-only.** Confirm `estore_order_status` answers (`found: false` for a made-up number), and that `estore.store`, `res.partner.estore_inherited_id` and `product.template.estore_print_name` are readable by the plugin's key. Add them to *Run Diagnostics* | me, with your go-ahead | proof the contract exists on staging |
+| 1 | **Ask the questions in 8.2** (manager / client) | you | answers recorded in the spec |
+| 2 | **Spec, part A: the send.** Payload builder; `estore_import_order` call; reshaped `Odoo_OrderMapping` (one row per nop order: state, message, attempts, sent, last status JSON, last read, next read); the print-name product sync (**built 2026-11-30**); held reasons (no store mapping, no branch, unlinked product, missing required print name); retry rule (5xx and network only); the *Orders* page reworked to the new states; remove the sale-order, partner and destination code | me (Tier 2: spec + independent review) | `CWPlans/Odoo_Order_Send_v2_Spec.md` |
+| 3 | **Spec, part B: when to send.** Event consumers mark orders pending (section 7.5); a scheduled task drains the pending list through the queue, sending only what may go (not held for approval, not cancelled, paid or on account, store mapped) | me | same spec |
+| 4 | **Spec, part C: status back.** A scheduled task reads `estore_order_status` on the brief's schedule; storage; customer and admin widgets; the list column; the courier table on Configure | me | same spec or a second one |
+| 5 | Apply, build, unit tests (I write and run the tests), install the update on your site | you apply, I test | — |
+| 6 | **Live test against staging**, the brief's five checks plus ours (packname orders, print name, approvals, exchanges) | together | a tracker artifact with results |
+| 7 | Fold everything into `References/Odoo_Plugin_Reference.md`; move the old specs to `CWPlans/Deprecated/` (`CLAUDE.md` §0.4) | me | — |
+
+Parts A and C are independent once the mapping table is designed, so they can be applied in two batches.
+
+**Done so far (2026-11-30):** step 0 (below). Ahead of the send spec, the parts that did not wait for Odoo's updated
+contract were built, applied and tested on the dev site against staging: the print-name product sync with no duplicate
+specification (6.3), the branch-sync filter on `estore_address_type` (4.4), and in CW.Core the delivery address source,
+the PO number snapshot and the exchange replacement's destination (7.4, 7.4a). Diagnostics now checks
+`estore_print_name` and `res.company`. **Still for step 2:** reading the status back, one destination per delivery
+address, the A–D decision from `SourceAddressId` and the address the branch sync maintains (it does not record one yet,
+7.4a), and sending `print_name` and `po_number`. Also open: Q17, the exchange check refusing a required text box, the
+dead-code cleanup (`References/Odoo_Plugin_Reference.md` §7 P11), Odoo's `estore_address_type` has no `customer` value
+yet, and which addon version carries PP18c.
+
+#### Step 0 result (2026-11-30, staging instance, read-only)
+
+Run with the key and URL from *Odoo › Settings*; nothing was created or changed in Odoo.
+
+| Check | Result |
+|---|---|
+| Addon | `cityweb_estore` installed, version **20.0.4.0.0** (the Odoo list's item 13 names 20.0.3.0.0 for PP18c, so their numbering has moved on: ask which version carries PP18c) |
+| `estore_order_status`, made-up number | Answers `{"order_number": …, "found": false, "branches": [], "invoices": []}`. **No `contract_version` yet**, as expected before PP18c |
+| `fields_get` | Allowed on `res.partner`, `product.template` and `estore.store`. Our item 19 question is answered: the plugin's user may call it |
+| `res.partner.estore_address_type` | **Already exists**, a selection with `branch_extra` and `packname` only (no `customer` value for kind E yet). No contact carries it. `estore_packname_ref` exists too. So the field's presence does not mean PP18c is in; `contract_version` remains the signal, and the branch-sync filter can be switched on now (it skips nothing today) |
+| `product.template.estore_print_name` | Readable: `none` / `optional` / `required`. On staging Summit Staff Polo is `required`, Summit Jacket `optional`, the other six `none` |
+| Stores | Odoo has three, all active, all mapped in `Odoo_StoreMapping`: Odoo 1 → nop 3 (Acme), Odoo 2 → nop 5 (Summit), Odoo 3 → nop 4 (Coastal Council) |
+| `res.partner` by `estore_inherited_id = 1` | The Acme company and its two delivery contacts (Northside, Southside) |
+| Other fields seen | `res.partner`: `estore_invoice_mode`, `estore_ready_mode`, `estore_packing`, `estore_box_limit`, `estore_company_name`; `estore.store`: `invoice_mode`, `pricelist_id`, `warehouse_ids`. `estore_invoice_mode` bears on Q15 |
+
+### 8.2 Questions to ask before the spec
+
+Each has my recommendation.
+
+**Answered by the Odoo side (2026-11-27 to 2026-11-29):** Q1 (shipping: a fee per destination on one freight-fee
+product), Q2 (addresses: the `destinations` list, step PP18c) and Q12 (`po_number` and `cost_centre` per line). See
+`nopcommerce-packname-addresses-reply.md` and `nopcommerce-packname-addresses-answers.md`. The rest are open; Q13–Q15
+were added on 2026-11-29, Q16 and Q17 on 2026-11-30.
+
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | **Shipping.** The import has no shipping field. nop charges shipping per destination (CW.Freight). Does Odoo add its own delivery charge, or should the shipping travel as a line? | Ask. If Odoo charges by its own rules, send nothing and mention nop's shipping in `note` |
+| Q2 | **Addresses that are not an Odoo contact** (7.4a). Three kinds: a packname's own address and its customer's (both only with `AllowHomeDelivery`), and a branch address added in nop. A plain order's address is a fourth. The import only knows `branch_id`, and the integration user cannot create contacts. Where do those goods go? | Ask the client for an **optional address on each line** (or per branch group) in `estore_import_order`, with Odoo creating or reusing a delivery contact under the branch. That keeps home delivery working, which today's code handles by creating the contact itself. Until then, send to the branch with the address in `note` and flag the order on the *Orders* page. Also ask whether any store will actually switch home delivery on: if none will, a note is enough |
+| Q3 | **Price.** Send `unit_price` (nop's price is what the customer saw and paid) or let Odoo's pricelist price it? | **Send `unit_price`**: the invoice must match what nop charged, and per-store pricelist prices are not in nop yet (changeover C7). Revisit when nop shows pricelist prices |
+| Q4 | **Cancel.** The brief has no cancel method, and the integration user cannot write `sale.order`. How does a nop cancellation reach Odoo? | Ask for an `estore_cancel_order` method, or agree that cancellations are done by hand in Odoo and nop only flags them |
+| Q5 | **Subsidy, store credit, exchange fees, order discounts.** No fields. Is the note enough for the accountant (open item A9)? | Note for now, as today; the accountant's answer comes later |
+| Q6 | **Exchange replacement orders** (section 7.2: placed by the workflow as Paid, no shipping, possibly $0; or checked out with fees). Send them like any order, and how should Odoo know the goods coming back? | Send them (goods ship), with "Exchange replacement for order N" in `note`. Returns into Odoo stay a later phase (B6) |
+| Q12 | **PO number and cost centre.** CW has a PO per packname (live, not snapshotted) and a cost centre per line; the brief has no field for either | Ask whether Odoo needs them. If yes: ask for `po` and `cost_centre` line fields, and snapshot the PO at placement in CW.Core |
+| Q7 | **Orders held for approval.** | Send only once approved: a held order is not "placed" for the warehouse |
+| Q8 | **The order number.** nop's `CustomOrderNumber` is the order id unless the mask is set. Do they want a prefix such as `NOP-`? | Set nop's *Custom order number mask* (`OrderSettings.CustomOrderNumberMask`) per environment, and send `CustomOrderNumber` unchanged |
+| Q9 | **Write-back into nop.** Should Odoo's shipments update nop (create nop `Shipment` records, mark shipped / delivered), and should a posted, paid invoice mark a pay-on-account order paid? | Show only in this version, as the brief says; nop's order status untouched. Ask whether they want more later |
+| Q10 | **The production API user.** The brief says the integration user can read the catalogue and call the two order methods. Today's send needs create rights; the new one does not | Good news: the new design needs no write rights. Confirm the two methods are allowed for the integration group |
+| Q11 | **Branch list source.** The brief lists branches by `estore_inherited_id = store`; the branch sync reads the store's `partner_link_ids` and their delivery contacts | Keep the sync as it is unless a store has branches the current source misses; check on staging |
+| Q13 | **Customers without a branch.** Odoo's customer is always a branch: a packname line carries the packname's branch, a plain order the ordering customer's branch (`CORE_CustomerBranch` → `Branch.CardCode`). A customer gets a branch only from the admin customer page, a packname save or the storefront packname forms; one who signs up on nop's normal registration page has none, and the order is **held** ("The customer is in no branch"). Will any store let customers register themselves, and which branch should they get? | Ask. If no store allows self-registration, the held reason is enough. If one does, give the store a default branch for new customers (a store setting), rather than holding their orders |
+| Q14 | **Who placed the order.** Neither the brief nor today's send tells Odoo the ordering customer's name or email; Odoo sees only branches, packnames and delivery contacts. A manager ordering for others is not named anywhere | Put "Placed by {name}, {email}" in `note`, and ask the manager whether Odoo staff need more (for example a field on the sales order) |
+| Q15 | **Invoices for orders paid in nop.** Odoo invoices the branch / company. For a pay-on-account order that is right; for an order an employee paid by card in nop, Odoo only gets "Paid in nop" in `note`, so the company could be invoiced for goods already paid | Ask with Q5 (the accountant): how Odoo should invoice an order paid in nop, for example a field marking it paid, or a payment registered against the invoice |
+| Q16 | **The 4.6 order PO (CustRef).** 4.6 (`NOP46/Nop.Plugin.Jim2.BE`) had one PO per order in a store-chosen checkout attribute: `Jim2DefaultSettings.CustRefMethodId` (None / `StoreCustRef` / `OrderId`), `CustRefCheckAttributeId`, `CustRefOnApproval` (the approver enters it: `OrderApprovalModelFactory.cs:227`, `ApprovalController.cs:511`). With one packname in the cart and the company's `POEntryEnabled` on, the box defaults to that packname's `POEntry`, editable (`ShoppingCartOverrideModelFactory.cs:1525-1578`); plain orders show the same box, empty. Sent to Jim2 as every job's `CustRefNo` (`JimOrdersService.cs:1379`, `:1572`); a quote's reference is copied into it (`Jim2ShoppingCartController.cs:1502`); the attribute cannot be deleted while a setting uses it (`CustRefCheckoutAttributeFilter`). 4.6 also had `OurRef` and an item-description attribute the same way. 5.00 has none of it: its only PO is `PackName.POEntry`, kept per line at placement (`PackNameOrderItem.POEntry`), so a plain order sends none | **Port it as 4.6 had it:** a per-store setting naming the checkout attribute (on, required by the attribute); default from the single packname's `POEntry`; an "enter at approval" option on CW.Core's approval engine; the attribute protected from deletion. The send uses it as the order's PO (`client_order_ref`, and `po_number` on lines without their own), keeping each packname's PO on its lines. New work, outside the delivery-details spec; ask whether `OurRef` is needed too |
+| Q17 | **Price extra of an optional print name.** Odoo prices the print name per product: `cp_print_name_mode` is "Optional (price extra)" or "Required (in the price)", and the template value of its print-name attribute (`res.company.cp_print_name_attribute_id`, "Print Name") carries `price_extra` (Summit Jacket "Add Name" +$7.50; Summit Staff Polo $0). The synced nop text box has no price, so nop does not charge it, and with Q3's `unit_price` Odoo records the line without it | Charge it: model an optional print name as a checkbox value "Add name (+price_extra)" with the text box conditional on it (nop attribute conditions), the price from Odoo; required stays a plain required text box. Its own change, after the manager answers with Q3 (`References/Odoo_Plugin_Reference.md` §7, P7) |
+
+---
+
+## 9. Cheat sheet
+
+### 9.1 SQL (local database, `CLAUDE.local.md`)
+
+```sql
+-- Settings (the key is shown as its length only)
+SELECT Name, CASE WHEN Name LIKE '%apikey%' THEN CONCAT('<', LEN(Value), ' chars>') ELSE Value END
+FROM Setting WHERE Name LIKE 'odoosettings.%';
+
+-- Store links and branches from Odoo
+SELECT * FROM Odoo_StoreMapping;
+SELECT Id, Name, ParentBranchId, CardCode, BranchCode, StoreId, Active FROM CORE_Branch WHERE Deleted = 0;
+
+-- Products from Odoo and their variant links
+SELECT Id, Name, Sku, ManufacturerPartNumber, Published FROM Product WHERE ManufacturerPartNumber LIKE 'ODOO[_]%';
+SELECT ProductId, Sku, ManufacturerPartNumber FROM ProductAttributeCombination WHERE ManufacturerPartNumber LIKE 'ODOO[_]%';
+SELECT EntityId AS ProductId, [Key], Value FROM GenericAttribute
+WHERE KeyGroup = 'Product' AND [Key] IN ('Odoo.ProductVariantId', 'Odoo.ProductSyncMarker');
+
+-- Order send state and the last runs
+SELECT * FROM Odoo_OrderMapping ORDER BY UpdatedOnUtc DESC;
+SELECT TOP 20 * FROM Odoo_LogEvent ORDER BY Id DESC;
+
+-- What a packname order carries per line
+SELECT oi.Id, oi.ProductId, oi.Quantity, oi.PriceExclTax, oi.AttributeDescription,
+       p.PackName, p.BranchId, p.Branch, p.Department, p.CostCenter
+FROM OrderItem oi LEFT JOIN CORE_PN_PackNameOrderItem p ON p.OrderItemId = oi.Id
+WHERE oi.OrderId = @orderId;
+```
+
+`sqlcmd` needs `-I` (the CW tables have filtered indexes).
+
+### 9.2 Calling Odoo yourself (PowerShell)
+
+Paste the key from *Odoo › Settings* when asked; it stays in the session only.
+
+```powershell
+$odoo = "https://<odoo-host>"
+$key  = Read-Host "Odoo API key"
+$headers = @{ Authorization = "bearer $key" }
+function Invoke-Odoo($model, $method, $body) {
+    Invoke-RestMethod -Method Post -Uri "$odoo/json/2/$model/$method" -Headers $headers `
+        -ContentType "application/json" -Body ($body | ConvertTo-Json -Depth 10)
+}
+```
+
+Then, for example (all read-only):
+
+```powershell
+Invoke-Odoo "estore.store" "search_read" @{ domain = @(); fields = @("id","name","active","partner_link_ids") }
+```
+
+```powershell
+Invoke-Odoo "res.partner" "search_read" @{ domain = @(,@("estore_inherited_id","=",3)); fields = @("id","name","parent_id","type","city","active") }
+```
+
+```powershell
+Invoke-Odoo "product.template" "search_read" @{ domain = @(,@("estore_ids","!=",$false)); fields = @("id","name","default_code","estore_ids","estore_print_name","product_variant_ids") }
+```
+
+```powershell
+Invoke-Odoo "estore.store" "estore_order_status" @{ store_id = 3; order_number = "DOES-NOT-EXIST" }
+```
+
+The last one should answer `found: false`. **Do not call `estore_import_order` from here**: it makes real sales orders.
+PowerShell needs `@(,@(...))` to keep a one-condition domain as a list of lists.
+
+### 9.3 Odoo screens to keep open while testing
+
+| To check | Odoo |
+|---|---|
+| Stores, departments | eStore app |
+| A product, its stores, departments, print-name setting | Sales › Products › the product (eStore fields) and its *Variants* button |
+| A variant's id | Sales › Products › Product Variants › open it; id in the address bar |
+| A branch | Contacts › company › *Contacts & Addresses* |
+| The orders a nop order made | Sales › Orders, search by Customer Reference (the nop number) |
+| Shipping it (for status tests) | the sales order › *Delivery* button › set quantities › *Validate* (partial → *Create Backorder*); courier and tracking on the delivery's *Additional Info* tab |
+| Invoicing it | the sales order › *Create Invoice* › *Confirm* (posts it) |

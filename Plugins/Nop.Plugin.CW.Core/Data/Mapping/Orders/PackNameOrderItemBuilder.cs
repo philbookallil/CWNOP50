@@ -28,7 +28,8 @@ namespace Nop.Plugin.CW.Core.Data.Mapping.Orders
                 .WithColumn(nameof(PackNameOrderItem.DepartmentId)).AsInt32().NotNullable()
                 .WithColumn(nameof(PackNameOrderItem.Department)).AsString().Nullable()
                 .WithColumn(nameof(PackNameOrderItem.CostCenterId)).AsInt32().NotNullable()
-                .WithColumn(nameof(PackNameOrderItem.CostCenter)).AsString().Nullable();
+                .WithColumn(nameof(PackNameOrderItem.CostCenter)).AsString().Nullable()
+                .WithColumn(nameof(PackNameOrderItem.POEntry)).AsString(255).Nullable();
         }
 
         #endregion

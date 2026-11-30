@@ -7,6 +7,7 @@ using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Infrastructure;
 using Nop.Plugin.Integration.Odoo.Models;
 using Nop.Plugin.Integration.Odoo.Services;
+using Nop.Services.Catalog;
 using Nop.Services.Configuration;
 using Nop.Services.Helpers;
 using Nop.Services.Localization;
@@ -46,6 +47,7 @@ public class OdooAdminController : BasePluginController
     protected readonly IDateTimeHelper _dateTimeHelper;
     protected readonly IOrderSyncService _orderSyncService;
     protected readonly IStoreService _storeService;
+    protected readonly IProductAttributeService _productAttributeService;
 
     #endregion
 
@@ -60,7 +62,8 @@ public class OdooAdminController : BasePluginController
         IOdooLogService odooLogService,
         IDateTimeHelper dateTimeHelper,
         IOrderSyncService orderSyncService,
-        IStoreService storeService)
+        IStoreService storeService,
+        IProductAttributeService productAttributeService)
     {
         _settingService = settingService;
         _localizationService = localizationService;
@@ -71,6 +74,7 @@ public class OdooAdminController : BasePluginController
         _dateTimeHelper = dateTimeHelper;
         _orderSyncService = orderSyncService;
         _storeService = storeService;
+        _productAttributeService = productAttributeService;
     }
 
     #endregion
@@ -92,6 +96,26 @@ public class OdooAdminController : BasePluginController
             && !string.IsNullOrWhiteSpace(settings.ApiKey);
 
     /// <summary>
+    /// The product attributes the print-name setting can name, "None" (0) first.
+    /// </summary>
+    protected async Task<IList<SelectListItem>> PrepareAvailableProductAttributesAsync()
+    {
+        var items = new List<SelectListItem>
+        {
+            new()
+            {
+                Text = await _localizationService.GetResourceAsync("Integration.Odoo.Fields.PrintNameProductAttributeId.None"),
+                Value = "0"
+            }
+        };
+
+        foreach (var productAttribute in await _productAttributeService.GetAllProductAttributesAsync())
+            items.Add(new SelectListItem { Text = productAttribute.Name, Value = productAttribute.Id.ToString() });
+
+        return items;
+    }
+
+    /// <summary>
     /// The Configure page model from the saved settings, dates in the admin's time zone. The API key itself never
     /// goes to the view.
     /// </summary>
@@ -106,7 +130,9 @@ public class OdooAdminController : BasePluginController
             ? await _dateTimeHelper.ConvertToUserTimeAsync(settings.LastSyncDateTime.Value, DateTimeKind.Utc)
             : null,
         DeliveryProductCode = settings.DeliveryProductCode,
-        ExchangeFeeProductCode = settings.ExchangeFeeProductCode
+        ExchangeFeeProductCode = settings.ExchangeFeeProductCode,
+        PrintNameProductAttributeId = settings.PrintNameProductAttributeId,
+        AvailableProductAttributes = await PrepareAvailableProductAttributesAsync()
     };
 
     /// <summary>
@@ -209,7 +235,11 @@ public class OdooAdminController : BasePluginController
     public async Task<IActionResult> Configure(ConfigurationModel model)
     {
         if (!ModelState.IsValid)
+        {
+            // The attribute list is not posted back; without it the dropdown would come back empty
+            model.AvailableProductAttributes = await PrepareAvailableProductAttributesAsync();
             return PluginView("Configure", model);
+        }
 
         var settings = await _settingService.LoadSettingAsync<OdooSettings>();
 
@@ -223,6 +253,7 @@ public class OdooAdminController : BasePluginController
 
         settings.DeliveryProductCode = model.DeliveryProductCode?.Trim() ?? string.Empty;
         settings.ExchangeFeeProductCode = model.ExchangeFeeProductCode?.Trim() ?? string.Empty;
+        settings.PrintNameProductAttributeId = Math.Max(model.PrintNameProductAttributeId, 0);
 
         // StoreId = 0 → global setting (not store-scoped)
         await _settingService.SaveSettingAsync(settings, storeId: 0);
