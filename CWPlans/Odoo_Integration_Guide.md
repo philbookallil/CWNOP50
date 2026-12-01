@@ -26,7 +26,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 | Area | State |
 |---|---|
 | Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database) |
-| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the price extra of an optional print name (Q17) |
+| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the price extra of an optional print name (Q17) |
 | Order send (nop → Odoo) | **Built for the old design**: one `sale.order` per delivery destination, created and confirmed by the plugin, by hand from *Odoo › Orders*. 20 cases passed on the **old** Odoo; one order sent and cancelled on the new one. Since 2026-11-30 it sends the PO number kept on the order line at placement |
 | Delivery details at placement (CW.Core) | **Built 2026-11-30.** Each packname destination records where its address came from (branch / packname / packname's account) and the id of the address chosen; each line keeps the packname's PO number. An exchange replacement now ships to the returned packname's own destination. The send's A–D decision is made at send time from these (`PackName_Order_Shipments.md` §3.7) |
 | Order status (Odoo → nop) | **Not built.** Nothing is read back from Odoo |
@@ -373,9 +373,12 @@ means Odoo does not have the order: send it again.
 - On staging: Summit Staff Polo has a required text box, Summit Jacket an optional one, the other six none. A second run
   changes nothing; setting the attribute to None changes nothing on the products.
 - Still to do: the send reads the value from the line's `AttributesXml` and sends it as `print_name` (the send spec).
-- Open: Q17, the price extra of an optional print name, which nop does not charge. And a required print name blocks
-  CW.Core's exchange check (a required text box has no chosen value): its own CW.Core change. The bulk-order grid sends
-  no print name, so nop refuses a product whose print name is required there (accepted).
+- Open: Q17, the price extra of an optional print name, which nop does not charge. The bulk-order grid sends no print
+  name, so nop refuses a product whose print name is required there (accepted).
+- **Exchanges (built 2026-11-30, CW.Core).** A same-style or different-style exchange replacement takes the returned
+  line's print name, so a product with a required print name can be a replacement
+  (`Exchanges_Returns_CreditNotes_Reference.md` §7.2). A replacement whose print name is required is refused only when
+  the returned line has none.
 
 ### 6.4 Where the status shows in nop
 
@@ -465,7 +468,7 @@ come from `PackNameCheckoutModelFactory.PrepareAvailableAddressesAsync`, and pla
 
 | # | Source | Table | Offered when | Who adds it | Known to Odoo? |
 |---|---|---|---|---|---|
-| 1 | The packname's **branch**: its default address first, then its other addresses | `CORE_BranchAddresses` | always | the branch sync (one address per synced branch); an admin can add more on *Manage Store › Branches* or *CW Admin › Branches* | **Only the synced one.** It is the Odoo contact whose id is `Branch.CardCode`. An address added in nop has no Odoo contact |
+| 1 | The packname's **branch**: its default address first, then its other addresses | `CORE_BranchAddresses` | always | the branch sync (one address per synced branch); an admin can add more on *Manage Store › Branches* or *CW Admin › Branches* | **Only the synced one** (the address `Odoo.BranchAddressId` names). It is the Odoo contact whose id is `Branch.CardCode`. An address added in nop has no Odoo contact |
 | 2 | The **packname's own** addresses | `CORE_PN_PackNameAddresses` | `AllowHomeDelivery` | an admin (*Manage Store › packname › Addresses*); a manager, through the add form's address block or the Excel import's address columns; the customer at checkout (*Add new address*, needs `AllowCustomersToAddAddress` as well) | No |
 | 3 | The addresses of the packname's **customer account** (when it has one), minus those whose content repeats one of 2 | nop `CustomerAddresses` | `AllowHomeDelivery` | nop's My Account / admin customer page; a packname registration gives the account its own copy of the packname's address | No |
 | — | Cost centre addresses | `CORE_PN_CostCenterAddresses` | **never**: they are kept on the admin screens but nothing at the checkout offers them | admin | — |
@@ -489,15 +492,15 @@ What this means for the send:
   address (`CWAddressService.InsertCheckoutAddressAsync`, a new `Address` row with no link back to the one chosen), so
   `OrderShipping.ShippingAddressId` never equals the branch's address id. **Built 2026-11-30:** placement now records
   the source (`DeliveryAddressSource`: branch / packname / packname's account) and the id of the address chosen
-  (`SourceAddressId`), and the send works out the kind from them. A branch source is the Odoo contact itself only when
-  `SourceAddressId` is the address the branch sync maintains, which needs the hazard below fixed first.
-- **A sync hazard found while checking this:** `BranchSyncService.SyncAddressAsync` updates the **first** address linked to
-  the branch (`GetAddressesByBranchIdAsync(...).FirstOrDefault()`, oldest first), not one it marked as its own. When the
-  sync created the branch, its address is the oldest, so this works. It goes wrong when an admin deletes the synced
-  address, or when the branch already had an older nop address: the sync then overwrites an admin's address with Odoo's.
-  The fix is to mark the synced address, for example as the branch's `DefaultAddressId` or with a generic attribute, and
-  always update that one. It also gives the send a reliable "is this the Odoo contact's address" test. **Still open**
-  (part of the send spec).
+  (`SourceAddressId`), and the send works out the kind from them. A branch source is the Odoo contact itself (kind A)
+  only when `SourceAddressId` is the address the branch sync maintains; any other address of the branch is kind B.
+- **The branch sync marks the address it maintains (built 2026-11-30).** It records the address in the generic attribute
+  `Odoo.BranchAddressId` on the branch and updates that one while the branch still has it. A branch synced before the
+  marker existed takes its oldest address once. If the marked address is removed from the branch, the sync creates a
+  new one, so an address an admin added is never overwritten (`References/Odoo_Plugin_Reference.md` §4.2). This was
+  the hazard found while checking this section: the sync used to update the oldest address, whoever had added it.
+  Nothing reads the marker yet: the send spec will, and must say which wins when the branch's `DefaultAddressId`
+  (CW.Core, the admin's default) names another address.
 
 ### 7.5 Events that decide when to send
 
@@ -552,10 +555,12 @@ contract were built, applied and tested on the dev site against staging: the pri
 specification (6.3), the branch-sync filter on `estore_address_type` (4.4), and in CW.Core the delivery address source,
 the PO number snapshot and the exchange replacement's destination (7.4, 7.4a). Diagnostics now checks
 `estore_print_name` and `res.company`. **Still for step 2:** reading the status back, one destination per delivery
-address, the A–D decision from `SourceAddressId` and the address the branch sync maintains (it does not record one yet,
-7.4a), and sending `print_name` and `po_number`. Also open: Q17, the exchange check refusing a required text box, the
-dead-code cleanup (`References/Odoo_Plugin_Reference.md` §7 P11), Odoo's `estore_address_type` has no `customer` value
-yet, and which addon version carries PP18c.
+address, the A–D decision from `SourceAddressId` and the address the branch sync maintains (recorded in
+`Odoo.BranchAddressId` since 2026-11-30, 7.4a), and sending `print_name` and `po_number`. Also built the same day: an
+exchange replacement takes the returned line's print name (6.3), and the dead-code cleanup
+(`References/Odoo_Plugin_Reference.md` §7 P11). Also open: Q17, Odoo's `estore_address_type` has no `customer` value
+yet, which addon version carries PP18c, and two branch-sync findings (`References/Odoo_Plugin_Reference.md` §7 P12,
+P13).
 
 #### Step 0 result (2026-11-30, staging instance, read-only)
 
@@ -594,7 +599,7 @@ were added on 2026-11-29, Q16 and Q17 on 2026-11-30.
 | Q8 | **The order number.** nop's `CustomOrderNumber` is the order id unless the mask is set. Do they want a prefix such as `NOP-`? | Set nop's *Custom order number mask* (`OrderSettings.CustomOrderNumberMask`) per environment, and send `CustomOrderNumber` unchanged |
 | Q9 | **Write-back into nop.** Should Odoo's shipments update nop (create nop `Shipment` records, mark shipped / delivered), and should a posted, paid invoice mark a pay-on-account order paid? | Show only in this version, as the brief says; nop's order status untouched. Ask whether they want more later |
 | Q10 | **The production API user.** The brief says the integration user can read the catalogue and call the two order methods. Today's send needs create rights; the new one does not | Good news: the new design needs no write rights. Confirm the two methods are allowed for the integration group |
-| Q11 | **Branch list source.** The brief lists branches by `estore_inherited_id = store`; the branch sync reads the store's `partner_link_ids` and their delivery contacts | Keep the sync as it is unless a store has branches the current source misses; check on staging |
+| Q11 | **Branch list source.** The brief lists branches by `estore_inherited_id = store`; the branch sync reads the store's `partner_link_ids` and their delivery contacts | Keep the sync as it is. **Checked on staging 2026-11-30:** on all three stores the two give the same contacts (Acme 22, 23, 24; Summit 26–29; Coastal Council 30–32), archived ones included. Only the live system remains to confirm |
 | Q13 | **Customers without a branch.** Odoo's customer is always a branch: a packname line carries the packname's branch, a plain order the ordering customer's branch (`CORE_CustomerBranch` → `Branch.CardCode`). A customer gets a branch only from the admin customer page, a packname save or the storefront packname forms; one who signs up on nop's normal registration page has none, and the order is **held** ("The customer is in no branch"). Will any store let customers register themselves, and which branch should they get? | Ask. If no store allows self-registration, the held reason is enough. If one does, give the store a default branch for new customers (a store setting), rather than holding their orders |
 | Q14 | **Who placed the order.** Neither the brief nor today's send tells Odoo the ordering customer's name or email; Odoo sees only branches, packnames and delivery contacts. A manager ordering for others is not named anywhere | Put "Placed by {name}, {email}" in `note`, and ask the manager whether Odoo staff need more (for example a field on the sales order) |
 | Q15 | **Invoices for orders paid in nop.** Odoo invoices the branch / company. For a pay-on-account order that is right; for an order an employee paid by card in nop, Odoo only gets "Paid in nop" in `note`, so the company could be invoiced for goods already paid | Ask with Q5 (the accountant): how Odoo should invoice an order paid in nop, for example a field marking it paid, or a payment registered against the invoice |

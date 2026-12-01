@@ -189,7 +189,7 @@ public class OrderTotalCalculationOverrideService : OrderTotalCalculationService
             var shippingOption = assignments.GetSelectedOption(packNameId);
             var packNameAddressId = assignments.GetAddressId(packNameId);
 
-            if (!packNameAddressId.HasValue || packNameAddressId.Value == 0 || !await _shoppingCartService.IsAddressValidForCheckoutAsync(branchId, packNameId, packNameAddressId.Value, customer, store.Id, storeSettings))
+            if (!packNameAddressId.HasValue || packNameAddressId.Value == 0 || !await _shoppingCartService.IsAddressValidForCheckoutAsync(branchId, packNameId, packNameAddressId.Value, storeSettings))
             {
                 if (returnOnNull)
                     return (null, taxRate, appliedDiscounts);

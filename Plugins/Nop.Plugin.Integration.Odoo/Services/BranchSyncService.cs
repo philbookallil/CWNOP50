@@ -37,6 +37,7 @@ public class BranchSyncService : IBranchSyncService
     private readonly IStateProvinceService _stateProvinceService;
     private readonly IBranchService _branchService;
     private readonly IPackNameProvisioningService _packNameProvisioningService;
+    private readonly IGenericAttributeService _genericAttributeService;
 
     #endregion
 
@@ -50,7 +51,8 @@ public class BranchSyncService : IBranchSyncService
         ICountryService countryService,
         IStateProvinceService stateProvinceService,
         IBranchService branchService,
-        IPackNameProvisioningService packNameProvisioningService)
+        IPackNameProvisioningService packNameProvisioningService,
+        IGenericAttributeService genericAttributeService)
     {
         _odooApiService = odooApiService;
         _odooLogService = odooLogService;
@@ -60,6 +62,7 @@ public class BranchSyncService : IBranchSyncService
         _stateProvinceService = stateProvinceService;
         _branchService = branchService;
         _packNameProvisioningService = packNameProvisioningService;
+        _genericAttributeService = genericAttributeService;
     }
 
     #endregion
@@ -71,6 +74,18 @@ public class BranchSyncService : IBranchSyncService
     /// addresses (<see cref="OdooPartnerResponse.AddressType"/> set, whatever the value).
     /// </summary>
     internal static bool IsBranchContact(OdooPartnerResponse partner) => string.IsNullOrWhiteSpace(partner.AddressType);
+
+    /// <summary>
+    /// The branch address the sync keeps in step with the branch's Odoo contact: the one it recorded, while that is still
+    /// one of the branch's addresses. With nothing recorded yet, the oldest of them; with the recorded one removed, none,
+    /// so a new address is made and an address added in nop is never taken over. Null also when the branch has none.
+    /// </summary>
+    /// <param name="branchAddresses">The branch's addresses, oldest first</param>
+    /// <param name="recordedAddressId">The address id recorded on the branch; 0 when none</param>
+    internal static Address SelectMaintainedAddress(IList<Address> branchAddresses, int recordedAddressId) =>
+        recordedAddressId > 0
+            ? branchAddresses.FirstOrDefault(address => address.Id == recordedAddressId)
+            : branchAddresses.FirstOrDefault();
 
     /// <param name="parentBranchId">Null for a head office (company); the head office's branch id for a
     /// delivery address.</param>
@@ -125,9 +140,11 @@ public class BranchSyncService : IBranchSyncService
     }
 
     /// <summary>
-    /// Creates or updates the nopCommerce <see cref="Address"/> for a branch and ensures the
-    /// branch-address link exists. The first address already linked to the branch is reused
-    /// (updated in place); otherwise a new address is inserted and linked.
+    /// Creates or updates the nopCommerce <see cref="Address"/> the sync keeps in step with the branch's Odoo contact, and
+    /// records which one it is on the branch (<see cref="OdooConstants.BranchAddressIdAttribute"/>, written only when it
+    /// changes). That is the address recorded before, while it is still one of the branch's addresses; with nothing
+    /// recorded yet, the oldest address linked to the branch (updated in place); otherwise a new address inserted and
+    /// linked.
     /// </summary>
     private async Task SyncAddressAsync(int eventId, Branch branch, OdooPartnerResponse partner,
         IList<Country> allCountries, IDictionary<int, IList<StateProvince>> statesByCountryId)
@@ -163,7 +180,8 @@ public class BranchSyncService : IBranchSyncService
         }
 
         var existingAddresses = await _branchService.GetAddressesByBranchIdAsync(branch.Id);
-        var address = existingAddresses.FirstOrDefault();
+        var recordedAddressId = await _genericAttributeService.GetAttributeAsync<int>(branch, OdooConstants.BranchAddressIdAttribute);
+        var address = SelectMaintainedAddress(existingAddresses, recordedAddressId);
 
         if (address is null)
         {
@@ -206,6 +224,9 @@ public class BranchSyncService : IBranchSyncService
             await LogInfoAsync($"Updated address for branch '{branch.Name}' (ID {branch.Id}).",
                 eventId, "Branch", partner.Id, branch.Id);
         }
+
+        if (address.Id != recordedAddressId)
+            await _genericAttributeService.SaveAttributeAsync(branch, OdooConstants.BranchAddressIdAttribute, address.Id);
     }
 
     private Task LogInfoAsync(string message, int eventId, string entityType, int? odooId, int? nopId) =>

@@ -45,14 +45,14 @@ public interface IOdooApiService
     /// Fetches a page of active, sellable product templates, read product by product: a product Odoo
     /// returns in an unexpected shape is reported in the page's errors instead of failing the page.
     /// </summary>
-    Task<OdooRecordPage<OdooProductResponse>> FetchProductsAsync(int limit = 100, int offset = 0, int odooProductId = 0);
+    Task<OdooRecordPage<OdooProductResponse>> FetchProductsAsync(int limit = 100, int offset = 0);
 
     Task<List<ProductVariantResponse>> GetProductVariantsAsync(int productId, int limit = 100, int offset = 0);
     Task<List<ProductTemplateAttributeLineResponse>> GetProductTemplateAttributeLinesAsync(int productId);
     Task<List<ProductTemplateAttributeValueResponse>> GetProductTemplateAttributeValuesAsync(int productId);
     Task<List<ProductAttributeResponse>> GetProductAttributesAsync(int productTemplateId = 0);
 
-    // ?? Partner / Branch endpoints ????????????????????????????????????????????
+    // ── Partner / Branch endpoints ───────────────────────────────────────────
 
     /// <summary>
     /// Fetches all Odoo stores (estore.store), including their linked companies and departments.

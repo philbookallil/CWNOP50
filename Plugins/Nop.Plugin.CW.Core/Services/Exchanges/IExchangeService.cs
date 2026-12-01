@@ -125,6 +125,17 @@ namespace Nop.Plugin.CW.Core.Services.Exchanges
 
         Task UpdateReplacementItemAsync(ReturnReplacementItem replacementItem);
 
+        /// <summary>
+        /// Gets the text a returned order line carries over to its replacement: for each of the replacement's options
+        /// that take no values (a text box, a date, a file), what the returned line has for an option of the same product
+        /// attribute, such as the name printed for the person
+        /// </summary>
+        /// <param name="returnedOrderItem">The returned order line</param>
+        /// <param name="replacementMappings">The replacement product's attribute mappings</param>
+        /// <returns>A task that represents the asynchronous operation; the task result maps a replacement mapping id to the
+        /// text it carries, and leaves out the options the returned line has no text for</returns>
+        Task<IDictionary<int, string>> GetCarriedTextOptionsAsync(OrderItem returnedOrderItem, IList<ProductAttributeMapping> replacementMappings);
+
         Task<ReturnRequestItem> GetReturnRequestItemAsync(int returnRequestId);
 
         Task<IList<FeeRule>> GetFeeRulesForActionAndReasonAsync(int actionId, int reasonId, int storeId);

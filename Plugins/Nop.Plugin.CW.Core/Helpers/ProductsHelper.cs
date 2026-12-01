@@ -123,14 +123,21 @@ namespace Nop.Plugin.CW.Core.Helpers
         /// step by hand is the "everything else with values" half.
         ///
         /// Anything not rendered has no field on screen, so when it is required the replacement would be
-        /// refused by cart validation after approval and the exchange could never be completed.
+        /// refused by cart validation after approval and the exchange could never be completed. The
+        /// exception is an option whose text the returned line carries over (a print name): the
+        /// replacement takes that text, so it needs no field.
         ///
         /// Attributes with a condition are left out on purpose: nop only enforces one when its
         /// controlling attribute is set, and the picker does not evaluate conditions, so treating them as
         /// blocking would refuse products that are in fact orderable.
         /// </remarks>
-        public static IList<string> FindUncollectableRequiredAttributes(ProductDetailsModel productDetails)
+        /// <param name="productDetails">The product as the picker shows it</param>
+        /// <param name="carriedMappingIds">The mapping ids of the options the returned line carries text for</param>
+        /// <returns>The names of the required options the picker cannot collect</returns>
+        public static IList<string> FindUncollectableRequiredAttributes(ProductDetailsModel productDetails, ICollection<int> carriedMappingIds)
         {
+            ArgumentNullException.ThrowIfNull(carriedMappingIds);
+
             var uncollectable = new List<string>();
 
             var attributes = productDetails?.ProductAttributes;
@@ -148,6 +155,10 @@ namespace Nop.Plugin.CW.Core.Helpers
 
                 //rendered as one of the other dropdowns
                 if (attribute.Values.Any())
+                    continue;
+
+                //the returned line's text goes with the replacement
+                if (carriedMappingIds.Contains(attribute.Id))
                     continue;
 
                 if (attribute.IsRequired && !attribute.HasCondition)

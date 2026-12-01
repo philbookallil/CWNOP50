@@ -172,10 +172,16 @@ public class ExchangesModelFactory : IExchangesModelFactory
     /// <summary>
     /// Builds the replacement product a customer chose, from their submitted line
     /// </summary>
+    /// <remarks>
+    /// An option that takes no values (a print name) is not chosen in the picker: it takes the returned line's text for
+    /// the same product attribute.
+    /// </remarks>
+    /// <param name="returnedOrderItem">The returned order item</param>
     /// <param name="line">The submitted line; must carry a replacement product id</param>
     /// <returns>The replacement product model; null when the product is gone (the server checks then refuse the line)</returns>
-    protected virtual async Task<ReturnRequestGatherInfoModel.ReplacementProductModel> PrepareReplacementProductModelAsync(ReturnWizardLine line)
+    protected virtual async Task<ReturnRequestGatherInfoModel.ReplacementProductModel> PrepareReplacementProductModelAsync(OrderItem returnedOrderItem, ReturnWizardLine line)
     {
+        ArgumentNullException.ThrowIfNull(returnedOrderItem);
         ArgumentNullException.ThrowIfNull(line);
 
         var product = await _productService.GetProductByIdAsync(line.ReplacementProductId.Value);
@@ -191,8 +197,17 @@ public class ExchangesModelFactory : IExchangesModelFactory
 
         var attributesXml = string.Empty;
 
-        foreach (var mapping in await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id))
+        var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id);
+        var carriedTexts = await _exchangeService.GetCarriedTextOptionsAsync(returnedOrderItem, mappings);
+
+        foreach (var mapping in mappings)
         {
+            if (carriedTexts.TryGetValue(mapping.Id, out var carriedText))
+            {
+                attributesXml = _productAttributeParser.AddProductAttribute(attributesXml, mapping, carriedText);
+                continue;
+            }
+
             if (!line.ReplacementAttributes.TryGetValue(mapping.Id, out var attributeValueId))
                 continue;
 
@@ -330,7 +345,7 @@ public class ExchangesModelFactory : IExchangesModelFactory
 
             // Restores the chosen replacement when redisplaying after a validation failure; a credit note has none
             if (submission.Mode != ExchangeReturnMode.CreditNote && line.ReplacementProductId.HasValue)
-                itemModel.ReplacementProduct = await PrepareReplacementProductModelAsync(line);
+                itemModel.ReplacementProduct = await PrepareReplacementProductModelAsync(orderItem, line);
 
             model.ReturnedItems.Add(itemModel);
         }
@@ -457,10 +472,17 @@ public class ExchangesModelFactory : IExchangesModelFactory
                 model.AttributeValuePictures[value.Id] =
                     await _pictureService.GetPictureUrlAsync(value.PictureId, CWCoreDefaults.ReplacementPreviewSize);
 
+        // An option the returned line carries text for (a print name) is not asked for: the replacement takes that text
+        var returnedOrderItem = await _orderService.GetOrderItemByIdAsync(orderItemId);
+        var carriedTexts = returnedOrderItem == null
+            ? new Dictionary<int, string>()
+            : await _exchangeService.GetCarriedTextOptionsAsync(returnedOrderItem,
+                await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id));
+
         // What this product needs that the picker has no field for. Non-empty stops the customer
         // choosing it and tells them why. Deciding it here, once, keeps the view, the disabled
         // Choose button and the refusal message from drifting apart.
-        model.UncollectableRequiredOptions = ProductsHelper.FindUncollectableRequiredAttributes(productModel);
+        model.UncollectableRequiredOptions = ProductsHelper.FindUncollectableRequiredAttributes(productModel, carriedTexts.Keys);
 
         // Neither of these has a field in the picker, and nop requires both at add-to-cart
         if (productModel.IsRental)

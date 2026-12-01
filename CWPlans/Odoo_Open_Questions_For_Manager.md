@@ -95,4 +95,6 @@ The new design needs no rights to create anything in Odoo: only to read the cata
 **Q11. Where the branches come from.**
 The eStore builds its list of branches from each store's linked companies and their delivery contacts. Odoo's
 document lists them another way.
-*Our recommendation:* ask them to confirm the two give the same branches. We will also compare them on the test system.
+*Our recommendation:* ask them to confirm the two give the same branches.
+*Checked on the test system (30 November):* both ways give exactly the same branches on all three test stores, so
+nothing changes on our side. The question to the Odoo team is only whether that holds on the live system too.

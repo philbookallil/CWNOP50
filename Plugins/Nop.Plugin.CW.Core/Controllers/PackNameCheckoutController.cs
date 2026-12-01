@@ -317,8 +317,7 @@ public class PackNameCheckoutController : BasePublicController
             var addressId = assignments.GetAddressId(packNameId);
 
             var addressValid = addressId is > 0
-                && await _shoppingCartService.IsAddressValidForCheckoutAsync(
-                    branchId, packNameId, addressId.Value, customer, storeId, storeSettings);
+                && await _shoppingCartService.IsAddressValidForCheckoutAsync(branchId, packNameId, addressId.Value, storeSettings);
 
             if (!addressValid)
             {
@@ -872,7 +871,7 @@ public class PackNameCheckoutController : BasePublicController
             //A refused address is answered as a refusal: this used to return success and leave the
             //dropdown showing an address that was never saved.
             if (packNameItem == null
-                || !await _shoppingCartService.IsAddressValidForCheckoutAsync(packNameItem.BranchId, packNameId, addressId, customer, store.Id, storeSettings))
+                || !await _shoppingCartService.IsAddressValidForCheckoutAsync(packNameItem.BranchId, packNameId, addressId, storeSettings))
             {
                 return Json(new
                 {

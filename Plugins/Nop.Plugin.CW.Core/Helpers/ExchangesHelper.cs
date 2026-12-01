@@ -1,7 +1,9 @@
-﻿using Nop.Core.Domain.Orders;
+﻿using Nop.Core.Domain.Catalog;
+using Nop.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Models.Exchanges;
 using Nop.Plugin.CW.Core.Models.Exchanges.FeeRule;
+using Nop.Services.Catalog;
 using Nop.Web.Models.Catalog;
 
 namespace Nop.Plugin.CW.Core.Helpers;
@@ -191,5 +193,44 @@ public static class ExchangesHelper
             return false;
 
         return offeredActionIds.Contains(actionId) || (reasonId == savedReasonId && actionId == savedActionId);
+    }
+
+    /// <summary>
+    /// The text a returned order line carries over to its replacement: for each of the replacement's options that take no
+    /// values (nop's non-combinable options: a text box, a date, a file), the text the returned line has for an option of
+    /// the same product attribute, such as the name printed for the person
+    /// </summary>
+    /// <remarks>
+    /// Both options must take no values: a returned dropdown's value id is never carried as text. Blank text is not
+    /// carried, so a required option without it stays missing.
+    /// </remarks>
+    /// <param name="returnedMappings">The returned product's attribute mappings</param>
+    /// <param name="returnedValues">The values the returned line has for one of those mappings, by mapping id</param>
+    /// <param name="replacementMappings">The replacement product's attribute mappings</param>
+    /// <returns>Replacement mapping id -> the text it carries; an option the returned line has no text for is left out</returns>
+    public static IDictionary<int, string> FindCarriedTextOptions(IEnumerable<ProductAttributeMapping> returnedMappings,
+        Func<int, IList<string>> returnedValues,
+        IEnumerable<ProductAttributeMapping> replacementMappings)
+    {
+        ArgumentNullException.ThrowIfNull(returnedMappings);
+        ArgumentNullException.ThrowIfNull(returnedValues);
+        ArgumentNullException.ThrowIfNull(replacementMappings);
+
+        var textByAttributeId = new Dictionary<int, string>();
+
+        foreach (var mapping in returnedMappings.Where(mapping => mapping.IsNonCombinable()))
+        {
+            var enteredText = returnedValues(mapping.Id)?.FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(enteredText))
+                textByAttributeId.TryAdd(mapping.ProductAttributeId, enteredText);
+        }
+
+        var carried = new Dictionary<int, string>();
+
+        foreach (var mapping in replacementMappings.Where(mapping => mapping.IsNonCombinable()))
+            if (textByAttributeId.TryGetValue(mapping.ProductAttributeId, out var carriedText))
+                carried[mapping.Id] = carriedText;
+
+        return carried;
     }
 }

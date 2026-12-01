@@ -961,7 +961,8 @@ public class ExchangesLogic : IExchangesLogic
     }
 
     /// <summary>
-    /// Changes the options of an exchange's replacement; an option not posted keeps the value it has
+    /// Changes the options of an exchange's replacement; an option not posted keeps the value it has, and an option that
+    /// takes no values (a print name) takes the returned line's text for the same product attribute
     /// </summary>
     /// <param name="returnRequestItem">The exchange</param>
     /// <param name="selectedAttributes">The options chosen</param>
@@ -976,9 +977,11 @@ public class ExchangesLogic : IExchangesLogic
         if (replacementProduct == null)
             return false;
 
+        var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(replacementProduct.Id);
+
         //the replacement's current options, with the posted ones in their place
         var selections = new Dictionary<int, int>();
-        foreach (var mapping in await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(replacementProduct.Id))
+        foreach (var mapping in mappings)
             if (int.TryParse(_productAttributeParser.ParseValues(replacementItem.AttributesXml, mapping.Id).FirstOrDefault(), out var currentValueId))
                 selections[mapping.Id] = currentValueId;
 
@@ -987,6 +990,16 @@ public class ExchangesLogic : IExchangesLogic
 
         var attributesXml = await GenerateProductAttributesXmlAsync(replacementProduct,
             selections.Select(selection => new SelectedProductAttribute { AttributeId = selection.Key, AttributeValueId = selection.Value }));
+
+        //an option that takes no values is never posted: it takes the returned line's text again
+        var returnedOrderItem = await _orderService.GetOrderItemByIdAsync(returnRequestItem.ReturnedOrderItemId);
+        if (returnedOrderItem != null)
+        {
+            var carriedTexts = await _exchangeService.GetCarriedTextOptionsAsync(returnedOrderItem, mappings);
+            foreach (var mapping in mappings.Where(mapping => carriedTexts.ContainsKey(mapping.Id)))
+                attributesXml = _productAttributeParser.AddProductAttribute(attributesXml, mapping, carriedTexts[mapping.Id]);
+        }
+
         if (string.IsNullOrEmpty(attributesXml))
             return false;
 

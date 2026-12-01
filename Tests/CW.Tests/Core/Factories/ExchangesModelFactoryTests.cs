@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Moq;
 using Nop.Core;
+using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Stores;
@@ -12,6 +13,7 @@ using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Services.Catalog;
 using Nop.Services.Localization;
 using Nop.Services.Orders;
+using Nop.Services.Seo;
 using Nop.Web.Models.Order;
 using NUnit.Framework;
 
@@ -110,5 +112,62 @@ public class ExchangesModelFactoryTests
         var item = model.ReturnedItems.Should().ContainSingle().Subject;
         item.ReplacementProduct.Should().BeNull();
         item.ExchangeTypeId.Should().Be((int)ExchangeType.Exact);
+    }
+
+    [Test]
+    public async Task The_replacement_carries_the_returned_lines_print_name()
+    {
+        const int sizeMappingId = 610;
+        const int printMappingId = 611;
+        var returnedItem = new OrderItem { Id = 100, OrderId = Order.Id, ProductId = 50, AttributesXml = "<returned/>" };
+
+        var productService = new Mock<IProductService>();
+        productService.Setup(service => service.GetProductByIdAsync(61)).ReturnsAsync(new Product { Id = 61, Name = "Polo" });
+
+        var mappings = new List<ProductAttributeMapping>
+        {
+            new() { Id = sizeMappingId, ProductId = 61, AttributeControlType = AttributeControlType.DropdownList },
+            new() { Id = printMappingId, ProductId = 61, AttributeControlType = AttributeControlType.TextBox }
+        };
+        var attributeService = new Mock<IProductAttributeService>();
+        attributeService.Setup(service => service.GetProductAttributeMappingsByProductIdAsync(61)).ReturnsAsync(mappings);
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(sizeMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = 71 }, new() { Id = 72 } });
+
+        var exchangeService = new Mock<IExchangeService>();
+        exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(returnedItem, mappings))
+            .ReturnsAsync(new Dictionary<int, string> { [printMappingId] = "Jane Smith" });
+
+        //a stand-in for nop's attribute XML: "mapping:value;" per option
+        var parser = new Mock<IProductAttributeParser>();
+        parser.Setup(p => p.AddProductAttribute(It.IsAny<string>(), It.IsAny<ProductAttributeMapping>(), It.IsAny<string>(), null))
+            .Returns((string xml, ProductAttributeMapping mapping, string value, int? _) => $"{xml}{mapping.Id}:{value};");
+
+        var formatter = new Mock<IProductAttributeFormatter>();
+        formatter.Setup(f => f.FormatAttributesAsync(It.IsAny<Product>(), It.IsAny<string>())).ReturnsAsync((Product _, string xml) => $"info({xml})");
+
+        TestObject.Set(_factory, "_productService", productService.Object);
+        TestObject.Set(_factory, "_productAttributeService", attributeService.Object);
+        TestObject.Set(_factory, "_exchangeService", exchangeService.Object);
+        TestObject.Set(_factory, "_productAttributeParser", parser.Object);
+        TestObject.Set(_factory, "_productAttributeFormatter", formatter.Object);
+        TestObject.Set(_factory, "_urlRecordService", new Mock<IUrlRecordService>().Object);
+
+        //the picker posts the size; a value posted for the text box is never used
+        var line = new ReturnWizardLine
+        {
+            OrderItemId = 100,
+            Quantity = 1,
+            ExchangeType = ExchangeType.SameStyle,
+            ReplacementProductId = 61,
+            ReplacementAttributes = new Dictionary<int, int> { [sizeMappingId] = 72, [printMappingId] = 5 }
+        };
+
+        var model = await TestObject.InvokeAsync<ReturnRequestGatherInfoModel.ReplacementProductModel>(_factory, "PrepareReplacementProductModelAsync", returnedItem, line);
+
+        model.AttributesXml.Should().Be($"{sizeMappingId}:72;{printMappingId}:Jane Smith;");
+        model.AttributesInfo.Should().Be($"info({sizeMappingId}:72;{printMappingId}:Jane Smith;)");
+        model.Attributes.Should().ContainSingle("the summary page's hidden fields carry value ids only")
+            .Which.AttributeValueId.Should().Be(72);
     }
 }

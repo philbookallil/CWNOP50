@@ -1,8 +1,6 @@
-using Microsoft.AspNetCore.StaticFiles;
 using Nop.Core;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Media;
-using Nop.Core.Infrastructure;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
@@ -33,7 +31,6 @@ public class ProductSyncService : IProductSyncService
     private readonly IStoreMappingService _storeMappingService;
     private readonly IOdooLogService _odooLog;
     private readonly ISpecificationAttributeService _specificationAttributeService;
-    private readonly INopFileProvider _fileProvider;
     private readonly IOdooApiService _odooApiService;
     private readonly IOdooStoreMapService _storeMapService;
     private readonly IMultiStoreService _multiStoreService;
@@ -111,7 +108,6 @@ public class ProductSyncService : IProductSyncService
         ICategoryService categoryService,
         IUrlRecordService urlRecordService,
         ISpecificationAttributeService specificationAttributeService,
-        INopFileProvider fileProvider,
         IOdooApiService odooApiService,
         IOdooStoreMapService storeMapService,
         IMultiStoreService multiStoreService,
@@ -129,7 +125,6 @@ public class ProductSyncService : IProductSyncService
         _categoryService = categoryService;
         _urlRecordService = urlRecordService;
         _specificationAttributeService = specificationAttributeService;
-        _fileProvider = fileProvider;
         _odooApiService = odooApiService;
         _storeMapService = storeMapService;
         _multiStoreService = multiStoreService;
@@ -903,8 +898,6 @@ public class ProductSyncService : IProductSyncService
                     && !odooAttr.CreateVariant.Contains("always", StringComparison.OrdinalIgnoreCase)
                     && ParsePrintNameRequirement(odooProduct.PrintName) is PrintNameRequirement.Optional or PrintNameRequirement.Required)
                     continue;
-
-                var visibility = odooAttr.Visibility.Contains("visible", StringComparison.OrdinalIgnoreCase);
 
                 // Find or create the global ProductAttribute in nopCommerce
                 var nopAttributes = await FindOrCreateProductAttributeAsync(logEventId, odooAttr);
@@ -1717,12 +1710,6 @@ public class ProductSyncService : IProductSyncService
         return DateTime.UtcNow;
     }
 
-    protected virtual string GetMimeTypeFromFilePath(string filePath)
-    {
-        new FileExtensionContentTypeProvider().TryGetContentType(filePath, out var mimeType);
-        return mimeType ?? _pictureService.GetPictureContentTypeByFileExtension(_fileProvider.GetFileExtension(filePath));
-    }
-
     #endregion
 
     #endregion
@@ -1764,12 +1751,11 @@ public class ProductSyncService : IProductSyncService
         var tally = new SyncTally();
 
         const int pageSize = 25;
-        var productId = 0; //245; // for testing purposes: sync this one Odoo template only
 
         // Page through the active, sellable templates until Odoo returns a short page.
         for (var offset = 0; ; offset += pageSize)
         {
-            var page = await _odooApiService.FetchProductsAsync(pageSize, offset, productId);
+            var page = await _odooApiService.FetchProductsAsync(pageSize, offset);
 
             foreach (var odooProduct in page.Records)
                 tally.Add(await SyncOdooProductAsync(logEventId, odooProduct));
@@ -1777,7 +1763,7 @@ public class ProductSyncService : IProductSyncService
             await LogUnreadableProductsAsync(logEventId, page, tally);
 
             // Count, not Records.Count: an unreadable product must not look like the end of the data.
-            if (page.Count < pageSize || productId > 0)
+            if (page.Count < pageSize)
                 break;
         }
 
@@ -1785,8 +1771,7 @@ public class ProductSyncService : IProductSyncService
             await _odooLog.InformationAsync("No active, sellable products found in Odoo to sync.", logEventId, entityType: "ProductSync");
 
         // Archived templates are excluded from the fetch above, so unpublish them explicitly.
-        if (productId == 0)
-            await UnpublishArchivedProductsAsync(logEventId, tally);
+        await UnpublishArchivedProductsAsync(logEventId, tally);
 
         return new ProductSyncResult(tally.Created, tally.Updated, tally.Skipped);
     }

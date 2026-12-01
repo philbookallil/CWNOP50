@@ -41,6 +41,8 @@ public class ExchangeService : IExchangeService
     protected readonly IRepository<Shipment> _shipmentRepository;
     protected readonly IRepository<ShipmentItem> _shipmentItemRepository;
     protected readonly ICWFeatureService _cwFeatureService;
+    protected readonly IProductAttributeService _productAttributeService;
+    protected readonly IProductAttributeParser _productAttributeParser;
 
     #endregion
 
@@ -65,7 +67,9 @@ public class ExchangeService : IExchangeService
         IShortTermCacheManager shortTermCacheManager,
         IRepository<Shipment> shipmentRepository,
         IRepository<ShipmentItem> shipmentItemRepository,
-        ICWFeatureService cwFeatureService)
+        ICWFeatureService cwFeatureService,
+        IProductAttributeService productAttributeService,
+        IProductAttributeParser productAttributeParser)
     {
         _returnReasonRuleRepository = returnReasonRuleRepository;
         _returnActionRuleRepository = returnActionRuleRepository;
@@ -87,6 +91,8 @@ public class ExchangeService : IExchangeService
         _shipmentRepository = shipmentRepository;
         _shipmentItemRepository = shipmentItemRepository;
         _cwFeatureService = cwFeatureService;
+        _productAttributeService = productAttributeService;
+        _productAttributeParser = productAttributeParser;
     }
 
     #endregion
@@ -494,6 +500,30 @@ public class ExchangeService : IExchangeService
         ArgumentNullException.ThrowIfNull(replacementItem);
 
         await _returnReplacementItemRepository.UpdateAsync(replacementItem);
+    }
+
+    /// <summary>
+    /// Gets the text a returned order line carries over to its replacement: for each of the replacement's options that
+    /// take no values (a text box, a date, a file), what the returned line has for an option of the same product
+    /// attribute, such as the name printed for the person
+    /// </summary>
+    /// <param name="returnedOrderItem">The returned order line</param>
+    /// <param name="replacementMappings">The replacement product's attribute mappings</param>
+    /// <returns>A task that represents the asynchronous operation; the task result maps a replacement mapping id to the
+    /// text it carries, and leaves out the options the returned line has no text for</returns>
+    public virtual async Task<IDictionary<int, string>> GetCarriedTextOptionsAsync(OrderItem returnedOrderItem, IList<ProductAttributeMapping> replacementMappings)
+    {
+        ArgumentNullException.ThrowIfNull(returnedOrderItem);
+        ArgumentNullException.ThrowIfNull(replacementMappings);
+
+        if (string.IsNullOrEmpty(returnedOrderItem.AttributesXml))
+            return new Dictionary<int, string>();
+
+        var returnedMappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(returnedOrderItem.ProductId);
+
+        return ExchangesHelper.FindCarriedTextOptions(returnedMappings,
+            mappingId => _productAttributeParser.ParseValues(returnedOrderItem.AttributesXml, mappingId),
+            replacementMappings);
     }
 
     public async Task<ReturnRequestItem> GetReturnRequestItemAsync(int returnRequestId)

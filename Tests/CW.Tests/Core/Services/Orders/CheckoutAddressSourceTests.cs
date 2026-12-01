@@ -67,7 +67,7 @@ public class CheckoutAddressSourceTests
         _service.GetCheckoutAddressSourceAsync(BranchId, PackNameId, addressId, Settings(homeDelivery));
 
     private Task<bool> ValidAsync(int addressId, bool homeDelivery) =>
-        _service.IsAddressValidForCheckoutAsync(BranchId, PackNameId, addressId, null!, 1, Settings(homeDelivery));
+        _service.IsAddressValidForCheckoutAsync(BranchId, PackNameId, addressId, Settings(homeDelivery));
 
     #endregion
 

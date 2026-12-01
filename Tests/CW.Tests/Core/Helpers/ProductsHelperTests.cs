@@ -76,20 +76,20 @@ public class ProductsHelperTests
     [Test]
     public void FindUncollectableRequiredAttributes_ColourAndSize_AreBothCollectable()
     {
-        ProductsHelper.FindUncollectableRequiredAttributes(Product(Colour(true), Size()))
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(Colour(true), Size()), [])
             .Should().BeEmpty();
     }
 
     [Test]
     public void FindUncollectableRequiredAttributes_ProductWithNoAttributes_ReportsNothing()
     {
-        ProductsHelper.FindUncollectableRequiredAttributes(Product()).Should().BeEmpty();
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(), []).Should().BeEmpty();
     }
 
     [Test]
     public void FindUncollectableRequiredAttributes_NullProduct_ReportsNothing()
     {
-        ProductsHelper.FindUncollectableRequiredAttributes(null).Should().BeEmpty();
+        ProductsHelper.FindUncollectableRequiredAttributes(null, []).Should().BeEmpty();
     }
 
     #endregion
@@ -103,7 +103,7 @@ public class ProductsHelperTests
     [Test]
     public void FindUncollectableRequiredAttributes_RequiredFreeText_IsReported()
     {
-        ProductsHelper.FindUncollectableRequiredAttributes(Product(FreeText("Enter your text", isRequired: true)))
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(FreeText("Enter your text", isRequired: true)), [])
             .Should().ContainSingle().Which.Should().Be("Enter your text");
     }
 
@@ -114,7 +114,7 @@ public class ProductsHelperTests
     [Test]
     public void FindUncollectableRequiredAttributes_OptionalFreeText_IsNotReported()
     {
-        ProductsHelper.FindUncollectableRequiredAttributes(Product(FreeText("Gift message", isRequired: false)))
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(FreeText("Gift message", isRequired: false)), [])
             .Should().BeEmpty();
     }
 
@@ -127,7 +127,7 @@ public class ProductsHelperTests
     public void FindUncollectableRequiredAttributes_RequiredButConditional_IsDeliberatelyNotReported()
     {
         ProductsHelper.FindUncollectableRequiredAttributes(
-                Product(Size(), FreeText("Engraving", isRequired: true, hasCondition: true)))
+                Product(Size(), FreeText("Engraving", isRequired: true, hasCondition: true)), [])
             .Should().BeEmpty();
     }
 
@@ -135,9 +135,25 @@ public class ProductsHelperTests
     public void FindUncollectableRequiredAttributes_MixedProduct_ReportsOnlyWhatItCannotCollect()
     {
         var result = ProductsHelper.FindUncollectableRequiredAttributes(
-            Product(Colour(true), Size(), FreeText("Enter your text", isRequired: true)));
+            Product(Colour(true), Size(), FreeText("Enter your text", isRequired: true)), []);
 
         result.Should().ContainSingle().Which.Should().Be("Enter your text");
+    }
+
+    /// <summary>
+    /// A required print name the returned line carries over needs no field: the replacement takes the returned
+    /// line's text. Another required free-text option on the same product is still reported.
+    /// </summary>
+    [Test]
+    public void FindUncollectableRequiredAttributes_RequiredFreeTextCarriedFromTheReturnedLine_IsNotReported()
+    {
+        var print = FreeText("Print", isRequired: true);
+        print.Id = 300;
+        var engraving = FreeText("Engraving", isRequired: true);
+        engraving.Id = 301;
+
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(Colour(true), Size(), print, engraving), [300])
+            .Should().ContainSingle().Which.Should().Be("Engraving");
     }
 
     #endregion
@@ -152,7 +168,7 @@ public class ProductsHelperTests
     [Test]
     public void FindUncollectableRequiredAttributes_RequiredColourWithNoValues_IsReported()
     {
-        ProductsHelper.FindUncollectableRequiredAttributes(Product(Colour(isRequired: true, withValues: false)))
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(Colour(isRequired: true, withValues: false)), [])
             .Should().ContainSingle().Which.Should().Be("Colour");
     }
 
@@ -170,7 +186,7 @@ public class ProductsHelperTests
         var second = Attr("Colour trim", isRequired: true, controlType: AttributeControlType.ColorSquares,
             values: [Value(20, "Gold"), Value(21, "Silver")]);
 
-        ProductsHelper.FindUncollectableRequiredAttributes(Product(Colour(true), second))
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(Colour(true), second), [])
             .Should().BeEmpty();
     }
 
@@ -187,7 +203,7 @@ public class ProductsHelperTests
             Attr("Fit", true, values: [Value(30, "Regular"), Value(31, "Slim")]),
             Attr("Sleeve", true, values: [Value(40, "Short"), Value(41, "Long")]));
 
-        ProductsHelper.FindUncollectableRequiredAttributes(product).Should().BeEmpty();
+        ProductsHelper.FindUncollectableRequiredAttributes(product, []).Should().BeEmpty();
     }
 
     #endregion
@@ -215,7 +231,7 @@ public class ProductsHelperTests
     {
         var collar = Attr("Collar", isRequired: true, values: [Value(50, "Button-down"), Value(51, "Spread")]);
 
-        ProductsHelper.FindUncollectableRequiredAttributes(Product(collar, Colour(true)))
+        ProductsHelper.FindUncollectableRequiredAttributes(Product(collar, Colour(true)), [])
             .Should().BeEmpty("both attributes have values, so both render");
     }
 

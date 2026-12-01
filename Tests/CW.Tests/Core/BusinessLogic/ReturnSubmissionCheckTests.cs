@@ -39,6 +39,9 @@ public class ReturnSubmissionCheckTests
     private const int GiftCardProductId = 80;
     private const int OptionsProductId = 90;
     private const int SizeMappingId = 900;
+    private const int PrintProductId = 95;
+    private const int PrintSizeMappingId = 950;
+    private const int PrintMappingId = 951;
 
     private static readonly Order Order = new() { Id = 10, CustomerId = 5 };
 
@@ -61,6 +64,9 @@ public class ReturnSubmissionCheckTests
         _exchangeService.Setup(service => service.DetermineEnabledReturnModesAsync(1, ReasonId, ActionId))
             .ReturnsAsync(new List<ExchangeReturnMode> { ExchangeReturnMode.Exchange });
         _exchangeService.Setup(service => service.GetActiveReasonIdsAsync(1)).ReturnsAsync(new List<int> { ReasonId });
+        //the returned line carries no text unless a test says so
+        _exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(It.IsAny<OrderItem>(), It.IsAny<IList<ProductAttributeMapping>>()))
+            .ReturnsAsync(new Dictionary<int, string>());
 
         var returnRequestService = new Mock<IReturnRequestService>();
         returnRequestService.Setup(service => service.GetReturnRequestReasonByIdAsync(ReasonId)).ReturnsAsync(new ReturnRequestReason { Id = ReasonId });
@@ -83,6 +89,19 @@ public class ReturnSubmissionCheckTests
             .ReturnsAsync(new List<ProductAttributeMapping> { new() { Id = SizeMappingId, ProductId = OptionsProductId, IsRequired = true } });
         attributeService.Setup(service => service.GetProductAttributeValuesAsync(SizeMappingId))
             .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = 901 }, new() { Id = 902 } });
+
+        //the product with a print name needs its size and a text box that takes no values
+        _productService.Setup(service => service.GetProductByIdAsync(PrintProductId)).ReturnsAsync(new Product { Id = PrintProductId, Published = true, VisibleIndividually = true });
+        attributeService.Setup(service => service.GetProductAttributeMappingsByProductIdAsync(PrintProductId))
+            .ReturnsAsync(new List<ProductAttributeMapping>
+            {
+                new() { Id = PrintSizeMappingId, ProductId = PrintProductId, IsRequired = true, AttributeControlType = AttributeControlType.DropdownList },
+                new() { Id = PrintMappingId, ProductId = PrintProductId, IsRequired = true, AttributeControlType = AttributeControlType.TextBox }
+            });
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(PrintSizeMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = 961 } });
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(PrintMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue>());
 
         //the item was ordered for packname 7; the ACL check records the catalogue it ran in
         var featureService = new Mock<ICWFeatureService>();
@@ -258,5 +277,34 @@ public class ReturnSubmissionCheckTests
     {
         (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, OptionsProductId, new Dictionary<int, int> { [SizeMappingId] = 902 })))
             .Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task A_required_print_name_the_returned_line_has_no_text_for_is_refused()
+    {
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, PrintProductId, new Dictionary<int, int> { [PrintSizeMappingId] = 961 })))
+            .Should().Equal(new[] { "ReplacementNotAvailable" }, "the picker has no field for a text box");
+    }
+
+    [Test]
+    public async Task A_required_print_name_the_returned_line_carries_goes_on()
+    {
+        _exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(
+                It.Is<OrderItem>(item => item.Id == OrderItemId),
+                It.Is<IList<ProductAttributeMapping>>(mappings => mappings.Any(mapping => mapping.Id == PrintMappingId))))
+            .ReturnsAsync(new Dictionary<int, string> { [PrintMappingId] = "Jane Smith" });
+
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, PrintProductId, new Dictionary<int, int> { [PrintSizeMappingId] = 961 })))
+            .Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task A_carried_print_name_does_not_excuse_a_missing_size()
+    {
+        _exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(It.IsAny<OrderItem>(), It.IsAny<IList<ProductAttributeMapping>>()))
+            .ReturnsAsync(new Dictionary<int, string> { [PrintMappingId] = "Jane Smith" });
+
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, PrintProductId)))
+            .Should().Equal("ReplacementNotAvailable");
     }
 }

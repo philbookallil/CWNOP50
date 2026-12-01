@@ -40,6 +40,12 @@ public static class OdooConstants
     public const string ProductVariantIdAttribute = "Odoo.ProductVariantId";
 
     /// <summary>
+    /// Generic attribute on a CW.Core branch: the id of the nop address the branch sync keeps in step with the branch's
+    /// Odoo contact. The branch can have other addresses, added in nop; this one is the contact's own.
+    /// </summary>
+    public const string BranchAddressIdAttribute = "Odoo.BranchAddressId";
+
+    /// <summary>
     /// The <c>res.partner</c> field the eStore sets on a contact it made as one of its own delivery addresses (a
     /// packname's, an extra or a customer's). Such a contact is never a branch. Not every Odoo has the field, so it is
     /// read only after checking that it exists.

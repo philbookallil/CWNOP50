@@ -1036,18 +1036,16 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     }
 
     /// <summary>
-    /// Determines whether the specified address is valid for checkout based on the provided cardCode and packName
+    /// Determines whether the specified address is valid for checkout for the packname of the given branch
     /// </summary>
     /// <remarks>Read-only: nothing is cleared or saved here. A caller that gets <see langword="false"/> either
     /// refuses the address or picks another one.</remarks>
     /// <param name="branchId">The identifier of the branch associated with the address.</param>
     /// <param name="packNameId">The identifier of the pack name associated with the address.</param>
     /// <param name="addressId">The identifier of the address to validate.</param>
-    /// <param name="customer">The customer for whom the address is being validated.</param>
-    /// <param name="storeId">The identifier of the store in which the validation is being performed.</param>
     /// <param name="storeSettings">The store settings that define the rules for address selection.</param>
     /// <returns><see langword="true"/> if the address is valid for checkout; otherwise, <see langword="false"/>.</returns>
-    public virtual async Task<bool> IsAddressValidForCheckoutAsync(int branchId, int packNameId, int addressId, Customer customer, int storeId, MultiStoreSettings storeSettings)
+    public virtual async Task<bool> IsAddressValidForCheckoutAsync(int branchId, int packNameId, int addressId, MultiStoreSettings storeSettings)
     {
         return await GetCheckoutAddressSourceAsync(branchId, packNameId, addressId, storeSettings) != DeliveryAddressSource.None;
     }

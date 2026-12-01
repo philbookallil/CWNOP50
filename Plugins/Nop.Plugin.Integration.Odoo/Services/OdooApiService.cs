@@ -60,6 +60,7 @@ public class OdooApiService : IOdooApiService
 
     #region Utilities
 
+    /// <summary>
     /// Retrieves the Odoo server version from the specified URL asynchronously.
     /// </summary>
     /// <param name="odooUrl">The base URL of the Odoo server.</param>
@@ -276,19 +277,9 @@ public class OdooApiService : IOdooApiService
     /// <param name="offset">The number of products to skip before starting to collect the result set.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the page, read product by
     /// product: a product Odoo returned in an unexpected shape is in its errors, not thrown.</returns>
-    public async Task<OdooRecordPage<OdooProductResponse>> FetchProductsAsync(int limit = 100, int offset = 0, int odooProductId = 0)
+    public async Task<OdooRecordPage<OdooProductResponse>> FetchProductsAsync(int limit = 100, int offset = 0)
     {
         var endpoint = $"{_settings.OdooUrl}/json/2/product.template/search_read";
-        /*var limit = 100;
-        var bodyObj = new
-        {
-            //fields = new[] { "id", "name", "display_name", "list_price", "default_code", "description_sale", "attribute_line_ids", "image_1920", "product_variant_ids" },
-
-            //domain = new[] { new object[] { "sale_ok", "=", true } },
-            domain = new object[] { new object[] { "active", "=", true } },
-        //domain = Array.Empty<object>()   // empty = count all accessible products
-        };*/
-        endpoint = $"{_settings.OdooUrl}/json/2/product.template/search_read";
         var fields = CoreProductFields
             .Concat(new[] { "estore_ids", "estore_department_ids", "estore_sync_revision", "estore_print_name" })
             .ToArray();
@@ -300,16 +291,6 @@ public class OdooApiService : IOdooApiService
             // Only a product tagged to a store, now or before, carries a revision
             new object[] { "estore_sync_revision", ">", 0 }
         };
-
-        if (odooProductId > 0)
-        {
-            domain = new object[]
-            {
-                new object[] { "active", "=", true },
-                new object[] { "sale_ok", "=", true },
-                new object[] { "id", "=", odooProductId }
-            };
-        }
 
         var bodyObj = new
         {
@@ -324,8 +305,6 @@ public class OdooApiService : IOdooApiService
         var json = JsonSerializer.Serialize(bodyObj, _jsonOptions);
 
         var response = await SendRequestAsync(endpoint, json);
-        //var result = JsonConvert.DeserializeObject<OdooResult<T>>(responseString);
-        //var response = await _httpClient.PostAsync(endpoint, body);
         var content = await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
@@ -836,6 +815,7 @@ public class OdooApiService : IOdooApiService
 
     #region Connection
 
+    /// <summary>
     /// Tests the connection to an Odoo server and retrieves server version, user context, and product count.
     /// </summary>
     /// <param name="odooUrl">The base URL of the Odoo server.</param>
@@ -843,7 +823,6 @@ public class OdooApiService : IOdooApiService
     /// <param name="apiKey">The API key used for authentication.</param>
     /// <returns>An OdooConnectionResult containing connection status, server version, user information, product count, and error
     /// details if any.</returns>
-
     public async Task<OdooConnectionResult> TestConnectionAsync(
         string odooUrl,
         string databaseName,

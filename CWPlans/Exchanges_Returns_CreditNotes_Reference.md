@@ -336,6 +336,10 @@ The rules/config + return-request-item data-access layer. Large surface; grouped
 - **Store and customer scope** — `GetActiveReasonIdsAsync(storeId)` (the reasons with an active reason rule: the only
   ones the wizard offers or accepts) and `GetCustomerReturnRequestsByIdsAsync(customerId, ids)` (the customer's own
   requests only — the confirmation panel and the receipts).
+- **Text carried to a replacement** — `GetCarriedTextOptionsAsync(returnedOrderItem, replacementMappings)` reads the
+  returned product's current attribute mappings and the returned line's values (`AttributesXml`) and passes them to the
+  pure `ExchangesHelper.FindCarriedTextOptions`. The answer maps a replacement mapping id to the text it takes (a print
+  name). The rule and its four callers are in §7.2.
 - **Miscellaneous** — `DetermineEnabledReturnModesAsync` (which of Exchange/CreditNote the customer is
   allowed to pick, from the Reason+Action rule intersection; CreditNote only while `CWFeature.CreditNotes` is on),
   `IsReturnRequestAlreadyPerformed` (idempotency guard keyed by `ReturnRequestGroup` Guid so re-posting
@@ -413,7 +417,7 @@ approval's cleanup, deletes that row while it is still unsent; an e-mail already
 
 Other responsibilities in this class: building the "single product" transient cart used to reuse nop's
 official price-calculation pipeline (`CalculateCartItemsTotalAmountAsync`), the "modify exchanged item
-attributes" wizard action, and `UndoReturnRequestApprovalAsync` (admin "undo approval" button — resets
+attributes" wizard action (`ModifyExchangedItemDetailsAsync`, which writes the carried text again, §7.2), and `UndoReturnRequestApprovalAsync` (admin "undo approval" button — resets
 status to Pending and rolls back everything the workflow did).
 
 ### 6.5 Order placement integration (`Services/Orders/OrderProcessingOverrideService.cs`)
@@ -473,11 +477,13 @@ above what CW's return page offers. From there:
    grid built from `ProductOverviewModel`; **`ReplacementProductOptions`** returns one product's
    size/colour form built from `ProductDetailsModel`. *Same Style* enters stage 2 directly. This replaced
    `StyleChangeList`, which loaded the whole catalogue and built a full product-details model per product.
+   An option that takes no values (a print name) has no field: the replacement takes the returned line's text for it
+   (§7.2).
 4. **`DisplayReturnRequestSummary`** (`ReturnRequestSummary` action) — the posted form is parsed once
    into a `ReturnWizardSubmission`, validated by `ReturnWizardSubmissionValidator` and checked on the server by
    `IReturnSubmissionLogic.CheckSubmissionAsync` (the reason is active and its action linked, returnable shipped
-   units, the mode allowed, each replacement against its type, its required options and the item's packname
-   catalogue). The same check runs on the gather post and on *Confirm*. On failure the
+   units, the mode allowed, each replacement against its type, its required options (chosen, or carried from the
+   returned line, §7.2) and the item's packname catalogue). The same check runs on the gather post and on *Confirm*. On failure the
    gather step is **redisplayed with the customer's selections intact**; on success it computes
    `EstimatedFees` from the applicable `FeeRule`s and shows the summary (Figure 8/9: fees, "if faulty no
    cost" messaging comes from the rule engine, not hard-coded). Fee *rules* are also previewed on the
@@ -493,7 +499,7 @@ above what CW's return page offers. From there:
    `Return.Receipt` message template (with a "For:" line naming the returned line's packname), with an optional print-before-closing guard
    (`MultiStoreSettings.AllowCloseWithoutPrintingReturnNote`). Pending returns offer **Edit Exchange
    Item**, which reopens the picker for the chosen replacement (`EditExchangedItem`; options not posted keep their
-   value). The list shows the exchange block (type, replacement) only for an `ExchangeReturnMode.Exchange` request
+   value, and a carried text is written again, §7.2). The list shows the exchange block (type, replacement) only for an `ExchangeReturnMode.Exchange` request
    (`CustomerReturnRequests.cshtml:125`); a credit-note request and a plain nop request show nop's lines only.
 7. If approved for exchange and the customer needs to **pay/complete** (Pathway B in §6.4) — the
    replacement is already sitting in their cart; they check out normally. The settlement pipeline applies the
@@ -515,6 +521,43 @@ above what CW's return page offers. From there:
 - `ExchangesWidgetsViewComponent` → `WIDGET_EXCHANGES_FEES_FOR_CART` (public cart): live fee preview for
   any exchange items sitting in the cart. `_FOR_ORDER` / `_FOR_ORDER_ADMIN`: fees actually charged on a
   placed order, customer- and admin-facing.
+
+### 7.2 Text options carried to the replacement (a print name)
+
+An option that takes no values is never chosen in the picker. A *Same Style* or *Different Style* replacement takes the
+text the **returned** order line has for an option of the same product attribute: the name already printed for that
+person. An *Exact* exchange reuses the returned line's options as they are.
+
+- **Which options.** "Takes no values" is nop's own test, `ProductAttributeMapping.IsNonCombinable()`: a text box, a
+  multiline text box, a date picker or a file upload. Both sides must be such an option. A returned dropdown's value id
+  is never carried as text, and a replacement dropdown never receives text.
+- **Matching.** On `ProductAttributeId`, not on the mapping id, so a *Different Style* product with the same print-name
+  attribute takes the text too. Blank or whitespace text is not carried.
+- **Required options.** A required option that takes no values is met when the returned line has non-empty text for
+  its attribute. It is refused only when the returned line has none: the gather step is redisplayed with
+  `Plugins.CW.Core.Exchanges.Wizard.ReplacementNotAvailable`.
+- **One rule, two layers.** `ExchangesHelper.FindCarriedTextOptions` is pure and decides
+  (`ExchangesHelperCarriedTextTests`); `IExchangeService.GetCarriedTextOptionsAsync` reads the data and calls it
+  (§6.2). Four callers use it:
+  - the server check, `ReturnSubmissionLogic.IsReplacementValidAsync`: a required mapping the returned line carries
+    text for needs no chosen value;
+  - the replacement builder, `ExchangesModelFactory.PrepareReplacementProductModelAsync`: the text goes into the
+    replacement's `AttributesXml` and `AttributesInfo`, so the summary, the confirmation, the registered
+    `ReturnReplacementItem` and then the placed order or the cart line all carry it;
+  - the picker, `ExchangesModelFactory.PrepareReplacementProductOptionsModelAsync`:
+    `ProductsHelper.FindUncollectableRequiredAttributes(product, carriedMappingIds)` does not report a carried option,
+    so *Choose this product* stays enabled;
+  - the customer's edit (*Edit Exchange Item*), `ExchangesLogic.ModifyExchangedItemDetailsAsync`: it rebuilds the
+    options from value ids, then writes the carried text again. A registered replacement that lacks the text gets it
+    on its next edit.
+- **Where the customer sees it.** Not on the gather step, which shows only the picker's dropdowns
+  (`exchanges-gather.js`). The text first appears on the summary, before *Confirm*, and on every page after it. This
+  is by decision: nothing the customer chooses changes it. Showing it earlier would need a read-only line in
+  `_ReplacementProductAttrs.cshtml` and a change to `exchanges-gather.js`.
+- **Feature switch.** Reached only with *Exchanges* on: the wizard and picker actions and `EditExchangedItem` carry
+  `[CheckCWFeature(CWFeature.Exchanges)]`. The approval works on the replacement as registered. The rule reads no
+  feature data.
+- Known gaps: §10.7.
 
 ---
 
@@ -743,8 +786,8 @@ page and its stub were removed.
   closed period never blocks a replacement. A saved replacement line carries its type from its `ReturnRequestItem`.
   Options answers 404 for a product the packname may not see. The wizard's **submission** checks the posted
   replacement the same way (`ReturnSubmissionLogic.IsReplacementValidAsync`: its type, every required option with
-  one of the product's values, published and visible individually, and the packname's catalogue as *Different
-  Style*). One residue: the picker's list (`ExchangesModelFactory.PrepareReplacementProductListModelAsync`) still
+  one of the product's values or carried from the returned line (§7.2), published and visible individually, and the
+  packname's catalogue as *Different Style*). One residue: the picker's list (`ExchangesModelFactory.PrepareReplacementProductListModelAsync`) still
   offers grouped-product parents (`Subsidy_PackName_Open_Items.md`).
 - The **Branch Manager / Head Office credit-note routing setting** mentioned in §2.3 Option 2 does not
   exist as a `MultiStoreSettings` flag anywhere in the codebase.
@@ -841,6 +884,31 @@ rejected line can be re-opened (its case line goes back to Pending), refused onc
   `ReturnsController.ImpersonateForCompletion` (§8.1), checks `Orders.RETURN_REQUESTS_CREATE_EDIT_DELETE` but not
   `Customers.CUSTOMERS_IMPERSONATION`, so an admin who may edit returns but not impersonate customers can still
   impersonate through this button.
+
+### 10.7 Replacement options and the wizard — known gaps
+
+Open gaps around the replacement's options (§7.2) and the wizard's pages.
+
+- **`ReturnCaseLine.ReplacementAttributesXml` / `ReplacementAttributesInfo` are read by nothing.**
+  `ReturnSubmissionLogic` writes them at registration and no code in `Plugins/` reads them. The customer's edit updates
+  the `ReturnReplacementItem` but not the case line, so the two drift after an edit. Either the columns are dead or a
+  reader is missing.
+- **The server check and the picker disagree on conditional options.** `IsReplacementValidAsync` demands every required
+  mapping, conditional ones included; the picker's mirror, `FindUncollectableRequiredAttributes`, skips conditional ones
+  on purpose. A product with a required conditional option is offered by the picker and then refused by the server.
+- **`EditExchangedItem` checks no required options.** The server check runs only on the wizard's posts.
+- **A stricter text box on a *Different Style* replacement.** When the replacement's text box has a stricter
+  `ValidationMaxLength` than the returned line's text, the server check passes and nop's cart warnings fail at
+  approval. The auto-place path then falls back to the cart, which fails loudly and leaves the case open. Rare while
+  the print name is one nop attribute that the Odoo product sync sets up the same way on every product.
+- **The carry reads the returned product's current mappings.** The Odoo product sync deletes the print-name mapping
+  when `estore_print_name` becomes *none*, and creates a new one (a new id) when it becomes optional or required again.
+  A line ordered before such a change names a mapping that no longer exists, so nothing is carried, and a required
+  print name on the replacement is refused. The line alone cannot recover the attribute. Rare; accepted.
+- **Browser *Back* from the summary gives 404.** `/exchangereturns/gather/{orderId}` (`ReturnRequestGatherInfo`)
+  answers POST only.
+- **The order-completed page has no *Exchange fees* row.** The packname checkout shows the row; the completed page
+  leaves it out, although its payable balance includes the fees.
 
 ---
 

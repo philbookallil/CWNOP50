@@ -123,13 +123,13 @@ public class PackNameCheckoutModelFactory : IPackNameCheckoutModelFactory
 
     #region Utilities
 
-    protected async Task<(int?, bool)> ResolvePackNameAddressIdAsync(Customer customer, int packNameId, int branchId, int storeId, MultiStoreSettings storeSettings, PackNameShippingAssignments assignments)
+    protected async Task<(int?, bool)> ResolvePackNameAddressIdAsync(int packNameId, int branchId, MultiStoreSettings storeSettings, PackNameShippingAssignments assignments)
     {
         var addressWasDefaulted = false;
         var originalAddressId = assignments.GetAddressId(packNameId);
         var addressId = originalAddressId;
 
-        var isValid = addressId is > 0 && await _shoppingCartService.IsAddressValidForCheckoutAsync(branchId, packNameId, addressId.Value, customer, storeId, storeSettings);
+        var isValid = addressId is > 0 && await _shoppingCartService.IsAddressValidForCheckoutAsync(branchId, packNameId, addressId.Value, storeSettings);
 
         if (!isValid)
         {
@@ -425,7 +425,7 @@ public class PackNameCheckoutModelFactory : IPackNameCheckoutModelFactory
             }, assignmentsModified);
         }
 
-        var (addressId, addressWasDefaulted) = await ResolvePackNameAddressIdAsync(customer, packNameId, branchId, storeId, storeSettings, assignments);
+        var (addressId, addressWasDefaulted) = await ResolvePackNameAddressIdAsync(packNameId, branchId, storeSettings, assignments);
 
         if (addressWasDefaulted)
             assignmentsModified = true;
@@ -942,7 +942,7 @@ public class PackNameCheckoutModelFactory : IPackNameCheckoutModelFactory
                     continue;
                 }
 
-                var (packNameAddressId, _) = await ResolvePackNameAddressIdAsync(customer, packNameId, branchId, storeId, storeSettings, assignments);
+                var (packNameAddressId, _) = await ResolvePackNameAddressIdAsync(packNameId, branchId, storeSettings, assignments);
                 var packNameShippingAddress = await _addressService.GetAddressByIdAsync(packNameAddressId ?? 0);
 
                 //What this packname's options are rated for: its address and its lines. Options rated for anything

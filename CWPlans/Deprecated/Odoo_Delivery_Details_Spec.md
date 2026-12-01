@@ -25,8 +25,9 @@
 Each with my recommendation. Answer before applying; D1 changes which blocks you apply.
 
 **Answered 2026-11-30: all six as recommended.** Apply A16 and A20 (not A16-alt). Follow-ups after this lands:
-the exchange check for a required text box (D2 b), the "Print Name" specification if step 7 shows it twice (D3), and
-the dead-code cleanup (D6).
+the exchange check for a required text box (D2 b; Done 2026-11-30 (`Deprecated/Exchange_PrintName_And_Odoo_Prep_Spec.md`)),
+the "Print Name" specification if step 7 shows it twice (D3), and the dead-code cleanup (D6; Done 2026-11-30
+(`Deprecated/Exchange_PrintName_And_Odoo_Prep_Spec.md`)).
 
 | # | Question | Recommendation |
 |---|---|---|

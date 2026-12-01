@@ -138,7 +138,9 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
     /// Whether a replacement fits its exchange type and could be ordered: a same-style exchange swaps the returned
     /// product's options; a different-style one is another product, on sale to the customer and in the catalogue of the
     /// packname the item was ordered for (as the picker offered it). Either needs every required option, and none the
-    /// picker cannot take (rental dates, gift card details).
+    /// picker cannot take (rental dates, gift card details). An option that takes no values (a print name) is not
+    /// chosen in the picker: it takes the returned line's text for the same product attribute, and is missing when the
+    /// returned line has none.
     /// </summary>
     /// <param name="order">The returned item's order</param>
     /// <param name="orderItem">The returned order item</param>
@@ -160,8 +162,11 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
         if (product == null || product.Deleted || product.IsGiftCard || product.IsRental || product.ProductType == ProductType.GroupedProduct)
             return false;
 
-        //every required option chosen, each one of the product's values
-        foreach (var mapping in (await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id)).Where(mapping => mapping.IsRequired))
+        //every required option carried from the returned line, or chosen and one of the product's values
+        var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id);
+        var carriedTexts = await _exchangeService.GetCarriedTextOptionsAsync(orderItem, mappings);
+
+        foreach (var mapping in mappings.Where(mapping => mapping.IsRequired && !carriedTexts.ContainsKey(mapping.Id)))
         {
             if (!line.ReplacementAttributes.TryGetValue(mapping.Id, out var valueId)
                 || (await _productAttributeService.GetProductAttributeValuesAsync(mapping.Id)).All(attributeValue => attributeValue.Id != valueId))

@@ -442,6 +442,16 @@ the reference doc's Known Issues as unreachable).
 
 Newest first.
 
+**2026-11-30 — A replacement carries the returned line's print name.** The Odoo product sync gives a product a
+required print name as a text box, and the exchange picker collects value ids only, so such a product could never be a
+replacement: the picker greyed out *Choose*, the server check refused it, and the customer's *Edit Exchange Item* would
+have dropped a name already on a replacement. Decided (Eduardo): carry the returned line's text for an option of the
+same product attribute rather than add a field to the picker, and leave the gather step without the name (it shows
+from the summary on). Spec and test run: `CWPlans/Deprecated/Exchange_PrintName_And_Odoo_Prep_Spec.md` part 1 and the
+dev-site run of the same day (T1–T8: Summit Staff Polo to a same-style polo and to a different-style Summit Jacket, the
+customer's edit, approval to the cart and on to a placed order; T7 not run, no line without a name exists). Reference
+§6.2, §6.4, §7 (steps 3, 4, 6), §7.2, §9.4, and the gaps found on the way, §10.7.
+
 **2026-11-16 — Returns findings fixes.** Found while rewriting the functional guide
 (`CWDocs/Exchanges_Returns_Credit_Notes_Functional_Guide.md`) and fixed the same day; decisions by Eduardo. Spec and test
 run: `CWPlans/Deprecated/Returns_Findings_Fixes_Spec.md` (changes 1–34) and `…_Test_Run.md` (T1–T11 passed). Reference
