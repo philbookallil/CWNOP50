@@ -3,6 +3,11 @@
 > For the manager. Written 2026-11-29. The Odoo team has already answered how delivery addresses, shipping and PO
 > numbers travel. These are the decisions left before we can write the change. Each has our recommendation; a short
 > answer under each is enough. The numbers match our working notes.
+>
+> **1 December:** the Odoo team's feedback on this list is recorded under each question ("Odoo's answer"). They agree
+> with Q3, Q6–Q9, Q13, Q14, Q16 and Q17, and disagree with our Q5. Q5 and Q15 are rewritten below for the accountant.
+> The exchange-fee product (Q6) is decided: the request to the Odoo team is in the last table.
+> Their answers to Q4, Q10 and Q11 are still to come.
 
 ## For you or the client
 
@@ -11,6 +16,9 @@ The eStore can send the price the customer paid, or leave it out and let Odoo pr
 pricelist.
 *Our recommendation:* send the eStore price, so Odoo's invoice matches what the customer was charged. The eStore does
 not show Odoo's pricelist prices yet, so the two could differ.
+*Odoo's answer:* agreed. The eStore price replaces the pricelist price line by line, so Odoo's pricelist has no effect
+on eStore orders. The two systems only show the same prices once the eStore shows Odoo's, and Odoo has no method yet
+for the eStore to ask for a price. **Settled:** send the eStore price.
 
 **Q17. The extra charge for an optional print name.**
 In Odoo a print name (the name embroidered or printed on an item) is either "Required (in the price)" or "Optional
@@ -21,25 +29,35 @@ jacket without it too.
 Should the eStore charge the extra for an optional print name?
 *Our recommendation:* yes. On a product with an optional print name, the eStore shows an "Add name (+$7.50)" choice,
 and the name box appears when it is ticked. The price comes from Odoo, so it stays the same in both systems.
+*Odoo's answer:* agreed. The eStore can already read the $7.50 from Odoo. Because the eStore sends its own price (Q3),
+that price must include the extra, or Odoo records the jacket without it. **Settled:** the eStore charges it. (The
+"Add name" choice puts the extra into the line's price, so the price sent includes it.)
 
 **Q6. Exchange orders.**
 When an employee exchanges an item, the eStore places a replacement order (often $0, sometimes with fees).
 *Our recommendation:* send it like any order, with "Exchange replacement for order N" in the note, so the warehouse
 ships the replacement. Receiving the returned goods into Odoo is a later step.
+*Odoo's answer:* agreed, with a caution: a fee written only in the note is never invoiced. A shipping fee travels as
+the delivery's fee, like any order's. An exchange fee needs its own fee product in Odoo. Receiving returns later is
+standard Odoo. **Settled**, with the exchange fee on its own fee product (see "Our decision" below).
 
 **Q7. Orders waiting for approval.**
 Some stores need an approver to accept an order before it goes ahead.
 *Our recommendation:* send the order to Odoo only once it is approved. A declined order is never sent.
+*Odoo's answer:* agreed. **Settled.**
 
 **Q8. The order number.**
 Odoo uses the eStore order number to recognise an order. Today it is a plain number (for example 10234).
 *Our recommendation:* give eStore numbers a prefix (for example `NOP-10234`), and a different one on the test site,
 so test and live orders can never clash in Odoo. It is a setting in the eStore; no code is needed.
+*Odoo's answer:* agreed. Set the prefix **before the first real order**: Odoo recognises a resent order by its number,
+so changing the prefix later makes an order already sent look new. **Settled.**
 
 **Q9. Should Odoo update the eStore?**
 The eStore will show Odoo's deliveries, tracking links and invoices on the order, for the customer and the admin.
 *Our recommendation:* show them only, for now. The eStore order itself (shipped, paid) is not changed by Odoo. Tell us
 if you want more later, for example a delivered order marked complete.
+*Odoo's answer:* agreed for now. **Settled.**
 
 **Q13. Customers without a branch.**
 Every order line goes to Odoo under a branch (a site of the client, synced from Odoo). A customer gets a branch when an
@@ -48,11 +66,16 @@ none, and their order cannot be sent: it waits with "The customer is in no branc
 Will any store let customers register themselves?
 *Our recommendation:* if none will, nothing is needed. If one will, give that store a default branch for new
 customers, so their orders go through.
+*Odoo's answer:* agreed; nothing is needed on their side. A default branch must be a real branch synced from Odoo,
+never a delivery address, which Odoo refuses as a branch. **Still open for you:** will any store let customers
+register themselves?
 
 **Q14. Who placed the order.**
 Odoo receives the branches, the packnames (who each item is for) and the delivery addresses, but not the person who
 placed the order. A manager ordering for ten staff is not named anywhere.
 *Our recommendation:* put "Placed by {name}, {email}" in the order note. Tell us if Odoo staff need more than that.
+*Odoo's answer:* the note is enough for now. If Odoo staff later want to search on it or print it on the label, it
+becomes a field, which means a new version of the agreed format. **Settled:** the note.
 
 **Q16. Bring back the order PO number of the 4.6 eStore.**
 In the 4.6 eStore every order had one PO number (the "customer reference"), typed in a box at checkout. Each store
@@ -67,19 +90,47 @@ Should the new eStore have the 4.6 order PO number again?
 store, filled in from the packname's PO number when the order has one packname, and optionally typed by the approver.
 It is sent to Odoo as the order's PO number. Each packname's own PO number stays on its order lines, so an order for
 several packnames still shows them.
+*Odoo's answer:* agreed, and it fits: Odoo already shows a PO number as the order's reference on the invoice. They
+suggest an optional order-level PO number in what the eStore sends; it becomes the reference of every order Odoo
+makes from it, ahead of the packnames' PO numbers, which stay on their lines. This needs a change on their side.
+**Still open for you or the client:** do you want it? If yes, we ask the Odoo team for the field.
 
 ## For the accountant
 
-**Q5. Subsidy, store credit, discounts and exchange fees.**
-Odoo has no fields for these. Today the eStore writes the amounts into the order note.
-*Our recommendation:* keep them in the note for now, and change it if the accountant needs them elsewhere.
+Rewritten on 1 December after the Odoo team's feedback. Q15 is the main question; its answer settles most of Q5.
 
 **Q15. Invoices for orders already paid in the eStore.**
-Odoo invoices the client company or branch. That is right when the client pays on account. When an employee has
-paid by card in the eStore, Odoo only sees "Paid in the eStore" in the note, so the company could be invoiced for goods
+Odoo invoices the client company or branch. That is right when the client pays on account. When an employee pays by
+card in the eStore, Odoo today only sees "Paid in the eStore" in the note, so the company could be invoiced for goods
 that are already paid.
-*Our recommendation:* ask the accountant how Odoo should handle these orders, for example a mark that the order is
-paid, or the payment recorded against the invoice. We then ask the Odoo team for it.
+The Odoo team proposes the standard Odoo way:
+- Odoo still invoices the client company.
+- The eStore sends the card payment with the order (amount, reference, method), and Odoo records it against that
+  invoice from an "eStore Payments" journal.
+- The invoice then shows as paid, or part paid when a subsidy leaves the company's share to pay.
+
+*Our recommendation:* agree, and confirm it. It needs a change on the Odoo side, which we ask for once you confirm.
+
+**Q5. Subsidy, store credit, discounts and exchange fees.**
+An order's lines are sent at the price before these. A note does not change what Odoo invoices, so anything that
+should change the invoice must travel as a line. The Odoo team can carry an amount as a discount line or a negative
+line. Which of these should change what the company is invoiced?
+
+| Amount | What it is | *Our recommendation* |
+|---|---|---|
+| Subsidy | The company's own entitlement for the employee | Invoice the company in full: the subsidy is the company's share. With Q15, the employee's card payment is recorded and the subsidy is what remains to pay |
+| Store credit | Money from an earlier return, already held for the customer | A negative line, so the company is not invoiced twice for it |
+| Order discounts (a discount on the whole order, not on an item) | A price reduction | A discount line, so the invoice matches what was charged |
+| Exchange fees | A charge for an exchange | A line on its own fee product (Odoo's answer to Q6), so it is invoiced |
+
+Each amount on its own line is also kept in the note, so Odoo staff can see where the total comes from.
+
+## Our decision (from the Odoo team's answers)
+
+**Exchange fees** need their own fee product in Odoo, or they are never invoiced (Q6). The eStore plugin already has a
+setting for an exchange-fee product, so this keeps the design we have: the fee travels as one line on that product.
+**Decided (1 December):** yes. We ask the Odoo team to create the product and confirm the order import accepts a line
+on it.
 
 ## To pass to the Odoo team
 
@@ -98,3 +149,13 @@ document lists them another way.
 *Our recommendation:* ask them to confirm the two give the same branches.
 *Checked on the test system (30 November):* both ways give exactly the same branches on all three test stores, so
 nothing changes on our side. The question to the Odoo team is only whether that holds on the live system too.
+
+**Changes to the order format we will ask for**, once the answers above are in:
+
+| Change | For | Waits on |
+|---|---|---|
+| An optional order-level PO number | Q16 | your answer to Q16 |
+| A payment with the order (amount, reference, method) | Q15 | the accountant |
+| Store credit and order discounts as negative or discount lines | Q5 | the accountant |
+| An exchange-fee product, and a line on it accepted by the import | Q6 | nothing: decided, ask now |
+| A way for the eStore to ask Odoo for a price | Q3, later | nothing: for when the eStore shows Odoo's prices |
