@@ -136,8 +136,12 @@ public class OdooAdminController : BasePluginController
         LastSyncDateTime = settings.LastSyncDateTime.HasValue
             ? await _dateTimeHelper.ConvertToUserTimeAsync(settings.LastSyncDateTime.Value, DateTimeKind.Utc)
             : null,
-        DeliveryProductCode = settings.DeliveryProductCode,
         ExchangeFeeProductCode = settings.ExchangeFeeProductCode,
+        SendOrdersAutomatically = settings.SendOrdersAutomatically,
+        SendOrdersFrom = settings.SendOrdersFromUtc.HasValue
+            ? await _dateTimeHelper.ConvertToUserTimeAsync(settings.SendOrdersFromUtc.Value, DateTimeKind.Utc)
+            : null,
+        OnAccountPaymentMethods = settings.OnAccountPaymentMethods,
         PrintNameProductAttributeId = settings.PrintNameProductAttributeId,
         PrintNameChoiceProductAttributeId = settings.PrintNameChoiceProductAttributeId,
         AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource),
@@ -266,8 +270,15 @@ public class OdooAdminController : BasePluginController
         if (!string.IsNullOrWhiteSpace(model.ApiKey))
             settings.ApiKey = model.ApiKey.Trim();
 
-        settings.DeliveryProductCode = model.DeliveryProductCode?.Trim() ?? string.Empty;
         settings.ExchangeFeeProductCode = model.ExchangeFeeProductCode?.Trim() ?? string.Empty;
+        settings.OnAccountPaymentMethods = string.Join(",", (model.OnAccountPaymentMethods ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+        // The automatic send never sends what was placed before it started: switched on with no date, it starts now
+        settings.SendOrdersAutomatically = model.SendOrdersAutomatically;
+        settings.SendOrdersFromUtc = model.SendOrdersFrom.HasValue
+            ? _dateTimeHelper.ConvertToUtcTime(model.SendOrdersFrom.Value, await _dateTimeHelper.GetCurrentTimeZoneAsync())
+            : model.SendOrdersAutomatically ? DateTime.UtcNow : null;
         settings.PrintNameProductAttributeId = Math.Max(model.PrintNameProductAttributeId, 0);
         settings.PrintNameChoiceProductAttributeId = Math.Max(model.PrintNameChoiceProductAttributeId, 0);
 
@@ -390,7 +401,7 @@ public class OdooAdminController : BasePluginController
 
         model.AvailableEventTypes.Add(new SelectListItem { Text = "All", Value = "-1" });
         foreach (var type in new[] { SyncEventType.Store, SyncEventType.Department, SyncEventType.Product, SyncEventType.Branch,
-                     SyncEventType.OrderSend, SyncEventType.OrderCancel })
+                     SyncEventType.OrderSend })
             model.AvailableEventTypes.Add(new SelectListItem { Text = type.ToString(), Value = ((int)type).ToString() });
 
         return PluginView("SyncLogs", model);
@@ -550,7 +561,7 @@ public class OdooAdminController : BasePluginController
             (OdooOrderSyncFilter.All, "All"),
             (OdooOrderSyncFilter.NotSent, OdooOrderSyncSummary.NotSent),
             (OdooOrderSyncFilter.Sent, OdooOrderSyncSummary.Sent),
-            (OdooOrderSyncFilter.NeedsAttention, "Held, failed or in progress"),
+            (OdooOrderSyncFilter.NeedsAttention, "Held, failed or refused"),
             (OdooOrderSyncFilter.ToCancel, OdooOrderSyncSummary.ToCancel)
         })
             model.AvailableSyncStates.Add(new SelectListItem { Text = text, Value = ((int)filter).ToString() });
@@ -574,16 +585,16 @@ public class OdooAdminController : BasePluginController
         var orders = await _orderSyncService.SearchOrdersAsync(searchModel.StoreId, fromUtc, toUtc,
             (OdooOrderSyncFilter)searchModel.SyncState, searchModel.PaymentStatusId, searchModel.Page - 1, searchModel.PageSize);
 
-        var mappings = (await _orderSyncService.GetMappingsAsync(orders.Select(order => order.Id).ToList()))
-            .ToLookup(mapping => mapping.NopOrderId);
+        var sends = (await _orderSyncService.GetSendsAsync(orders.Select(order => order.Id).ToList()))
+            .ToDictionary(send => send.NopOrderId);
         var storeNames = (await _storeService.GetAllStoresAsync()).ToDictionary(store => store.Id, store => store.Name);
 
         var model = await new OdooOrderListModel().PrepareToGridAsync(searchModel, orders, () =>
         {
             return orders.SelectAwait(async order =>
             {
-                var rows = mappings[order.Id].OrderBy(mapping => mapping.DestinationKey).ToList();
-                var summary = OdooOrderSyncSummary.For(order.Deleted || order.OrderStatus == OrderStatus.Cancelled, rows);
+                sends.TryGetValue(order.Id, out var send);
+                var summary = OdooOrderSyncSummary.For(order.Deleted || order.OrderStatus == OrderStatus.Cancelled, send);
 
                 return new OdooOrderModel
                 {
@@ -596,9 +607,9 @@ public class OdooAdminController : BasePluginController
                     PaymentStatus = await _localizationService.GetLocalizedEnumAsync(order.PaymentStatus),
                     OdooStatus = summary.Status,
                     CanSend = summary.CanSend,
-                    CanCancel = summary.CanCancel,
-                    OdooOrders = string.Join(", ", rows.Where(mapping => !string.IsNullOrEmpty(mapping.OdooOrderName)).Select(mapping => mapping.OdooOrderName)),
-                    Message = string.Join(" | ", rows.Where(mapping => !string.IsNullOrEmpty(mapping.Message)).Select(mapping => mapping.Message))
+                    CanRefresh = summary.CanRefresh,
+                    OdooOrders = send?.OdooOrderNames,
+                    Message = send?.Message
                 };
             });
         });
@@ -641,9 +652,20 @@ public class OdooAdminController : BasePluginController
         return await QueueSyncAsync(SyncEventType.OrderSend, "Order send", orderIds.ToList());
     }
 
+    /// <summary>
+    /// Reads the status of one order Odoo took, now, for a row's Refresh status button. Answers
+    /// <c>{ ConnectionStatus, TestResultMessage }</c> like the send buttons; ConnectionStatus is Done or Failed.
+    /// </summary>
     [HttpPost]
     [CheckPermission(OdooPermissionConfigManager.SEND_ORDERS)]
-    public Task<IActionResult> CancelOrder(int id) => QueueSyncAsync(SyncEventType.OrderCancel, "Order cancel", new List<int> { id });
+    public async Task<IActionResult> RefreshOrderStatus(int id)
+    {
+        var settings = await _settingService.LoadSettingAsync<OdooSettings>();
+        if (!IsConnectionConfigured(settings))
+            return Json(new { ConnectionStatus = "Failed", TestResultMessage = "Please fill in Odoo URL, Database Name, and API Key first." });
+
+        return Json(new { ConnectionStatus = "Done", TestResultMessage = await _orderSyncService.RefreshStatusAsync(id) });
+    }
 
     #endregion
 }

@@ -6,77 +6,60 @@ using NUnit.Framework;
 namespace CW.Tests.Integration.Odoo;
 
 /// <summary>
-/// What a row of the Orders page says about an order and which button it offers: Sync for a live order not yet
-/// fully confirmed, Cancel in Odoo for a cancelled or deleted order still open there, nothing otherwise.
+/// What a row of the Orders page says about an order and which button it offers: Send while Odoo has not taken a live
+/// order, Refresh status once it has, and "to cancel in Odoo" for an order cancelled in nop after Odoo took it (Odoo
+/// cannot be asked to cancel).
 /// </summary>
 [TestFixture]
 public class OdooOrderSyncSummaryTests
 {
     #region Utilities
 
-    private static OdooOrderMapping Row(OdooOrderStatus status, int? odooOrderId = null) =>
-        new() { Status = status, OdooOrderId = odooOrderId };
-
-    private static OdooOrderSyncSummary For(bool cancelledOrDeleted, params OdooOrderMapping[] rows) =>
-        OdooOrderSyncSummary.For(cancelledOrDeleted, rows);
+    private static OdooOrderSend Row(OdooOrderSendState state, OdooOrderProgress progress = OdooOrderProgress.None) =>
+        new() { State = state, Progress = progress };
 
     #endregion
 
     [Test]
-    public void A_live_order_never_sent_offers_Sync()
+    public void A_live_order_never_tried_offers_Send()
     {
-        For(false).Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.NotSent, CanSend: true, CanCancel: false));
+        OdooOrderSyncSummary.For(false, null)
+            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.NotSent, CanSend: true, CanRefresh: false));
+    }
+
+    [TestCase(OdooOrderSendState.Held, OdooOrderSyncSummary.Held)]
+    [TestCase(OdooOrderSendState.Failed, OdooOrderSyncSummary.Failed)]
+    [TestCase(OdooOrderSendState.Refused, OdooOrderSyncSummary.Refused)]
+    public void A_live_order_Odoo_has_not_taken_offers_Send(OdooOrderSendState state, string status)
+    {
+        OdooOrderSyncSummary.For(false, Row(state)).Should().Be(new OdooOrderSyncSummary(status, true, false));
+    }
+
+    [TestCase(OdooOrderProgress.None, OdooOrderSyncSummary.Sent)]
+    [TestCase(OdooOrderProgress.InProgress, OdooOrderSyncSummary.Sent)]
+    [TestCase(OdooOrderProgress.Shipped, OdooOrderSyncSummary.Shipped)]
+    [TestCase(OdooOrderProgress.Invoiced, OdooOrderSyncSummary.Invoiced)]
+    [TestCase(OdooOrderProgress.Cancelled, OdooOrderSyncSummary.CancelledInOdoo)]
+    public void A_sent_order_shows_its_progress_and_offers_Refresh(OdooOrderProgress progress, string status)
+    {
+        OdooOrderSyncSummary.For(false, Row(OdooOrderSendState.Sent, progress)).Should().Be(new OdooOrderSyncSummary(status, false, true));
     }
 
     [Test]
-    public void A_live_order_with_every_Odoo_order_confirmed_is_Sent_and_offers_nothing()
+    public void An_order_cancelled_after_Odoo_took_it_is_to_cancel_in_Odoo_until_Odoo_shows_it_cancelled()
     {
-        For(false, Row(OdooOrderStatus.Confirmed, 1), Row(OdooOrderStatus.Confirmed, 2))
-            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.Sent, false, false));
+        OdooOrderSyncSummary.For(true, Row(OdooOrderSendState.Sent, OdooOrderProgress.InProgress))
+            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.ToCancel, false, true));
+        OdooOrderSyncSummary.For(true, Row(OdooOrderSendState.Sent, OdooOrderProgress.Cancelled))
+            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.CancelledInOdoo, false, true));
     }
 
-    [Test]
-    public void A_failed_destination_wins_over_held_and_offers_Sync()
+    [TestCase(null)]
+    [TestCase(OdooOrderSendState.Held)]
+    [TestCase(OdooOrderSendState.Refused)]
+    public void A_cancelled_order_Odoo_never_took_offers_nothing(OdooOrderSendState? state)
     {
-        For(false, Row(OdooOrderStatus.Confirmed, 1), Row(OdooOrderStatus.Held), Row(OdooOrderStatus.Failed, 3))
-            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.Failed, true, false));
-    }
-
-    [Test]
-    public void A_held_destination_offers_Sync()
-    {
-        For(false, Row(OdooOrderStatus.Held)).Status.Should().Be(OdooOrderSyncSummary.Held);
-        For(false, Row(OdooOrderStatus.Held)).CanSend.Should().BeTrue();
-    }
-
-    [Test]
-    public void A_destination_pending_or_created_is_in_progress_and_offers_Sync()
-    {
-        For(false, Row(OdooOrderStatus.Confirmed, 1), Row(OdooOrderStatus.Pending))
-            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.InProgress, true, false));
-        For(false, Row(OdooOrderStatus.Created, 4)).Status.Should().Be(OdooOrderSyncSummary.InProgress);
-    }
-
-    [Test]
-    public void A_cancelled_order_still_open_in_Odoo_offers_Cancel_only()
-    {
-        For(true, Row(OdooOrderStatus.Confirmed, 1))
-            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.ToCancel, CanSend: false, CanCancel: true));
-
-        // A failed confirmation still left an order in Odoo
-        For(true, Row(OdooOrderStatus.Failed, 2)).CanCancel.Should().BeTrue();
-    }
-
-    [Test]
-    public void A_cancelled_order_with_nothing_open_in_Odoo_offers_nothing()
-    {
-        For(true, Row(OdooOrderStatus.Cancelled, 1))
-            .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.CancelledInOdoo, false, false));
-
-        For(true).Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.NotSentCancelled, false, false));
-
-        // Held or failed before Odoo created anything: nothing to cancel there
-        For(true, Row(OdooOrderStatus.Held), Row(OdooOrderStatus.Failed))
+        OdooOrderSyncSummary.For(true, state is OdooOrderSendState s ? Row(s) : null)
             .Should().Be(new OdooOrderSyncSummary(OdooOrderSyncSummary.NotSentCancelled, false, false));
     }
 }

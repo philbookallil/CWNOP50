@@ -12,27 +12,27 @@ public enum OdooOrderSyncFilter
     /// <summary>Every order.</summary>
     All = 0,
 
-    /// <summary>Never sent: no Odoo order recorded.</summary>
+    /// <summary>Never tried: no send recorded.</summary>
     NotSent = 1,
 
-    /// <summary>Every Odoo order of it confirmed.</summary>
+    /// <summary>Taken by Odoo.</summary>
     Sent = 2,
 
-    /// <summary>Held, failed or part-way: the next send would do something.</summary>
+    /// <summary>Held, failed or refused: something stops the order going.</summary>
     NeedsAttention = 3,
 
-    /// <summary>Cancelled or deleted in nop while an Odoo order of it is still open.</summary>
+    /// <summary>Cancelled or deleted in nop after Odoo took it, while Odoo's last status shows it not cancelled.</summary>
     ToCancel = 4
 }
 
 /// <summary>
-/// Sends nop orders to Odoo as sale orders, one per destination, and cancels them there.
+/// Sends nop orders to Odoo through the addon's import, one call per order, and reads their status back.
 /// </summary>
 public interface IOrderSyncService
 {
     /// <summary>
-    /// One page of the Orders page's list, newest first: every order, synced or not, plus deleted orders whose
-    /// Odoo orders are still open.
+    /// One page of the Orders page's list, newest first: every order, sent or not, plus deleted orders Odoo took and
+    /// has not cancelled.
     /// </summary>
     /// <param name="paymentStatusId">0 all, otherwise a nop payment status.</param>
     Task<IPagedList<Order>> SearchOrdersAsync(int storeId = 0, DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
@@ -41,30 +41,38 @@ public interface IOrderSyncService
 
     /// <summary>
     /// The ids of the orders the list shows with these filters that a send would act on: not cancelled or deleted,
-    /// and not every Odoo order of it already confirmed.
+    /// and not yet taken by Odoo.
     /// </summary>
     Task<IList<int>> GetSendableOrderIdsAsync(int storeId = 0, DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         OdooOrderSyncFilter syncFilter = OdooOrderSyncFilter.All, int paymentStatusId = 0);
 
     /// <summary>
-    /// The mapping rows of the given orders.
+    /// The send rows of the given orders.
     /// </summary>
-    Task<IList<OdooOrderMapping>> GetMappingsAsync(IList<int> orderIds);
+    Task<IList<OdooOrderSend>> GetSendsAsync(IList<int> orderIds);
 
     /// <summary>
-    /// Sends the given orders: creates and confirms what is not yet confirmed, holds what cannot be sent.
+    /// Sends the given orders now, whatever the automatic send says: an order Odoo refused is sent again, one it took
+    /// is left alone, one that cannot go is held with the reason.
     /// </summary>
     Task<OrderSyncResult> SendOrdersAsync(int logEventId, IReadOnlyList<int> orderIds);
 
     /// <summary>
-    /// Cancels in Odoo the open sale orders of the given orders, which must be cancelled or deleted in nop.
+    /// Reads one sent order's status from Odoo now.
     /// </summary>
-    Task<OrderSyncResult> CancelOrdersAsync(int logEventId, IReadOnlyList<int> orderIds);
+    /// <returns>What happened, for the admin.</returns>
+    Task<string> RefreshStatusAsync(int orderId);
+
+    /// <summary>
+    /// The scheduled run: sends the orders that may go (when the automatic send is on) and reads the statuses that are
+    /// due. Writes a sync log event only when there is something to do.
+    /// </summary>
+    Task RunScheduledAsync();
 }
 
 /// <summary>
-/// The result of an order run, per nop order: Created when an Odoo order was created, Updated when an existing one
-/// was confirmed or cancelled, Skipped otherwise (held, failed, nothing to do).
+/// The result of an order run, per nop order: Created when Odoo took it, Updated when its status was read, Skipped
+/// otherwise (held, failed, refused, nothing to do).
 /// </summary>
 public record OrderSyncResult(int Created, int Updated, int Skipped)
 {

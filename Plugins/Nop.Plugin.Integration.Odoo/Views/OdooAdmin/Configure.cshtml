@@ -99,16 +99,34 @@
                     <nop-card asp-name="odoo-order-settings" asp-icon="fas fa-paper-plane" asp-title="Orders to Odoo" asp-hide-block-attribute-name="OdooSettingsPage.HideOrderSettingsBlock" asp-hide="false" asp-advanced="false">
                         <div class="card-body">
                             <p>
-                                Orders are sent from the Orders page. These products give the shipping and exchange fee lines of an Odoo order.
+                                Each order goes to Odoo whole, once, and Odoo makes its sales orders, one per branch and delivery address. Orders are sent from the Orders page, and on their own once the automatic send is on. Odoo adds the shipping line itself; exchange fees go on the product below.
                             </p>
                             <hr />
 
                             <div class="form-group row">
                                 <div class="col-md-3">
-                                    <nop-label asp-for="DeliveryProductCode" />
+                                    <nop-label asp-for="SendOrdersAutomatically" />
                                 </div>
                                 <div class="col-md-9">
-                                    <input asp-for="DeliveryProductCode" type="text" class="form-control" placeholder="Delivery_007" />
+                                    <nop-editor asp-for="SendOrdersAutomatically" />
+                                </div>
+                            </div>
+
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="SendOrdersFrom" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="SendOrdersFrom" />
+                                </div>
+                            </div>
+
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="OnAccountPaymentMethods" />
+                                </div>
+                                <div class="col-md-9">
+                                    <input asp-for="OnAccountPaymentMethods" type="text" class="form-control" placeholder="Payments.CheckMoneyOrder" />
                                 </div>
                             </div>
 

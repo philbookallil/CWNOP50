@@ -68,7 +68,6 @@ public class OdooSyncBackgroundService : BackgroundService
             SyncEventType.Store => "Store Sync",
             SyncEventType.Department => "Department Sync",
             SyncEventType.OrderSend => "Order Send",
-            SyncEventType.OrderCancel => "Order Cancel",
             _ => "Unknown Sync"
         };
 
@@ -122,12 +121,8 @@ public class OdooSyncBackgroundService : BackgroundService
                     break;
 
                 case SyncEventType.OrderSend:
-                case SyncEventType.OrderCancel:
                     var orderSyncService = scope.ServiceProvider.GetRequiredService<IOrderSyncService>();
-                    var orderIds = request.EntityIds ?? Array.Empty<int>();
-                    var orderResult = request.SyncType == SyncEventType.OrderSend
-                        ? await orderSyncService.SendOrdersAsync(logEventId, orderIds)
-                        : await orderSyncService.CancelOrdersAsync(logEventId, orderIds);
+                    var orderResult = await orderSyncService.SendOrdersAsync(logEventId, request.EntityIds ?? Array.Empty<int>());
                     totalCreated = orderResult.Created;
                     totalUpdated = orderResult.Updated;
                     totalSkipped = orderResult.Skipped;

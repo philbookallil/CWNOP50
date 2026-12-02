@@ -3,8 +3,8 @@
  *
  * Configure page (.odoo-configure-config): the Run Diagnostics button.
  * Sync Log page (.odoo-synclog-config): the sync buttons, Delete selected, and the grid's status column.
- * Orders page (.odoo-orders-config): Sync selected / Sync all listed, and each row's sync status, shown as its
- * Sync or Cancel in Odoo button when there is something to do.
+ * Orders page (.odoo-orders-config): Send selected / Send all listed, and each row's Odoo status, with its Send
+ * button while Odoo has not taken the order and its Refresh status button once it has.
  *
  * Server values come from the config divs (CLAUDE.md §9.14). The actions answer with C# names as declared:
  * Diagnostics returns a model (OdooUrl, ConnectionStatus, ...), the sync and order actions { ConnectionStatus, TestResultMessage },
@@ -22,9 +22,9 @@ function renderColumnEventInfo(data) {
 }
 
 /**
- * Renders the Odoo sync column of the Orders page (named by RenderCustom, so it must be global). data is
- * OdooOrderSyncSummary's status text. A row with something to do shows only its button, worded for its status;
- * any other row shows only the status as text.
+ * Renders the Odoo column of the Orders page (named by RenderCustom, so it must be global). data is
+ * OdooOrderSyncSummary's status text. A row Odoo has not taken shows its Send button, worded for its status; a row
+ * Odoo took shows the status with a Refresh status button; any other row shows only the status as text.
  */
 function renderOdooSyncStatus(data, type, row) {
     // Sorting and searching read the plain status
@@ -33,22 +33,28 @@ function renderOdooSyncStatus(data, type, row) {
 
     // The buttons carry the order id only; the clicks are handled in initOrders.
     var id = parseInt(row.Id, 10);
-    var send = {
-        'Not sent': { text: 'Sync', css: 'btn-primary' },
-        'Failed': { text: 'Failed: sync again', css: 'btn-danger' },
-        'Held': { text: 'Held: sync again', css: 'btn-warning' },
-        'In progress': { text: 'Finish sync', css: 'btn-info' }
-    }[data] || { text: 'Sync', css: 'btn-primary' };
+    var text = $('<div>').text(data || '').html();
 
-    if (row.CanSend)
+    if (row.CanSend) {
+        var send = {
+            'Not sent': { text: 'Send', css: 'btn-primary' },
+            'Failed': { text: 'Failed: send again', css: 'btn-danger' },
+            'Refused': { text: 'Refused: send again', css: 'btn-danger' },
+            'Held': { text: 'Held: send again', css: 'btn-warning' }
+        }[data] || { text: 'Send', css: 'btn-primary' };
+
         return '<button type="button" class="btn ' + send.css + ' btn-xs text-nowrap odoo-send-order" data-id="' + id + '">' +
             '<i class="fas fa-paper-plane"></i> ' + send.text + '</button>';
-    if (row.CanCancel)
-        return '<button type="button" class="btn btn-outline-danger btn-xs text-nowrap odoo-cancel-order" data-id="' + id + '">' +
-            '<i class="fas fa-ban"></i> Cancel in Odoo</button>';
+    }
 
-    var css = data === 'Sent' ? 'text-success' : 'text-muted';
-    return '<span class="text-nowrap ' + css + '">' + $('<div>').text(data || '').html() + '</span>';
+    var css = data === 'To cancel in Odoo' ? 'text-danger' : data === 'Not sent (cancelled)' ? 'text-muted' : 'text-success';
+    var status = '<span class="text-nowrap ' + css + '">' + text + '</span>';
+
+    if (row.CanRefresh)
+        status += ' <button type="button" class="btn btn-outline-secondary btn-xs text-nowrap odoo-refresh-order" data-id="' + id +
+            '" title="Refresh status"><i class="fas fa-sync-alt"></i></button>';
+
+    return status;
 }
 
 (function () {
@@ -168,12 +174,12 @@ function renderOdooSyncStatus(data, type, row) {
         function setBusy(value) {
             busy = value;
             if (value)
-                $buttons = $('#odoo-send-selected, #odoo-send-all, #odoo-orders-grid .odoo-send-order, #odoo-orders-grid .odoo-cancel-order');
+                $buttons = $('#odoo-send-selected, #odoo-send-all, #odoo-orders-grid .odoo-send-order, #odoo-orders-grid .odoo-refresh-order');
             $buttons.prop('disabled', value);
         }
 
-        // Every order action queues a background run and answers { ConnectionStatus, TestResultMessage },
-        // or 204 when nothing was selected.
+        // Every order action answers { ConnectionStatus, TestResultMessage }, or 204 when nothing was selected. A send
+        // is queued (Queued); a status refresh is done at once (Done), so the grid is drawn again with the new status.
         function queue(url, data) {
             if (busy)
                 return;
@@ -194,9 +200,11 @@ function renderOdooSyncStatus(data, type, row) {
                         $('#odooOrdersMessage').text($cfg.data('nothingSelected'));
                         return;
                     }
-                    var ok = answer.ConnectionStatus === 'Queued';
-                    setBadge($('#odooOrdersStatus'), ok ? 'Queued' : 'Failed', ok);
+                    var ok = answer.ConnectionStatus === 'Queued' || answer.ConnectionStatus === 'Done';
+                    setBadge($('#odooOrdersStatus'), ok ? answer.ConnectionStatus : 'Failed', ok);
                     $('#odooOrdersMessage').text(answer.TestResultMessage || answer.error || '');
+                    if (answer.ConnectionStatus === 'Done')
+                        updateTable('#odoo-orders-grid');
                 },
                 error: function (xhr, status, error) {
                     setBadge($('#odooOrdersStatus'), 'Error', false);
@@ -225,28 +233,14 @@ function renderOdooSyncStatus(data, type, row) {
             return false;
         });
 
-        // Cancelling in Odoo cannot be undone from here, so it waits for nop's confirmation dialog
-        // (nop-action-confirmation, opened from the row button below). The order it is for is kept here.
-        var cancelOrderId = null;
-        var $cancelConfirmation = $('#odoo-cancel-order-action-confirmation');
-
-        $('#odoo-cancel-order-action-confirmation-submit-button').off('.odoo').on('click.odoo', function () {
-            $cancelConfirmation.modal('hide');
-            if (cancelOrderId !== null)
-                queue($cfg.data('cancelUrl'), { id: cancelOrderId });
-            cancelOrderId = null;
-            return false;
-        });
-
         // The grid's rows are redrawn on every page, so the row buttons are delegated from the table, which stays.
         $('#odoo-orders-grid').off('.odoo')
             .on('click.odoo', '.odoo-send-order', function () {
                 queue($cfg.data('sendUrl'), { id: $(this).data('id') });
                 return false;
             })
-            .on('click.odoo', '.odoo-cancel-order', function () {
-                cancelOrderId = $(this).data('id');
-                $cancelConfirmation.modal('show');
+            .on('click.odoo', '.odoo-refresh-order', function () {
+                queue($cfg.data('refreshUrl'), { id: $(this).data('id') });
                 return false;
             });
     }

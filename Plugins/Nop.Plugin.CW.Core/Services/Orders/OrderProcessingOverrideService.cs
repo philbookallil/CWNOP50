@@ -804,8 +804,16 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
 
             var shippingAddress = addressMap.GetValueOrDefault(packNameAddressId.Value) ?? throw new NopException($"No Address allocated for {packName.Name}");
 
+            //A delivery address with no valid e-mail of its own (a branch address the Odoo branch sync made from a contact
+            //with none, one typed in by hand) goes on the order with the ordering customer's. Only this placement's read of
+            //the address takes it: the order is given its own copy (SavePackNameOrderDetailsAsync); the address is unchanged.
             if (!CommonHelper.IsValidEmail(shippingAddress.Email))
-                throw new NopException($"Email is not valid for {packName.Name}");
+            {
+                if (!CommonHelper.IsValidEmail(details.Customer.Email))
+                    throw new NopException($"Email is not valid for {packName.Name}");
+
+                shippingAddress.Email = details.Customer.Email;
+            }
 
             if (await _countryService.GetCountryByAddressAsync(shippingAddress) is Country shippingCountry && !shippingCountry.AllowsShipping)
                 throw new NopException($"Country '{shippingCountry.Name}' is not allowed for shipping");

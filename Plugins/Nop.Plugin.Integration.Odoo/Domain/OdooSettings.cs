@@ -36,14 +36,27 @@ public class OdooSettings : ISettings
     public DateTime? LastSyncDateTime { get; set; }
 
     /// <summary>
-    /// Internal reference (<c>default_code</c>) of the Odoo product used for the shipping line of a sale order.
-    /// </summary>
-    public string DeliveryProductCode { get; set; } = string.Empty;
-
-    /// <summary>
     /// Internal reference (<c>default_code</c>) of the Odoo service product used for exchange fee lines.
     /// </summary>
     public string ExchangeFeeProductCode { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether the scheduled task sends the orders that may go. Off until saved: a site sends nothing on its own until
+    /// an admin switches it on.
+    /// </summary>
+    public bool SendOrdersAutomatically { get; set; }
+
+    /// <summary>
+    /// The scheduled task sends only orders placed at or after this time (UTC), so a site never sends its history. Set
+    /// to the moment of the save when the automatic send is switched on without a date.
+    /// </summary>
+    public DateTime? SendOrdersFromUtc { get; set; }
+
+    /// <summary>
+    /// The payment methods (system names, comma separated) of customers who pay on account: their orders go when
+    /// placed. Any other order goes when it is paid.
+    /// </summary>
+    public string OnAccountPaymentMethods { get; set; } = "Payments.CheckMoneyOrder";
 
     /// <summary>
     /// The nop product attribute that carries Odoo's print-name option (<c>product.template.estore_print_name</c>):

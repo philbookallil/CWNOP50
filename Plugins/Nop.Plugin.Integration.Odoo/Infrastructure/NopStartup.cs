@@ -35,7 +35,7 @@ public class NopStartup : INopStartup
         // Register department sync (reuses CW.Core department/role provisioning)
         services.AddScoped<IDepartmentSyncService, DepartmentSyncService>();
 
-        // Register the order send (nop orders → Odoo sale orders)
+        // Register the order send (nop orders → the Odoo addon's order import)
         services.AddScoped<IOrderSyncService, OrderSyncService>();
 
         // --- Background sync infrastructure (shared by product & branch sync) ---

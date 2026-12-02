@@ -15,7 +15,7 @@ public static class MigrationVersions
     public const string InitialSchema = "2026/10/26 00:00:00";
 
     /// <summary>
-    /// <c>Odoo_OrderMapping</c>: the Odoo sale orders made from nop orders.
+    /// <c>Odoo_OrderSend</c>: one row per nop order sent through the addon's import; drops <c>Odoo_OrderMapping</c>.
     /// </summary>
-    public const string AddOrderMapping = "2026/11/13 00:00:00";
+    public const string OrderSend = "2026/12/02 00:00:00";
 }

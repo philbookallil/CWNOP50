@@ -52,16 +52,29 @@ public record ConfigurationModel : BaseNopModel
     public string TestResultMessage { get; set; }
 
     /// <summary>
-    /// Internal reference of the Odoo product used for shipping lines.
-    /// </summary>
-    [NopResourceDisplayName("Integration.Odoo.Fields.DeliveryProductCode")]
-    public string DeliveryProductCode { get; init; }
-
-    /// <summary>
     /// Internal reference of the Odoo service product used for exchange fee lines.
     /// </summary>
     [NopResourceDisplayName("Integration.Odoo.Fields.ExchangeFeeProductCode")]
     public string ExchangeFeeProductCode { get; init; }
+
+    /// <summary>
+    /// Whether the scheduled task sends the orders that may go.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.SendOrdersAutomatically")]
+    public bool SendOrdersAutomatically { get; init; }
+
+    /// <summary>
+    /// The automatic send's start, in the admin's time zone: earlier orders are not sent on their own.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.SendOrdersFrom")]
+    [UIHint("DateTimeNullable")]
+    public DateTime? SendOrdersFrom { get; init; }
+
+    /// <summary>
+    /// The payment methods whose orders go when placed, comma separated.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.OnAccountPaymentMethods")]
+    public string OnAccountPaymentMethods { get; init; }
 
     /// <summary>
     /// The nop product attribute that carries Odoo's print-name option; 0 when print names are not synced.

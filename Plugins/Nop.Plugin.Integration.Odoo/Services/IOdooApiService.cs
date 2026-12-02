@@ -89,7 +89,7 @@ public interface IOdooApiService
     /// <returns>The partners that exist; ids that no longer exist in Odoo are simply absent.</returns>
     Task<List<OdooPartnerResponse>> GetPartnersByIdsAsync(IList<int> partnerIds);
 
-    // ── Sale order endpoints ─────────────────────────────────────────────────
+    // ── Order endpoints ──────────────────────────────────────────────────────
 
     /// <summary>
     /// The product.product id of the active product with the given internal reference (default_code), or null.
@@ -97,53 +97,22 @@ public interface IOdooApiService
     Task<int?> GetProductVariantIdByCodeAsync(string defaultCode);
 
     /// <summary>
-    /// The sale order with the given origin that is not cancelled, or null.
+    /// Sends a nop order to the addon (<c>estore.store/estore_import_order</c>). Odoo checks every line first and makes
+    /// all of its sales orders or none; sending the same order number again makes nothing and answers the status.
     /// </summary>
-    Task<OdooSaleOrderResponse> FindSaleOrderByOriginAsync(string origin);
+    /// <param name="payload">The order.</param>
+    /// <returns>Odoo's answer, the order's status, as Odoo sent it (JSON).</returns>
+    /// <exception cref="OdooApiException">Odoo answered with an error; <see cref="OdooApiException.HttpStatus"/> says
+    /// which.</exception>
+    Task<string> ImportOrderAsync(OdooImportPayload payload);
 
     /// <summary>
-    /// The sale order with the given id, or null when it no longer exists.
+    /// Reads a nop order's status from the addon (<c>estore.store/estore_order_status</c>). Read-only.
     /// </summary>
-    Task<OdooSaleOrderResponse> GetSaleOrderAsync(int saleOrderId);
-
-    /// <summary>
-    /// Creates a sale order with its lines in one call (one transaction in Odoo).
-    /// </summary>
-    /// <param name="values">The sale.order values, lines included as one2many create commands.</param>
-    /// <returns>The new sale.order id.</returns>
-    Task<int> CreateSaleOrderAsync(IDictionary<string, object> values);
-
-    /// <summary>
-    /// Confirms a quotation (action_confirm).
-    /// </summary>
-    Task ConfirmSaleOrderAsync(int saleOrderId);
-
-    /// <summary>
-    /// Cancels a sale order (action_cancel), without Odoo's confirmation wizard.
-    /// </summary>
-    Task CancelSaleOrderAsync(int saleOrderId);
-
-    /// <summary>
-    /// The company itself or one of its contacts at the given street, postcode and city (case ignored; an empty
-    /// value matches an empty field), or null.
-    /// </summary>
-    Task<int?> FindDeliveryPartnerAsync(int companyPartnerId, string street, string zip, string city);
-
-    /// <summary>
-    /// Creates a res.partner.
-    /// </summary>
-    /// <returns>The new res.partner id.</returns>
-    Task<int> CreatePartnerAsync(IDictionary<string, object> values);
-
-    /// <summary>
-    /// The res.country id of a two-letter ISO code, or null.
-    /// </summary>
-    Task<int?> GetCountryIdByCodeAsync(string twoLetterIsoCode);
-
-    /// <summary>
-    /// The res.country.state id of a state code within a country, or null.
-    /// </summary>
-    Task<int?> GetStateIdByCodeAsync(int countryId, string code);
+    /// <param name="storeId">The Odoo store.</param>
+    /// <param name="orderNumber">The nop order number.</param>
+    /// <returns>Odoo's answer as it sent it (JSON); <c>found</c> is false for an order Odoo does not have.</returns>
+    Task<string> GetOrderStatusAsync(int storeId, string orderNumber);
 }
 
 /// <summary>

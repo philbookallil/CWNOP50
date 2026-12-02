@@ -11,12 +11,7 @@ public enum SyncEventType
     Department = 3,
 
     /// <summary>
-    /// Sends nop orders to Odoo as sale orders.
+    /// Sends nop orders to Odoo through the addon's import, and reads their status back.
     /// </summary>
-    OrderSend = 4,
-
-    /// <summary>
-    /// Cancels in Odoo the sale orders of nop orders cancelled after they were sent.
-    /// </summary>
-    OrderCancel = 5
+    OrderSend = 4
 }

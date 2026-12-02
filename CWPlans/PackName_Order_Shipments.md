@@ -197,6 +197,17 @@ replacement's row with the original row's source and source address id when the 
 (`None` / null otherwise), and its line takes the returned line's PO number snapshot. Tested on the dev site
 2026-11-30.
 
+**A delivery address with no e-mail goes with the ordering customer's** (2026-12-02). Placement needs an e-mail on
+each packname's delivery address. When the chosen address has no valid one (a branch address the Odoo branch sync made
+from a contact with none, one typed in by hand), `PreparePackNamesShippingInfoAsync` gives the order's copy the
+ordering customer's e-mail (the signed-in or impersonated customer); the order is refused ("Email is not valid for …")
+only when the customer has none either. The address is read for this placement only and never saved back, so the
+chosen address keeps no e-mail; the e-mail is set on the one object every packname that chose the address reads, so
+the save still inserts one copy for them. The exchange return order gives its billing address the customer's e-mail
+the same way. Nothing in nop sends to a shipping address; the Odoo send puts it on a delivery contact
+(`References/Odoo_Plugin_Reference.md` of Integration.Odoo, §8.5). Tests:
+`Tests/CW.Tests/Core/Services/Orders/PackNameDeliveryAddressEmailTests.cs`; dev-site run 2026-12-02, order 5052.
+
 ---
 
 ## 4. Traps worth remembering

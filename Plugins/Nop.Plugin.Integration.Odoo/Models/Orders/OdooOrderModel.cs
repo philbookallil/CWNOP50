@@ -31,22 +31,22 @@ public partial record OdooOrderModel : BaseNopEntityModel
     public string OdooStatus { get; set; }
 
     /// <summary>
-    /// Whether the row offers Sync.
+    /// Whether the row offers Send.
     /// </summary>
     public bool CanSend { get; set; }
 
     /// <summary>
-    /// Whether the row offers Cancel in Odoo.
+    /// Whether the row offers Refresh status.
     /// </summary>
-    public bool CanCancel { get; set; }
+    public bool CanRefresh { get; set; }
 
     /// <summary>
-    /// The Odoo order references.
+    /// Odoo's sales orders of the order, from its last status.
     /// </summary>
     public string OdooOrders { get; set; }
 
     /// <summary>
-    /// Why it is held or failed, or the warnings of the send.
+    /// Why it is held, failed or refused.
     /// </summary>
     public string Message { get; set; }
 }

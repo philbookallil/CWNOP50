@@ -194,6 +194,30 @@ public class OdooApiService : IOdooApiService
         return doc.RootElement.Deserialize<T>(_jsonOptions);
     }
 
+    /// <summary>
+    /// Calls an Odoo method and answers its JSON as Odoo sent it. An error answer throws with its HTTP status, so the
+    /// caller can tell a refusal (4xx) from a failure worth trying again (5xx); no answer at all throws the HTTP
+    /// client's own exception.
+    /// </summary>
+    /// <param name="model">The Odoo model to target.</param>
+    /// <param name="method">The method to invoke on the specified model.</param>
+    /// <param name="body">The request payload.</param>
+    /// <returns>A task representing the asynchronous operation, containing the answer's JSON.</returns>
+    /// <exception cref="OdooApiException">Thrown when the API response indicates an error.</exception>
+    private async Task<string> CallRawAsync(string model, string method, object body)
+    {
+        var endpoint = $"{NormaliseUrl(_settings.OdooUrl)}/json/2/{model}/{method}";
+
+        var response = await SendRequestAsync(endpoint, SerializeBody(body));
+        var content = await response.Content.ReadAsStringAsync();
+
+        if (!response.IsSuccessStatusCode)
+            throw new OdooApiException(ParseOdooError(content) ?? $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}",
+                (int)response.StatusCode);
+
+        return content;
+    }
+
     private static string NormaliseUrl(string url)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -666,12 +690,7 @@ public class OdooApiService : IOdooApiService
 
     #endregion
 
-    #region Sale order endpoints
-
-    /// <summary>
-    /// The sale.order fields the order send reads back.
-    /// </summary>
-    private static readonly string[] SaleOrderFields = { "id", "name", "state", "amount_untaxed" };
+    #region Order endpoints
 
     /// <summary>
     /// The id of the first record of a <c>search_read</c> that asked for <c>id</c> only, or null.
@@ -692,124 +711,23 @@ public class OdooApiService : IOdooApiService
         return FirstId(records);
     }
 
-    /// <inheritdoc/>
-    public async Task<OdooSaleOrderResponse> FindSaleOrderByOriginAsync(string origin)
-    {
-        var orders = await CallAsync<List<OdooSaleOrderResponse>>("sale.order", "search_read", new
-        {
-            domain = new object[]
-            {
-                new object[] { "origin", "=", origin },
-                new object[] { "state", "!=", "cancel" }
-            },
-            fields = SaleOrderFields,
-            limit = 1,
-            order = "id"
-        });
+    /// <summary>
+    /// A request body as the API service sends it: null properties left out.
+    /// </summary>
+    internal static string SerializeBody(object body) => JsonSerializer.Serialize(body, _jsonOptions);
 
-        return orders?.FirstOrDefault();
-    }
+    /// <summary>
+    /// The body of <c>estore_import_order</c>: the order under <c>payload</c>.
+    /// </summary>
+    internal static object ImportBody(OdooImportPayload payload) => new { payload };
 
     /// <inheritdoc/>
-    public async Task<OdooSaleOrderResponse> GetSaleOrderAsync(int saleOrderId)
-    {
-        var orders = await CallAsync<List<OdooSaleOrderResponse>>("sale.order", "search_read", new
-        {
-            domain = new object[] { new object[] { "id", "=", saleOrderId } },
-            fields = SaleOrderFields,
-            limit = 1
-        });
-
-        return orders?.FirstOrDefault();
-    }
+    public Task<string> ImportOrderAsync(OdooImportPayload payload) =>
+        CallRawAsync("estore.store", "estore_import_order", ImportBody(payload));
 
     /// <inheritdoc/>
-    public async Task<int> CreateSaleOrderAsync(IDictionary<string, object> values)
-    {
-        var ids = await CallAsync<List<int>>("sale.order", "create", new { vals_list = new[] { values } });
-
-        return ids?.Count > 0 ? ids[0] : throw new OdooApiException("Odoo created no sale order and gave no reason.");
-    }
-
-    /// <inheritdoc/>
-    public Task ConfirmSaleOrderAsync(int saleOrderId) =>
-        CallAsync<JsonElement>("sale.order", "action_confirm", new { ids = new[] { saleOrderId } });
-
-    /// <inheritdoc/>
-    public Task CancelSaleOrderAsync(int saleOrderId) =>
-        // disable_cancel_warning: cancel at once rather than answer with the confirmation wizard
-        CallAsync<JsonElement>("sale.order", "action_cancel", new
-        {
-            ids = new[] { saleOrderId },
-            context = new { disable_cancel_warning = true }
-        });
-
-    /// <inheritdoc/>
-    public async Task<int?> FindDeliveryPartnerAsync(int companyPartnerId, string street, string zip, string city)
-    {
-        var domain = new List<object>
-        {
-            "|",
-            new object[] { "id", "=", companyPartnerId },
-            new object[] { "parent_id", "=", companyPartnerId },
-            Condition("street", street),
-            Condition("zip", zip),
-            Condition("city", city)
-        };
-
-        var records = await CallAsync<List<JsonElement>>("res.partner", "search_read", new
-        {
-            domain,
-            fields = new[] { "id" },
-            limit = 1,
-            order = "id"
-        });
-
-        return FirstId(records);
-
-        // An empty nop field matches an empty Odoo field; text matches whatever its case.
-        static object[] Condition(string field, string value) => string.IsNullOrWhiteSpace(value)
-            ? new object[] { field, "=", false }
-            : new object[] { field, "=ilike", value.Trim() };
-    }
-
-    /// <inheritdoc/>
-    public async Task<int> CreatePartnerAsync(IDictionary<string, object> values)
-    {
-        var ids = await CallAsync<List<int>>("res.partner", "create", new { vals_list = new[] { values } });
-
-        return ids?.Count > 0 ? ids[0] : throw new OdooApiException("Odoo created no contact and gave no reason.");
-    }
-
-    /// <inheritdoc/>
-    public async Task<int?> GetCountryIdByCodeAsync(string twoLetterIsoCode)
-    {
-        var records = await CallAsync<List<JsonElement>>("res.country", "search_read", new
-        {
-            domain = new object[] { new object[] { "code", "=", twoLetterIsoCode.ToUpperInvariant() } },
-            fields = new[] { "id" },
-            limit = 1
-        });
-
-        return FirstId(records);
-    }
-
-    /// <inheritdoc/>
-    public async Task<int?> GetStateIdByCodeAsync(int countryId, string code)
-    {
-        var records = await CallAsync<List<JsonElement>>("res.country.state", "search_read", new
-        {
-            domain = new object[]
-            {
-                new object[] { "country_id", "=", countryId },
-                new object[] { "code", "=ilike", code }
-            },
-            fields = new[] { "id" },
-            limit = 1
-        });
-
-        return FirstId(records);
-    }
+    public Task<string> GetOrderStatusAsync(int storeId, string orderNumber) =>
+        CallRawAsync("estore.store", "estore_order_status", new { store_id = storeId, order_number = orderNumber });
 
     #endregion
 
@@ -905,11 +823,7 @@ public class OdooApiService : IOdooApiService
     /// </summary>
     private static readonly (string Name, string Model, string[] Operations, string[] Fields)[] AccessRequirements =
     {
-        ("sale.order", "sale.order", new[] { "read", "create", "write" }, SaleOrderFields),
-        ("sale.order.line", "sale.order.line", new[] { "read", "create", "write" }, Array.Empty<string>()),
-        ("res.partner", "res.partner", new[] { "read", "create", "write" }, PartnerFields),
-        ("res.country", "res.country", new[] { "read" }, Array.Empty<string>()),
-        ("res.country.state", "res.country.state", new[] { "read" }, Array.Empty<string>()),
+        ("res.partner", "res.partner", new[] { "read" }, PartnerFields),
         ("estore.store", "estore.store", new[] { "read" }, new[] { "name", "active", "sequence", "url", "logo", "pricelist_id",
             "warehouse_ids", "department_ids", "partner_ids", "partner_link_ids", "estore_sync_revision", "write_date" }),
         ("estore.department", "estore.department", new[] { "read" },
@@ -988,6 +902,34 @@ public class OdooApiService : IOdooApiService
         }
     }
 
+    /// <summary>
+    /// Checks that the addon's order status method answers, and which contract version it reports, by asking for an
+    /// order number no order has. Read-only.
+    /// </summary>
+    private async Task<OdooAccessCheck> CheckOrderMethodsAsync()
+    {
+        const string name = "Order methods (estore_order_status)";
+
+        try
+        {
+            var stores = await CallAsync<List<JsonElement>>("estore.store", "search_read",
+                new { domain = Array.Empty<object>(), fields = new[] { "id" }, limit = 1 });
+            if (FirstId(stores) is not int storeId)
+                return new(name, false, "Odoo has no eStore store to ask about");
+
+            var status = JsonSerializer.Deserialize<OdooOrderStatusResponse>(
+                await GetOrderStatusAsync(storeId, "NOP-DIAGNOSTICS"), _jsonOptions);
+
+            return status?.ContractVersion >= OdooOrderPayloadRules.ContractVersionWithDestinations
+                ? new(name, true, $"Answers, contract version {status.ContractVersion}")
+                : new(name, true, $"Answers, but reports no contract version {OdooOrderPayloadRules.ContractVersionWithDestinations}: only orders delivered to the branch itself are sent");
+        }
+        catch (Exception ex)
+        {
+            return new(name, false, $"Could not be checked: {ex.Message}");
+        }
+    }
+
     /// <inheritdoc/>
     public async Task<IList<OdooAccessCheck>> CheckAccessAsync()
     {
@@ -996,7 +938,7 @@ public class OdooApiService : IOdooApiService
         foreach (var (name, model, operations, fields) in AccessRequirements)
             checks.Add(await CheckModelAsync(name, model, operations, fields));
 
-        checks.Add(await CheckProductCodeAsync("Delivery product", _settings.DeliveryProductCode));
+        checks.Add(await CheckOrderMethodsAsync());
         checks.Add(await CheckProductCodeAsync("Exchange fee product", _settings.ExchangeFeeProductCode));
 
         return checks;
@@ -1068,6 +1010,19 @@ public class OdooApiException : Exception
 {
     public OdooApiException(string message) : base(message) { }
     public OdooApiException(string message, Exception innerException) : base(message, innerException) { }
+
+    /// <summary>
+    /// An error answer of Odoo's, with its HTTP status.
+    /// </summary>
+    public OdooApiException(string message, int httpStatus) : base(message)
+    {
+        HttpStatus = httpStatus;
+    }
+
+    /// <summary>
+    /// The HTTP status of Odoo's error answer; null when the error was not an answer of Odoo's.
+    /// </summary>
+    public int? HttpStatus { get; }
 }
 
 

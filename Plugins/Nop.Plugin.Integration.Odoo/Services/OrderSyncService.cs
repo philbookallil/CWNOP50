@@ -1,12 +1,15 @@
 using System.Globalization;
+using System.Text.Json;
 using Nop.Core;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Common;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Payments;
 using Nop.Data;
+using Nop.Plugin.CW.Core.Domain.Branches;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Domain.Orders;
+using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Orders;
@@ -14,6 +17,7 @@ using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
+using Nop.Services.Customers;
 using Nop.Services.Directory;
 using Nop.Services.Orders;
 
@@ -21,28 +25,44 @@ namespace Nop.Plugin.Integration.Odoo.Services;
 
 /// <inheritdoc />
 /// <remarks>
-/// Each destination of an order (CW.Core's packname destinations; a plain order has one) becomes its own Odoo
-/// sale order, recorded in <see cref="OdooOrderMapping"/>. The Odoo order is created with its lines in one call,
-/// its id saved at once, then confirmed: an order whose confirmation failed is confirmed, not created again, on
-/// the next send. Before creating, the order is looked up by its origin, which catches a create whose answer was
-/// lost.
+/// One <c>estore_import_order</c> per nop order: Odoo checks every line and makes all of the order's sales orders or
+/// none, one per (branch, destination). Sending the same order number again makes nothing and answers the status, so
+/// a send whose answer was lost is simply sent again. What was tried and Odoo's last status are kept in
+/// <see cref="OdooOrderSend"/>, one row per order.
 /// </remarks>
 public class OrderSyncService : IOrderSyncService
 {
     #region Fields
 
+    /// <summary>The most orders one scheduled run sends, and the most statuses it reads.</summary>
+    protected const int ScheduledBatchSize = 50;
+
+    /// <summary>
+    /// How long a scheduled run starts new work: nop's task request gives up after 100 seconds, and the run must end
+    /// before it does.
+    /// </summary>
+    protected static readonly TimeSpan ScheduledRunBudget = TimeSpan.FromSeconds(60);
+
+    /// <summary>An order number no order has, to ask Odoo which contract version it answers by.</summary>
+    protected const string ContractCheckOrderNumber = "NOP-CONTRACT-CHECK";
+
+    protected static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     protected readonly IAddressService _addressService;
     protected readonly IBranchService _branchService;
     protected readonly ICountryService _countryService;
+    protected readonly ICustomerService _customerService;
     protected readonly ICWOrderService _cwOrderService;
     protected readonly IExchangeService _exchangeService;
     protected readonly IGenericAttributeService _genericAttributeService;
     protected readonly IOdooApiService _odooApiService;
     protected readonly IOdooLogService _odooLog;
+    protected readonly IOdooStoreMapService _storeMapService;
+    protected readonly IOrderApprovalService _orderApprovalService;
     protected readonly IOrderService _orderService;
     protected readonly IProductAttributeParser _productAttributeParser;
     protected readonly IProductService _productService;
-    protected readonly IRepository<OdooOrderMapping> _orderMappingRepository;
+    protected readonly IRepository<OdooOrderSend> _sendRepository;
     protected readonly IRepository<Order> _orderRepository;
     protected readonly IStateProvinceService _stateProvinceService;
     protected readonly OdooSettings _settings;
@@ -55,15 +75,18 @@ public class OrderSyncService : IOrderSyncService
         IAddressService addressService,
         IBranchService branchService,
         ICountryService countryService,
+        ICustomerService customerService,
         ICWOrderService cwOrderService,
         IExchangeService exchangeService,
         IGenericAttributeService genericAttributeService,
         IOdooApiService odooApiService,
         IOdooLogService odooLog,
+        IOdooStoreMapService storeMapService,
+        IOrderApprovalService orderApprovalService,
         IOrderService orderService,
         IProductAttributeParser productAttributeParser,
         IProductService productService,
-        IRepository<OdooOrderMapping> orderMappingRepository,
+        IRepository<OdooOrderSend> sendRepository,
         IRepository<Order> orderRepository,
         IStateProvinceService stateProvinceService,
         OdooSettings settings)
@@ -71,15 +94,18 @@ public class OrderSyncService : IOrderSyncService
         _addressService = addressService;
         _branchService = branchService;
         _countryService = countryService;
+        _customerService = customerService;
         _cwOrderService = cwOrderService;
         _exchangeService = exchangeService;
         _genericAttributeService = genericAttributeService;
         _odooApiService = odooApiService;
         _odooLog = odooLog;
+        _storeMapService = storeMapService;
+        _orderApprovalService = orderApprovalService;
         _orderService = orderService;
         _productAttributeParser = productAttributeParser;
         _productService = productService;
-        _orderMappingRepository = orderMappingRepository;
+        _sendRepository = sendRepository;
         _orderRepository = orderRepository;
         _stateProvinceService = stateProvinceService;
         _settings = settings;
@@ -90,29 +116,47 @@ public class OrderSyncService : IOrderSyncService
     #region Utilities
 
     /// <summary>
-    /// What one run looks up once and reuses for every order of the batch.
+    /// What one run looks up once and reuses for every order.
     /// </summary>
     protected sealed class SendRun
     {
-        public int? DeliveryProductId { get; init; }
-        public int? FeeProductId { get; init; }
-        public Dictionary<int, (int? PartnerId, string Reason)> CompanyByCustomerId { get; } = new();
-        public Dictionary<string, int> PartnerByAddress { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public Dictionary<string, int?> CountryIdByCode { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public Dictionary<string, int?> StateIdByCode { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Whether the scheduled task runs it, rather than an admin from the Orders page.</summary>
+        public bool Scheduled { get; init; }
+
+        /// <summary>The Odoo store of each nop store.</summary>
+        public Dictionary<int, int> OdooStoreByNopStore { get; init; } = new();
+
+        /// <summary>Whether Odoo's contract version has been asked this run.</summary>
+        public bool ContractChecked { get; set; }
+
+        /// <summary>The contract version Odoo answers by; null when it does not say.</summary>
+        public int? ContractVersion { get; set; }
+
+        /// <summary>Whether the exchange-fee product has been looked up this run.</summary>
+        public bool FeeProductChecked { get; set; }
+
+        /// <summary>The Odoo exchange-fee product; null when none is set or found.</summary>
+        public int? FeeProductId { get; set; }
+
+        /// <summary>The Odoo contact of each branch, or why it has none.</summary>
+        public Dictionary<int, (int? ContactId, string Reason)> ContactByBranch { get; } = new();
+
+        /// <summary>The address the branch sync maintains, per branch (0 when none).</summary>
+        public Dictionary<int, int> MaintainedAddressByBranch { get; } = new();
     }
 
     /// <summary>
-    /// A destination of a nop order: where its items go, and what its shipping costs.
+    /// An order turned into what Odoo takes, and why it cannot go yet.
     /// </summary>
-    protected sealed class Destination
+    protected sealed class BuiltOrder
     {
-        public int Key { get; init; }
-        public int? ShippingAddressId { get; init; }
-        public bool PickupInStore { get; init; }
-        public string ShippingMethod { get; init; }
-        public decimal ShippingExclTax { get; init; }
-        public IList<int> OrderItemIds { get; init; } = new List<int>();
+        public OdooImportPayload Payload { get; init; }
+
+        public List<string> HoldReasons { get; } = new();
+
+        /// <summary>Whether every destination is the branch itself (kind A): such an order needs no contract version.</summary>
+        public bool OnlyBranchDestinations => Payload.Destinations.Count > 0
+            && Payload.Destinations.All(destination => destination.Kind == OdooOrderPayloadRules.KindBranch);
     }
 
     #region Lookups
@@ -124,59 +168,6 @@ public class OrderSyncService : IOrderSyncService
         link != null
         && link.StartsWith(OdooConstants.OdooLinkPrefix, StringComparison.Ordinal)
         && int.TryParse(link[OdooConstants.OdooLinkPrefix.Length..], out var id) ? id : null;
-
-    /// <summary>
-    /// The product.product id of an Odoo product's internal reference, logged when it is set but not found.
-    /// </summary>
-    protected async Task<int?> FindProductByCodeAsync(int logEventId, string code, string purpose)
-    {
-        if (string.IsNullOrWhiteSpace(code))
-            return null;
-
-        var id = await _odooApiService.GetProductVariantIdByCodeAsync(code.Trim());
-        if (id is null)
-            await _odooLog.WarningAsync($"No active Odoo product has the internal reference '{code}' set as the {purpose} product.",
-                logEventId, entityType: "Order");
-
-        return id;
-    }
-
-    /// <summary>
-    /// The Odoo company of a customer: the Odoo id of the top branch above the customer's branch.
-    /// </summary>
-    protected async Task<(int? PartnerId, string Reason)> ResolveCompanyAsync(SendRun run, int customerId)
-    {
-        if (run.CompanyByCustomerId.TryGetValue(customerId, out var known))
-            return known;
-
-        (int? PartnerId, string Reason) result;
-        var branch = await _branchService.GetBranchByCustomerIdAsync(customerId);
-
-        if (branch == null)
-            result = (null, "The customer is in no branch, so there is no Odoo company to send the order to.");
-        else
-        {
-            var headOffice = branch;
-
-            // A parent is never a descendant (both branch saves check); the bound only guards hand-edited data.
-            for (var depth = 0; headOffice.ParentBranchId is int parentId && depth < 50; depth++)
-            {
-                var parent = await _branchService.GetBranchByIdAsync(parentId);
-                if (parent == null)
-                    break;
-
-                headOffice = parent;
-            }
-
-            result = int.TryParse(headOffice.CardCode, out var partnerId) && partnerId > 0
-                ? (partnerId, null)
-                : (null, $"Head office '{headOffice.Name}' is not linked to an Odoo company: its card code is not an Odoo id.");
-        }
-
-        run.CompanyByCustomerId[customerId] = result;
-
-        return result;
-    }
 
     /// <summary>
     /// The Odoo variant an order item is for: its combination's link, else the product's single variant.
@@ -200,74 +191,79 @@ public class OrderSyncService : IOrderSyncService
     }
 
     /// <summary>
-    /// The Odoo delivery address of a draft: the company for a pickup; otherwise the company or one of its
-    /// contacts at the same street, postcode and city, or a new delivery contact under the company.
+    /// A branch's Odoo contact: its card code, which the branch sync sets to the contact's id.
     /// </summary>
-    protected async Task<int> ResolveShippingPartnerAsync(SendRun run, int logEventId, Order order, OdooSaleOrderDraft draft)
+    protected async Task<(int? ContactId, string Reason)> ResolveBranchContactAsync(SendRun run, Branch branch)
     {
-        if (draft.ShippingAddressId is not int addressId || await _addressService.GetAddressByIdAsync(addressId) is not Address address)
-            return draft.CustomerPartnerId;
-
-        var key = $"{draft.CustomerPartnerId}|{address.Address1}|{address.ZipPostalCode}|{address.City}";
-        if (run.PartnerByAddress.TryGetValue(key, out var known))
+        if (run.ContactByBranch.TryGetValue(branch.Id, out var known))
             return known;
 
-        var partnerId = await _odooApiService.FindDeliveryPartnerAsync(draft.CustomerPartnerId, address.Address1, address.ZipPostalCode, address.City);
+        (int? ContactId, string Reason) result = int.TryParse(branch.CardCode, out var contactId) && contactId > 0
+            ? (contactId, null)
+            : (null, $"Branch '{branch.Name}' is not linked to an Odoo contact: its card code is not an Odoo id.");
+        run.ContactByBranch[branch.Id] = result;
 
-        if (partnerId is null)
+        return result;
+    }
+
+    /// <summary>
+    /// The address the branch sync keeps in step with the branch's Odoo contact; 0 when none is recorded.
+    /// </summary>
+    protected async Task<int> GetMaintainedAddressIdAsync(SendRun run, Branch branch)
+    {
+        if (run.MaintainedAddressByBranch.TryGetValue(branch.Id, out var known))
+            return known;
+
+        var addressId = await _genericAttributeService.GetAttributeAsync<int>(branch, OdooConstants.BranchAddressIdAttribute);
+        run.MaintainedAddressByBranch[branch.Id] = addressId;
+
+        return addressId;
+    }
+
+    /// <summary>
+    /// The Odoo exchange-fee product, looked up once per run. A lookup that fails throws, and is asked again by the
+    /// next order: a failure is never taken for "no such product".
+    /// </summary>
+    protected async Task<int?> GetFeeProductIdAsync(SendRun run)
+    {
+        if (!run.FeeProductChecked)
         {
-            var name = string.Join(" ", new[] { address.FirstName, address.LastName }.Where(part => !string.IsNullOrWhiteSpace(part))).Trim();
-            var values = new Dictionary<string, object>
-            {
-                ["parent_id"] = draft.CustomerPartnerId,
-                ["type"] = "delivery",
-                ["name"] = name.Length > 0 ? name : !string.IsNullOrWhiteSpace(address.Company) ? address.Company : address.Address1 ?? "Delivery address"
-            };
-
-            void Add(string field, string value)
-            {
-                if (!string.IsNullOrWhiteSpace(value))
-                    values[field] = value.Trim();
-            }
-
-            Add("street", address.Address1);
-            Add("street2", address.Address2);
-            Add("city", address.City);
-            Add("zip", address.ZipPostalCode);
-            Add("phone", address.PhoneNumber);
-            Add("email", address.Email);
-
-            if (address.CountryId is int countryId && await _countryService.GetCountryByIdAsync(countryId) is { } country
-                && !string.IsNullOrWhiteSpace(country.TwoLetterIsoCode))
-            {
-                if (!run.CountryIdByCode.TryGetValue(country.TwoLetterIsoCode, out var odooCountryId))
-                    run.CountryIdByCode[country.TwoLetterIsoCode] = odooCountryId = await _odooApiService.GetCountryIdByCodeAsync(country.TwoLetterIsoCode);
-
-                if (odooCountryId is int odooCountry)
-                {
-                    values["country_id"] = odooCountry;
-
-                    if (address.StateProvinceId is int stateId && await _stateProvinceService.GetStateProvinceByIdAsync(stateId) is { } state
-                        && !string.IsNullOrWhiteSpace(state.Abbreviation))
-                    {
-                        var stateKey = $"{odooCountry}|{state.Abbreviation}";
-                        if (!run.StateIdByCode.TryGetValue(stateKey, out var odooStateId))
-                            run.StateIdByCode[stateKey] = odooStateId = await _odooApiService.GetStateIdByCodeAsync(odooCountry, state.Abbreviation);
-
-                        if (odooStateId is int odooState)
-                            values["state_id"] = odooState;
-                    }
-                }
-            }
-
-            partnerId = await _odooApiService.CreatePartnerAsync(values);
-            await _odooLog.InformationAsync($"Order {order.CustomOrderNumber}: created Odoo delivery contact {partnerId} ({values["name"]}) under company {draft.CustomerPartnerId}.",
-                logEventId, entityType: "Partner", odooEntityId: partnerId, nopEntityId: address.Id);
+            run.FeeProductId = string.IsNullOrWhiteSpace(_settings.ExchangeFeeProductCode)
+                ? null
+                : await _odooApiService.GetProductVariantIdByCodeAsync(_settings.ExchangeFeeProductCode.Trim());
+            run.FeeProductChecked = true;
         }
 
-        run.PartnerByAddress[key] = partnerId.Value;
+        return run.FeeProductId;
+    }
 
-        return partnerId.Value;
+    /// <summary>
+    /// The contract version Odoo answers by, asked once per run with an order number no order has. A failure to ask
+    /// reads as no version: only orders to the branch itself go.
+    /// </summary>
+    protected async Task<int?> GetContractVersionAsync(SendRun run, int logEventId, int odooStoreId)
+    {
+        if (run.ContractChecked)
+            return run.ContractVersion;
+
+        run.ContractChecked = true;
+        try
+        {
+            var status = JsonSerializer.Deserialize<OdooOrderStatusResponse>(
+                await _odooApiService.GetOrderStatusAsync(odooStoreId, ContractCheckOrderNumber), JsonOptions);
+            run.ContractVersion = status?.ContractVersion;
+        }
+        catch (Exception ex)
+        {
+            await _odooLog.WarningAsync($"Could not ask Odoo for its contract version: {ex.Message}",
+                logEventId, fullMessage: ex.ToString(), entityType: "Order");
+        }
+
+        if (run.ContractVersion is null)
+            await _odooLog.InformationAsync("Odoo reports no contract version: only orders delivered to the branch itself are sent.",
+                logEventId, entityType: "Order");
+
+        return run.ContractVersion;
     }
 
     #endregion
@@ -275,234 +271,359 @@ public class OrderSyncService : IOrderSyncService
     #region Building
 
     /// <summary>
-    /// The destinations of an order: CW.Core's on a packname order, else one from the order itself.
+    /// A delivery address as Odoo takes it: exactly as the order's copy holds it.
     /// </summary>
-    protected async Task<IList<Destination>> GetDestinationsAsync(Order order, IList<OrderItem> items)
+    protected async Task<OdooImportAddress> BuildAddressAsync(int? addressId, string key, ICollection<string> reasons)
     {
-        if (await _cwOrderService.IsPackNameOrderAsync(order.Id))
+        if (addressId is not int id || await _addressService.GetAddressByIdAsync(id) is not Address address)
         {
-            var destinations = await _cwOrderService.GetOrderShippingDestinationsAsync(order.Id);
-            if (destinations.Count > 0)
-            {
-                var shippings = await _cwOrderService.GetOrderShippingAsync(order.Id);
-
-                return destinations.Select(destination => new Destination
-                {
-                    Key = destination.Key,
-                    ShippingAddressId = destination.PickupInStore ? null : destination.ShippingAddressId,
-                    PickupInStore = destination.PickupInStore,
-                    ShippingMethod = destination.ShippingMethod,
-                    ShippingExclTax = shippings
-                        .Where(shipping => shipping.PackNameId is int packNameId && destination.PackNameIds.Contains(packNameId))
-                        .Sum(shipping => shipping.ShippingExclTax),
-                    OrderItemIds = destination.OrderItemIds
-                }).ToList();
-            }
+            reasons.Add($"Destination {key} has no delivery address.");
+            return null;
         }
 
-        return new List<Destination>
+        var country = address.CountryId is int countryId ? await _countryService.GetCountryByIdAsync(countryId) : null;
+        if (string.IsNullOrWhiteSpace(country?.TwoLetterIsoCode))
+            reasons.Add($"The delivery address of destination {key} has no country.");
+
+        var state = address.StateProvinceId is int stateId ? await _stateProvinceService.GetStateProvinceByIdAsync(stateId) : null;
+        var name = string.Join(" ", new[] { address.FirstName, address.LastName }.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part.Trim()));
+
+        return new OdooImportAddress
         {
-            new()
-            {
-                Key = 0,
-                ShippingAddressId = order.PickupInStore ? null : order.ShippingAddressId,
-                PickupInStore = order.PickupInStore,
-                ShippingMethod = order.ShippingMethod,
-                ShippingExclTax = order.OrderShippingExclTax,
-                OrderItemIds = items.Select(item => item.Id).ToList()
-            }
+            Name = OdooOrderPayloadRules.Optional(name) ?? OdooOrderPayloadRules.Optional(address.Company),
+            Company = OdooOrderPayloadRules.Optional(address.Company),
+            Street = OdooOrderPayloadRules.Optional(address.Address1),
+            Street2 = OdooOrderPayloadRules.Optional(address.Address2),
+            City = OdooOrderPayloadRules.Optional(address.City),
+            Zip = OdooOrderPayloadRules.Optional(address.ZipPostalCode),
+            StateCode = OdooOrderPayloadRules.Optional(state?.Abbreviation),
+            CountryCode = OdooOrderPayloadRules.Optional(country?.TwoLetterIsoCode)?.ToUpperInvariant(),
+            Phone = OdooOrderPayloadRules.Optional(address.PhoneNumber),
+            Email = OdooOrderPayloadRules.Optional(address.Email)
         };
     }
 
     /// <summary>
-    /// The display name of an exchange fee type.
+    /// The destinations of a packname order, one per delivery address, and the destination of each packname. The
+    /// rows of the packnames that chose the same address share one copy of it (placement copies an address once per
+    /// order), so grouping by the copy groups by address.
     /// </summary>
-    protected static string FeeName(FeeType feeType) => feeType switch
+    protected async Task<Dictionary<int, string>> AddPackNameDestinationsAsync(SendRun run, Order order, BuiltOrder built,
+        IReadOnlyDictionary<int, PackNameOrderItem> snapshots)
     {
-        FeeType.ReShippingFee => "Re-shipping fee",
-        FeeType.RepackagingFee => "Repackaging fee",
-        FeeType.AdditionalFee => "Additional fee",
-        _ => feeType.ToString()
-    };
+        var destinationByPackName = new Dictionary<int, string>();
+        var shippings = (await _cwOrderService.GetOrderShippingAsync(order.Id)).Where(shipping => shipping.PackNameId != null).ToList();
 
-    /// <summary>
-    /// The notes of the whole nop order, carried by its first Odoo order.
-    /// </summary>
-    protected static void AddOrderNotes(OdooSaleOrderDraft draft, Order order, int destinationCount, bool isExchange, OrderSettlement settlement)
-    {
-        static string Money(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);
+        // Who each packname is, and its branch, as they were at placement
+        var packNames = snapshots.Values.GroupBy(snapshot => snapshot.PackNameId).ToDictionary(group => group.Key, group => group.First());
 
-        // The nop date travels in the note: Odoo may put its own date on the order when it confirms it
-        var placed = order.CreatedOnUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-
-        draft.NoteLines.Add(destinationCount > 1
-            ? $"nop order {order.CustomOrderNumber}, placed {placed} UTC, sent as {destinationCount} Odoo orders, one per delivery address. These notes cover the whole nop order."
-            : $"nop order {order.CustomOrderNumber}, placed {placed} UTC.");
-
-        if (isExchange)
-            draft.NoteLines.Add("Exchange replacement order.");
-
-        if (settlement != null)
+        foreach (var group in shippings.GroupBy(shipping => OdooOrderPayloadRules.DestinationKey(shipping.PickupInStore, shipping.ShippingAddressId)))
         {
-            if (settlement.SubsidyStockAmount > 0)
-                draft.NoteLines.Add($"Subsidy paid {Money(settlement.SubsidyStockAmount)} of the goods (incl. tax).");
-            if (settlement.SubsidyShippingAmount > 0)
-                draft.NoteLines.Add($"Subsidy paid {Money(settlement.SubsidyShippingAmount)} of the shipping (incl. tax).");
-            if (settlement.CreditNoteAmount > 0)
-                draft.NoteLines.Add($"Store credit paid {Money(settlement.CreditNoteAmount)} (incl. tax).");
+            var key = group.Key;
+            var rows = group.ToList();
+            foreach (var row in rows)
+                destinationByPackName[row.PackNameId.Value] = key;
 
-            draft.NoteLines.Add($"The customer's share in nop: {Money(order.OrderTotal)} (incl. tax).");
-        }
-
-        if (order.PaymentStatus == PaymentStatus.Paid)
-            draft.NoteLines.Add(string.IsNullOrWhiteSpace(order.PaymentMethodSystemName)
-                ? "Paid in nop."
-                : $"Paid in nop ({order.PaymentMethodSystemName}).");
-    }
-
-    /// <summary>
-    /// One draft per destination of the order. A draft that cannot be sent carries the reason; partners in
-    /// Odoo are not resolved here, since resolving one may create a contact.
-    /// </summary>
-    protected async Task<IList<OdooSaleOrderDraft>> BuildDraftsAsync(SendRun run, Order order)
-    {
-        var items = await _orderService.GetOrderItemsAsync(order.Id);
-        var itemsById = items.ToDictionary(item => item.Id);
-        var destinations = await GetDestinationsAsync(order, items);
-        var (companyId, companyReason) = await ResolveCompanyAsync(run, order.CustomerId);
-
-        // A line in no destination would be left out of every Odoo order
-        var uncovered = items.Count(item => !destinations.Any(destination => destination.OrderItemIds.Contains(item.Id)));
-        var uncoveredReason = uncovered > 0
-            ? $"{uncovered} order line(s) belong to no delivery destination, so the order would be sent incomplete."
-            : null;
-
-        // Who each line is for, and the packname's PO number, as they were at placement
-        var packNameItems = new Dictionary<int, PackNameOrderItem>();
-        foreach (var item in items)
-            if (await _cwOrderService.GetPackNameOrderItemAsync(item.Id) is { } packNameItem)
-                packNameItems[item.Id] = packNameItem;
-
-        var isExchange = (await _exchangeService.GetReturnRequestItemsForOrderItemsAsync(items.Select(item => item.Id).ToArray())).Any();
-        var fees = isExchange
-            ? await _exchangeService.GetExchangeFeesAmountsAsync(order)
-            : new Dictionary<FeeType, decimal>();
-        var settlement = await _cwOrderService.GetOrderSettlementAsync(order.Id);
-
-        var drafts = new List<OdooSaleOrderDraft>();
-
-        foreach (var destination in destinations)
-        {
-            var draft = new OdooSaleOrderDraft
+            if (rows[0].PickupInStore)
             {
-                DestinationKey = destination.Key,
-                Origin = OdooOrderBuilder.Origin(order.CustomOrderNumber, destination.Key, destinations.Count > 1),
-                OrderDateUtc = order.CreatedOnUtc,
-                ShippingAddressId = destination.ShippingAddressId
-            };
-            var isFirst = drafts.Count == 0;
-            drafts.Add(draft);
-
-            if (companyId is not int company)
-            {
-                draft.HoldReason = companyReason;
+                built.HoldReasons.Add($"Destination {key} is collected in store, which Odoo takes on plain orders only.");
                 continue;
             }
 
-            draft.CustomerPartnerId = company;
-            var reasons = new List<string>();
-            if (uncoveredReason != null)
-                reasons.Add(uncoveredReason);
-
-            // Product lines
-            var lines = new List<(OrderItem Item, Product Product, int VariantId, string PackNameInfo, string PurchaseOrder)>();
-            foreach (var itemId in destination.OrderItemIds)
+            var kinds = new List<string>();
+            foreach (var row in rows)
             {
-                if (!itemsById.TryGetValue(itemId, out var item))
-                    continue;
-
-                var product = await _productService.GetProductByIdAsync(item.ProductId);
-                if (product == null || await ResolveVariantIdAsync(product, item.AttributesXml) is not int variantId)
-                {
-                    reasons.Add($"'{product?.Name ?? $"Product {item.ProductId}"}' is not linked to an Odoo product variant.");
-                    continue;
-                }
-
-                packNameItems.TryGetValue(item.Id, out var packNameItem);
-                var purchaseOrder = packNameItem?.POEntry;
-                var info = packNameItem == null
-                    ? null
-                    : OdooOrderBuilder.PackNameInfo(packNameItem.PackName, packNameItem.Branch, packNameItem.Department, packNameItem.CostCenter);
-
-                lines.Add((item, product, variantId, info, purchaseOrder));
+                var maintained = packNames.TryGetValue(row.PackNameId.Value, out var snapshot)
+                    && await _branchService.GetBranchByIdAsync(snapshot.BranchId) is Branch branch
+                    ? await GetMaintainedAddressIdAsync(run, branch)
+                    : 0;
+                kinds.Add(OdooOrderPayloadRules.PackNameKind(row.DeliveryAddressSource, row.SourceAddressId, maintained));
             }
 
-            draft.ClientOrderRef = OdooOrderBuilder.CommonPurchaseOrder(lines.Select(line => line.PurchaseOrder).ToList());
-
-            foreach (var line in lines)
-                draft.Lines.Add(new OdooSaleOrderLineDraft
-                {
-                    ProductId = line.VariantId,
-                    Quantity = line.Item.Quantity,
-                    PriceUnit = OdooOrderBuilder.UnitPrice(line.Item.PriceExclTax, line.Item.Quantity),
-                    Name = OdooOrderBuilder.LineName(line.Product.Name, line.Item.AttributeDescription, line.PackNameInfo,
-                        draft.ClientOrderRef == null ? line.PurchaseOrder : null)
-                });
-
-            draft.NopUntaxed = lines.Sum(line => line.Item.PriceExclTax);
-
-            // Shipping line
-            if (!destination.PickupInStore && (destination.ShippingExclTax > 0 || !string.IsNullOrWhiteSpace(destination.ShippingMethod)))
+            if (kinds.Any(kind => kind == null))
             {
-                if (run.DeliveryProductId is int deliveryProductId)
-                {
-                    draft.Lines.Add(new OdooSaleOrderLineDraft
+                built.HoldReasons.Add($"Where the address of destination {key} came from is not recorded.");
+                continue;
+            }
+
+            if (kinds.Distinct().Count() > 1)
+            {
+                built.HoldReasons.Add($"The packnames of destination {key} chose its address from different places ({string.Join(", ", kinds.Distinct())}).");
+                continue;
+            }
+
+            var kind = kinds[0];
+            var withRef = kind is OdooOrderPayloadRules.KindPackName or OdooOrderPayloadRules.KindPackNameCustomer;
+            var methods = rows.Select(row => row.ShippingMethod).Where(method => !string.IsNullOrWhiteSpace(method)).Distinct().ToList();
+
+            built.Payload.Destinations.Add(new OdooImportDestination
+            {
+                Key = key,
+                Kind = kind,
+                PackNames = rows.Select(row => row.PackNameId.Value).Distinct()
+                    .Where(packNames.ContainsKey)
+                    .Select(packNameId => new OdooImportPackName
                     {
-                        ProductId = deliveryProductId,
-                        Quantity = 1,
-                        PriceUnit = Math.Round(destination.ShippingExclTax, 2, MidpointRounding.AwayFromZero),
-                        Name = string.IsNullOrWhiteSpace(destination.ShippingMethod) ? "Shipping" : destination.ShippingMethod,
-                        IsDelivery = true
-                    });
-                    draft.NopUntaxed += destination.ShippingExclTax;
-                }
-                else if (destination.ShippingExclTax > 0)
-                    reasons.Add("Shipping is charged, but no Odoo delivery product is set on the Odoo Settings page.");
-            }
-
-            // The fees and the notes of the whole order go on its first Odoo order
-            if (isFirst)
-            {
-                foreach (var (feeType, amount) in fees.Where(fee => fee.Value > 0))
+                        Ref = withRef ? $"PN-{packNameId}" : null,
+                        Name = packNames[packNameId].PackName
+                    })
+                    .ToList(),
+                Address = kind == OdooOrderPayloadRules.KindBranch ? null : await BuildAddressAsync(rows[0].ShippingAddressId, key, built.HoldReasons),
+                Shipping = new OdooImportShipping
                 {
-                    if (run.FeeProductId is int feeProductId)
-                    {
-                        draft.Lines.Add(new OdooSaleOrderLineDraft
-                        {
-                            ProductId = feeProductId,
-                            Quantity = 1,
-                            PriceUnit = Math.Round(amount, 2, MidpointRounding.AwayFromZero),
-                            Name = FeeName(feeType)
-                        });
-                        draft.NopUntaxed += amount;
-                    }
-                    else
-                        reasons.Add("The order has exchange fees, but no Odoo exchange fee product is set on the Odoo Settings page.");
+                    Method = methods.Count > 0 ? string.Join(", ", methods) : null,
+                    Charge = OdooOrderPayloadRules.Money(rows.Sum(row => row.ShippingExclTax))
                 }
-
-                AddOrderNotes(draft, order, destinations.Count, isExchange, settlement);
-            }
-            else
-                draft.NoteLines.Add($"Part of nop order {order.CustomOrderNumber}; its notes are on the Odoo order with origin '{drafts[0].Origin}'.");
-
-            if (draft.Lines.Count == 0)
-                reasons.Add("Nothing to send: no line of this destination is linked to Odoo.");
-
-            if (reasons.Count > 0)
-                draft.HoldReason = string.Join(" ", reasons.Distinct());
+            });
         }
 
-        return drafts;
+        return destinationByPackName;
+    }
+
+    /// <summary>
+    /// The one destination of a plain order: collected (P), its branch's own address (A), or the customer's own
+    /// address (E), which waits until Odoo confirms it takes it.
+    /// </summary>
+    protected async Task<string> AddPlainDestinationAsync(SendRun run, Order order, Branch branch, BuiltOrder built)
+    {
+        var key = OdooOrderPayloadRules.DestinationKey(order.PickupInStore, order.ShippingAddressId);
+
+        if (order.PickupInStore)
+        {
+            built.Payload.Destinations.Add(new OdooImportDestination { Key = key, Kind = OdooOrderPayloadRules.KindPickup });
+            return key;
+        }
+
+        var address = order.ShippingAddressId is int addressId ? await _addressService.GetAddressByIdAsync(addressId) : null;
+        if (address == null)
+        {
+            built.HoldReasons.Add("The order has no shipping address.");
+            return key;
+        }
+
+        var maintained = branch == null ? null : await _addressService.GetAddressByIdAsync(await GetMaintainedAddressIdAsync(run, branch));
+        var kind = maintained != null && OdooOrderPayloadRules.SamePlace(address.Address1, maintained.Address1, address.Address2,
+            maintained.Address2, address.City, maintained.City, address.ZipPostalCode, maintained.ZipPostalCode,
+            address.CountryId, maintained.CountryId)
+            ? OdooOrderPayloadRules.KindBranch
+            : OdooOrderPayloadRules.KindCustomer;
+
+        if (kind == OdooOrderPayloadRules.KindCustomer)
+            built.HoldReasons.Add("The order goes to the customer's own address (kind E), which Odoo has not confirmed it takes yet.");
+
+        built.Payload.Destinations.Add(new OdooImportDestination
+        {
+            Key = key,
+            Kind = kind,
+            Address = kind == OdooOrderPayloadRules.KindBranch ? null : await BuildAddressAsync(address.Id, key, built.HoldReasons),
+            Shipping = new OdooImportShipping
+            {
+                Method = OdooOrderPayloadRules.Optional(order.ShippingMethod),
+                Charge = OdooOrderPayloadRules.Money(order.OrderShippingExclTax)
+            }
+        });
+
+        return key;
+    }
+
+    /// <summary>
+    /// The text of a line's print name: its value of the print name attribute; null when it has none.
+    /// </summary>
+    protected async Task<string> GetPrintNameAsync(string attributesXml)
+    {
+        if (_settings.PrintNameProductAttributeId <= 0 || string.IsNullOrEmpty(attributesXml))
+            return null;
+
+        var mapping = (await _productAttributeParser.ParseProductAttributeMappingsAsync(attributesXml))
+            .FirstOrDefault(mapping => mapping.ProductAttributeId == _settings.PrintNameProductAttributeId);
+
+        return mapping == null ? null : OdooOrderPayloadRules.Optional(_productAttributeParser.ParseValues(attributesXml, mapping.Id).FirstOrDefault());
+    }
+
+    /// <summary>
+    /// The note Odoo shows on the order's sales orders. Nothing in it is invoiced.
+    /// </summary>
+    /// <remarks>
+    /// Each destination's shipping charge is also written here: an Odoo without the destinations contract ignores
+    /// <c>destinations</c>, and with it the charge, so the note is then the only place it shows.
+    /// </remarks>
+    protected async Task<string> BuildNoteAsync(Order order, IList<string> originalOrderNumbers, IList<OdooImportDestination> destinations)
+    {
+        static string Money(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);
+
+        var lines = new List<string>
+        {
+            $"nop order {order.CustomOrderNumber}, placed {order.CreatedOnUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC."
+        };
+
+        if (await _customerService.GetCustomerByIdAsync(order.CustomerId) is { } customer)
+        {
+            var who = string.Join(", ", new[] { await _customerService.GetCustomerFullNameAsync(customer), customer.Email }
+                .Where(part => !string.IsNullOrWhiteSpace(part)));
+            if (who.Length > 0)
+                lines.Add($"Placed by {who}.");
+        }
+
+        if (originalOrderNumbers.Count > 0)
+            lines.Add($"Exchange replacement for order {string.Join(", ", originalOrderNumbers)}.");
+
+        if (await _cwOrderService.GetOrderSettlementAsync(order.Id) is { } settlement)
+        {
+            if (settlement.SubsidyStockAmount > 0)
+                lines.Add($"Subsidy paid {Money(settlement.SubsidyStockAmount)} of the goods (incl. tax).");
+            if (settlement.SubsidyShippingAmount > 0)
+                lines.Add($"Subsidy paid {Money(settlement.SubsidyShippingAmount)} of the shipping (incl. tax).");
+            if (settlement.CreditNoteAmount > 0)
+                lines.Add($"Store credit paid {Money(settlement.CreditNoteAmount)} (incl. tax).");
+        }
+
+        foreach (var destination in destinations.Where(destination => destination.Shipping != null))
+            lines.Add($"Shipping charged in nop for {destination.Key}: {Money(destination.Shipping.Charge)} excl. tax"
+                + (string.IsNullOrWhiteSpace(destination.Shipping.Method) ? "." : $" ({destination.Shipping.Method})."));
+
+        if (order.OrderSubTotalDiscountExclTax > 0)
+            lines.Add($"Subtotal discount {Money(order.OrderSubTotalDiscountExclTax)} (excl. tax).");
+
+        if (order.OrderDiscount > 0)
+            lines.Add($"Order discount {Money(order.OrderDiscount)}.");
+
+        var method = string.IsNullOrWhiteSpace(order.PaymentMethodSystemName) ? string.Empty : $" ({order.PaymentMethodSystemName})";
+        lines.Add(order.PaymentStatus == PaymentStatus.Paid ? $"Paid in nop{method}." : $"On account{method}.");
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// The order as Odoo takes it, and every reason it cannot go yet.
+    /// </summary>
+    protected async Task<BuiltOrder> BuildAsync(SendRun run, Order order)
+    {
+        var built = new BuiltOrder { Payload = new OdooImportPayload { OrderNumber = order.CustomOrderNumber } };
+
+        if (run.OdooStoreByNopStore.TryGetValue(order.StoreId, out var odooStoreId))
+            built.Payload.StoreId = odooStoreId;
+        else
+            built.HoldReasons.Add("The order's store is not linked to an Odoo store: run the store sync.");
+
+        var items = await _orderService.GetOrderItemsAsync(order.Id);
+
+        // Who each line is for, its branch and PO number, as they were at placement
+        var snapshots = new Dictionary<int, PackNameOrderItem>();
+        foreach (var item in items)
+            if (await _cwOrderService.GetPackNameOrderItemAsync(item.Id) is { } snapshot)
+                snapshots[item.Id] = snapshot;
+
+        // A plain order goes to the ordering customer's own branch, not to the branch above it
+        Branch customerBranch = null;
+        Dictionary<int, string> destinationByPackName = null;
+        string plainDestination = null;
+
+        if (await _cwOrderService.IsPackNameOrderAsync(order.Id))
+            destinationByPackName = await AddPackNameDestinationsAsync(run, order, built, snapshots);
+        else
+        {
+            customerBranch = await _branchService.GetBranchByCustomerIdAsync(order.CustomerId);
+            if (customerBranch == null)
+                built.HoldReasons.Add("The customer is in no branch, so there is no Odoo branch to send the order to.");
+
+            plainDestination = await AddPlainDestinationAsync(run, order, customerBranch, built);
+        }
+
+        foreach (var item in items)
+        {
+            var product = await _productService.GetProductByIdAsync(item.ProductId);
+            var variantId = product == null ? null : await ResolveVariantIdAsync(product, item.AttributesXml);
+            if (variantId == null)
+                built.HoldReasons.Add($"'{product?.Name ?? $"Product {item.ProductId}"}' is not linked to an Odoo product variant.");
+
+            snapshots.TryGetValue(item.Id, out var snapshot);
+
+            string destination;
+            Branch branch;
+            if (destinationByPackName != null)
+            {
+                if (snapshot == null || !destinationByPackName.TryGetValue(snapshot.PackNameId, out destination))
+                {
+                    built.HoldReasons.Add($"Order line {item.Id} belongs to no packname destination.");
+                    continue;
+                }
+
+                branch = await _branchService.GetBranchByIdAsync(snapshot.BranchId);
+                if (branch == null)
+                    built.HoldReasons.Add($"The branch of packname '{snapshot.PackName}' no longer exists.");
+            }
+            else
+            {
+                destination = plainDestination;
+                branch = customerBranch;
+            }
+
+            int? contactId = null;
+            if (branch != null)
+            {
+                var (id, reason) = await ResolveBranchContactAsync(run, branch);
+                contactId = id;
+                if (reason != null)
+                    built.HoldReasons.Add(reason);
+            }
+
+            built.Payload.Lines.Add(new OdooImportLine
+            {
+                LineId = item.Id,
+                ProductId = variantId ?? 0,
+                Quantity = item.Quantity,
+                BranchId = contactId ?? 0,
+                Destination = destination,
+                PackName = OdooOrderPayloadRules.Optional(snapshot?.PackName),
+                Department = OdooOrderPayloadRules.Optional(snapshot?.Department),
+                PrintName = await GetPrintNameAsync(item.AttributesXml),
+                PoNumber = OdooOrderPayloadRules.Optional(snapshot?.POEntry),
+                CostCentre = OdooOrderPayloadRules.Optional(snapshot?.CostCenter),
+                UnitPrice = OdooOrderPayloadRules.UnitPrice(item.PriceExclTax, item.Quantity)
+            });
+        }
+
+        if (items.Count == 0)
+            built.HoldReasons.Add("The order has no lines.");
+
+        // An exchange replacement: its fees go as lines on the exchange-fee product, with the first line's branch
+        var returnItems = await _exchangeService.GetReturnRequestItemsForOrderItemsAsync(items.Select(item => item.Id).ToArray());
+        var originalOrderNumbers = new List<string>();
+        if (returnItems.Count > 0)
+        {
+            foreach (var returnedItemId in returnItems.Select(returnItem => returnItem.ReturnedOrderItemId).Distinct())
+                if (await _orderService.GetOrderItemByIdAsync(returnedItemId) is { } returnedItem
+                    && await _orderService.GetOrderByIdAsync(returnedItem.OrderId) is { } original
+                    && !originalOrderNumbers.Contains(original.CustomOrderNumber))
+                    originalOrderNumbers.Add(original.CustomOrderNumber);
+
+            var first = built.Payload.Lines.FirstOrDefault();
+            foreach (var (feeType, amount) in await _exchangeService.GetExchangeFeesAmountsAsync(order))
+            {
+                if (amount <= 0)
+                    continue;
+
+                if (await GetFeeProductIdAsync(run) is not int feeProductId)
+                {
+                    built.HoldReasons.Add("The order has exchange fees, but no exchange-fee product is set on the Odoo Settings page, or Odoo has no product with its code.");
+                    break;
+                }
+
+                if (first != null)
+                    built.Payload.Lines.Add(new OdooImportLine
+                    {
+                        ProductId = feeProductId,
+                        Quantity = 1,
+                        BranchId = first.BranchId,
+                        Destination = first.Destination,
+                        UnitPrice = OdooOrderPayloadRules.Money(amount)
+                    });
+            }
+        }
+
+        built.Payload.Note = await BuildNoteAsync(order, originalOrderNumbers, built.Payload.Destinations);
+
+        return built;
     }
 
     #endregion
@@ -510,88 +631,100 @@ public class OrderSyncService : IOrderSyncService
     #region Sending
 
     /// <summary>
-    /// Saves a mapping row, inserting it the first time.
+    /// Saves a send row, inserting it the first time.
     /// </summary>
-    protected async Task SaveMappingAsync(OdooOrderMapping mapping)
+    protected async Task SaveSendAsync(OdooOrderSend send)
     {
-        mapping.UpdatedOnUtc = DateTime.UtcNow;
+        send.UpdatedOnUtc = DateTime.UtcNow;
 
-        if (mapping.Id == 0)
-            await _orderMappingRepository.InsertAsync(mapping, false);
+        if (send.Id == 0)
+            await _sendRepository.InsertAsync(send, false);
         else
-            await _orderMappingRepository.UpdateAsync(mapping, false);
+            await _sendRepository.UpdateAsync(send, false);
     }
 
     /// <summary>
-    /// Creates (or finds) and confirms the Odoo order of one draft.
+    /// Keeps a status answer on the row: the JSON as Odoo sent it, what it says, and when to read it next.
     /// </summary>
-    /// <returns>Created when it created the Odoo order, Updated when the order already existed.</returns>
-    /// <remarks>Private: <see cref="SyncOutcome"/> is internal to the plugin.</remarks>
-    private async Task<SyncOutcome> SendDraftAsync(SendRun run, int logEventId, Order order, OdooSaleOrderDraft draft, OdooOrderMapping mapping)
+    protected static void ApplyStatus(OdooOrderSend send, OdooOrderStatusResponse status, string json, DateTime nowUtc)
     {
-        var created = false;
+        var (progress, names) = OdooOrderPayloadRules.Summarise(status);
 
-        // Created by an earlier send whose answer was lost
-        if (mapping.OdooOrderId is null && await _odooApiService.FindSaleOrderByOriginAsync(draft.Origin) is OdooSaleOrderResponse existing)
-        {
-            mapping.OdooOrderId = existing.Id;
-            await _odooLog.InformationAsync($"Order {order.CustomOrderNumber}: Odoo already has {existing.Name} with origin '{draft.Origin}'; it is used.",
-                logEventId, entityType: "Order", odooEntityId: existing.Id, nopEntityId: order.Id);
-        }
+        send.StatusJson = json;
+        send.StatusReadOnUtc = nowUtc;
+        send.Progress = progress;
+        send.OdooOrderNames = names.Length > 400 ? names[..400] : names;
 
-        if (mapping.OdooOrderId is null)
-        {
-            draft.ShippingPartnerId = await ResolveShippingPartnerAsync(run, logEventId, order, draft);
-            mapping.OdooOrderId = await _odooApiService.CreateSaleOrderAsync(OdooOrderBuilder.CreateValues(draft));
-            mapping.Status = OdooOrderStatus.Created;
-            mapping.Message = null;
-
-            // Saved before confirming: a failed confirmation must not lead to a second order
-            await SaveMappingAsync(mapping);
-            created = true;
-        }
-
-        var saleOrder = await _odooApiService.GetSaleOrderAsync(mapping.OdooOrderId.Value)
-            ?? throw new OdooApiException($"Odoo sale order {mapping.OdooOrderId} no longer exists.");
-
-        if (saleOrder.State == "cancel")
-            throw new OdooApiException($"Odoo sale order {saleOrder.Name} is cancelled in Odoo.");
-
-        if (saleOrder.State is "draft" or "sent")
-        {
-            await _odooApiService.ConfirmSaleOrderAsync(saleOrder.Id);
-
-            // An answer without an error is not proof that Odoo confirmed: read the state back
-            saleOrder = await _odooApiService.GetSaleOrderAsync(saleOrder.Id)
-                ?? throw new OdooApiException($"Odoo sale order {mapping.OdooOrderId} no longer exists.");
-            if (saleOrder.State != "sale")
-                throw new OdooApiException($"Odoo did not confirm {saleOrder.Name}: its state is '{saleOrder.State}'.");
-        }
-
-        // Compared with what nop charged, not with the rounded prices sent. A draft held now but created by
-        // an earlier send has no complete nop total to compare.
-        var warning = draft.HoldReason == null && Math.Abs(saleOrder.AmountUntaxed - draft.NopUntaxed) > 0.01m
-            ? $"Odoo's total before tax {saleOrder.AmountUntaxed.ToString("0.00", CultureInfo.InvariantCulture)} differs from nop's {draft.NopUntaxed.ToString("0.00", CultureInfo.InvariantCulture)}."
-            : null;
-
-        mapping.Status = OdooOrderStatus.Confirmed;
-        mapping.OdooOrderName = saleOrder.Name;
-        mapping.Message = warning;
-        await SaveMappingAsync(mapping);
-
-        if (warning != null)
-            await _odooLog.WarningAsync($"Order {order.CustomOrderNumber} → {saleOrder.Name}: {warning}",
-                logEventId, entityType: "Order", odooEntityId: saleOrder.Id, nopEntityId: order.Id);
-
-        await _odooLog.InformationAsync($"Order {order.CustomOrderNumber} → Odoo {saleOrder.Name} ({(created ? "created" : "existing")}, confirmed).",
-            logEventId, entityType: "Order", odooEntityId: saleOrder.Id, nopEntityId: order.Id);
-
-        return created ? SyncOutcome.Created : SyncOutcome.Updated;
+        var done = progress is OdooOrderProgress.Invoiced or OdooOrderProgress.Cancelled;
+        send.DoneOnUtc = done ? send.DoneOnUtc ?? nowUtc : null;
+        send.NextStatusReadOnUtc = OdooOrderPayloadRules.NextStatusRead(progress, send.DoneOnUtc, nowUtc);
     }
 
     /// <summary>
-    /// Sends every destination of an order that is not yet confirmed.
+    /// Keeps a status answer, or, when it cannot be read, keeps the JSON and reads it again later: an answer Odoo gave
+    /// is never taken for a failed send.
     /// </summary>
+    /// <returns>Whether the answer could be read.</returns>
+    protected async Task<bool> TryApplyStatusAsync(int? logEventId, OdooOrderSend send, string json, DateTime nowUtc)
+    {
+        try
+        {
+            ApplyStatus(send, JsonSerializer.Deserialize<OdooOrderStatusResponse>(json, JsonOptions), json, nowUtc);
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            send.StatusJson = json;
+            send.StatusReadOnUtc = nowUtc;
+            send.NextStatusReadOnUtc = nowUtc.AddMinutes(30);
+
+            if (logEventId is int eventId)
+                await _odooLog.WarningAsync($"Order {send.NopOrderId}: Odoo's status answer could not be read: {ex.Message}",
+                    eventId, fullMessage: json, entityType: "Order", nopEntityId: send.NopOrderId);
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Holds an order with its reason, to be checked again later: when the hold ends, for a hold that ends at a known
+    /// time, else on the held back-off (sooner while the hold is new). A scheduled run logs the reason only when it is
+    /// new, so an order that stays held does not fill the log; a send from the Orders page always says why.
+    /// </summary>
+    /// <param name="endsOnUtc">When the hold ends, for a hold that ends at a known time; null for any other</param>
+    protected async Task HoldAsync(SendRun run, int logEventId, Order order, OdooOrderSend send, string reason, DateTime? endsOnUtc = null)
+    {
+        var known = send.State == OdooOrderSendState.Held && send.Message == reason;
+        var now = DateTime.UtcNow;
+
+        send.State = OdooOrderSendState.Held;
+        send.Message = reason;
+        send.NextAttemptOnUtc = OdooOrderPayloadRules.HeldNextAttemptOnUtc(now, send.CreatedOnUtc, endsOnUtc);
+        await SaveSendAsync(send);
+
+        if (!known || !run.Scheduled)
+            await _odooLog.WarningAsync($"Order {order.CustomOrderNumber} held: {reason}", logEventId, entityType: "Order", nopEntityId: order.Id);
+    }
+
+    /// <summary>
+    /// Marks a send failed, to be tried again on the retry schedule.
+    /// </summary>
+    protected async Task FailAsync(int logEventId, Order order, OdooOrderSend send, Exception ex, DateTime nowUtc)
+    {
+        send.State = OdooOrderSendState.Failed;
+        send.Message = ex.Message;
+        send.NextAttemptOnUtc = nowUtc.Add(OdooOrderPayloadRules.RetryDelay(send.Attempts));
+        await SaveSendAsync(send);
+
+        await _odooLog.ErrorAsync($"Order {order.CustomOrderNumber} not sent, tried again later: {ex.Message}",
+            logEventId, fullMessage: ex.ToString(), entityType: "Order", nopEntityId: order.Id);
+    }
+
+    /// <summary>
+    /// Sends one order, unless Odoo already took it.
+    /// </summary>
+    /// <returns>Created when Odoo took it, Skipped otherwise.</returns>
+    /// <remarks>Private: <see cref="SyncOutcome"/> is internal to the plugin.</remarks>
     private async Task<SyncOutcome> SendOrderAsync(SendRun run, int logEventId, Order order)
     {
         if (order.Deleted || order.OrderStatus == OrderStatus.Cancelled)
@@ -601,64 +734,246 @@ public class OrderSyncService : IOrderSyncService
             return SyncOutcome.Skipped;
         }
 
-        var mappings = (await _orderMappingRepository.Table.Where(mapping => mapping.NopOrderId == order.Id).ToListAsync())
-            .ToDictionary(mapping => mapping.DestinationKey);
+        var send = await _sendRepository.Table.FirstOrDefaultAsync(row => row.NopOrderId == order.Id)
+            ?? new OdooOrderSend { NopOrderId = order.Id, StoreId = order.StoreId, CreatedOnUtc = DateTime.UtcNow };
 
-        var anyCreated = false;
-        var anyConfirmed = false;
-
-        var drafts = await BuildDraftsAsync(run, order);
-
-        // A row for every destination before any is sent: if the run stops part-way, the destinations it did
-        // not reach keep the order listed to send
-        foreach (var draft in drafts.Where(draft => !mappings.ContainsKey(draft.DestinationKey)).ToList())
+        if (send.State == OdooOrderSendState.Sent)
         {
-            var pending = new OdooOrderMapping
-            {
-                NopOrderId = order.Id,
-                DestinationKey = draft.DestinationKey,
-                CreatedOnUtc = DateTime.UtcNow,
-                Status = OdooOrderStatus.Pending
-            };
-            await SaveMappingAsync(pending);
-            mappings[draft.DestinationKey] = pending;
+            await _odooLog.InformationAsync($"Order {order.CustomOrderNumber} is already in Odoo ({send.OdooOrderNames}).",
+                logEventId, entityType: "Order", nopEntityId: order.Id);
+            return SyncOutcome.Skipped;
         }
 
-        foreach (var draft in drafts)
+        // nop writes an order in steps with no transaction: its number, lines, snapshots and approval hold come after
+        // the order row. An order caught part-way would go without them, and Odoo would then keep it as it was.
+        if (!OdooOrderPayloadRules.IsPlacementDone(order.CustomOrderNumber, order.CreatedOnUtc, DateTime.UtcNow))
         {
-            var mapping = mappings[draft.DestinationKey];
+            await HoldAsync(run, logEventId, order, send, "The order was placed moments ago; it can go once its placement has finished, five minutes after it was placed.",
+                order.CreatedOnUtc + OdooOrderPayloadRules.PlacementSettle);
+            return SyncOutcome.Skipped;
+        }
 
-            if (mapping.Status is OdooOrderStatus.Confirmed or OdooOrderStatus.Cancelled)
-                continue;
+        // The order is not placed for the warehouse while it waits for an approver
+        if (await _orderApprovalService.IsOrderHeldAsync(order.Id))
+        {
+            await HoldAsync(run, logEventId, order, send, "The order is held for approval.");
+            return SyncOutcome.Skipped;
+        }
 
-            // A draft held now but created by an earlier send is confirmed all the same
-            if (draft.HoldReason != null && mapping.OdooOrderId is null)
-            {
-                mapping.Status = OdooOrderStatus.Held;
-                mapping.Message = draft.HoldReason;
-                await SaveMappingAsync(mapping);
-                await _odooLog.WarningAsync($"Order {order.CustomOrderNumber} held: {draft.HoldReason}",
-                    logEventId, entityType: "Order", nopEntityId: order.Id);
-                continue;
-            }
+        if (order.PaymentStatus != PaymentStatus.Paid && !OdooOrderPayloadRules.IsListed(_settings.OnAccountPaymentMethods, order.PaymentMethodSystemName))
+        {
+            await HoldAsync(run, logEventId, order, send, "The order is not paid, and its payment method is not one of the on-account methods on the Odoo Settings page.");
+            return SyncOutcome.Skipped;
+        }
 
+        BuiltOrder built;
+        int? contractVersion = null;
+        try
+        {
+            built = await BuildAsync(run, order);
+            if (built.HoldReasons.Count == 0 && !built.OnlyBranchDestinations)
+                contractVersion = await GetContractVersionAsync(run, logEventId, built.Payload.StoreId);
+        }
+        catch (Exception ex)
+        {
+            // A lookup in nop or Odoo failed: the order is tried again on the retry schedule, not every run
+            send.Attempts++;
+            send.LastAttemptOnUtc = DateTime.UtcNow;
+            await FailAsync(logEventId, order, send, ex, DateTime.UtcNow);
+            return SyncOutcome.Skipped;
+        }
+
+        if (built.HoldReasons.Count > 0)
+        {
+            await HoldAsync(run, logEventId, order, send, string.Join(" ", built.HoldReasons.Distinct()));
+            return SyncOutcome.Skipped;
+        }
+
+        if (!built.OnlyBranchDestinations && !(contractVersion >= OdooOrderPayloadRules.ContractVersionWithDestinations))
+        {
+            await HoldAsync(run, logEventId, order, send,
+                $"Odoo does not report contract version {OdooOrderPayloadRules.ContractVersionWithDestinations}, so only orders delivered to the branch itself are sent.");
+            return SyncOutcome.Skipped;
+        }
+
+        var now = DateTime.UtcNow;
+        send.Attempts++;
+        send.LastAttemptOnUtc = now;
+
+        string json;
+        try
+        {
+            json = await _odooApiService.ImportOrderAsync(built.Payload);
+        }
+        catch (OdooApiException ex) when (OdooOrderPayloadRules.IsRefusal(ex.HttpStatus))
+        {
+            send.State = OdooOrderSendState.Refused;
+            send.Message = ex.Message;
+            send.NextAttemptOnUtc = null;
+            await SaveSendAsync(send);
+
+            await _odooLog.ErrorAsync($"Order {order.CustomOrderNumber} refused by Odoo: {ex.Message}",
+                logEventId, fullMessage: JsonSerializer.Serialize(built.Payload), entityType: "Order", nopEntityId: order.Id);
+            return SyncOutcome.Skipped;
+        }
+        catch (Exception ex)
+        {
+            await FailAsync(logEventId, order, send, ex, now);
+            return SyncOutcome.Skipped;
+        }
+
+        // Odoo took the order: it is sent, whatever its answer turns out to hold
+        send.State = OdooOrderSendState.Sent;
+        send.Message = null;
+        send.NextAttemptOnUtc = null;
+        send.SentOnUtc ??= now;
+        await TryApplyStatusAsync(logEventId, send, json, now);
+        await SaveSendAsync(send);
+
+        await _odooLog.InformationAsync($"Order {order.CustomOrderNumber} → Odoo {send.OdooOrderNames}.",
+            logEventId, entityType: "Order", nopEntityId: order.Id);
+
+        return SyncOutcome.Created;
+    }
+
+    /// <summary>
+    /// Reads one sent order's status and keeps it. An order Odoo no longer has is not sent again on its own: it is
+    /// refused, for an admin to send again from the Orders page if it should be there.
+    /// </summary>
+    /// <returns>Whether the status was read, and what happened.</returns>
+    protected async Task<(bool Read, string Message)> ReadStatusAsync(SendRun run, int? logEventId, OdooOrderSend send)
+    {
+        var now = DateTime.UtcNow;
+        var order = await _orderService.GetOrderByIdAsync(send.NopOrderId);
+
+        if (order == null || !run.OdooStoreByNopStore.TryGetValue(order.StoreId, out var odooStoreId))
+        {
+            send.NextStatusReadOnUtc = null;
+            await SaveSendAsync(send);
+            return (false, "The order no longer exists, or its store is not linked to an Odoo store; its status is no longer read.");
+        }
+
+        string json;
+        try
+        {
+            json = await _odooApiService.GetOrderStatusAsync(odooStoreId, order.CustomOrderNumber);
+        }
+        catch (Exception ex)
+        {
+            send.NextStatusReadOnUtc = now.AddMinutes(30);
+            await SaveSendAsync(send);
+            return (false, $"The status could not be read: {ex.Message}");
+        }
+
+        if (!await TryApplyStatusAsync(logEventId, send, json, now))
+        {
+            await SaveSendAsync(send);
+            return (false, "Odoo's status answer could not be read; it is read again later.");
+        }
+
+        if (JsonSerializer.Deserialize<OdooOrderStatusResponse>(json, JsonOptions)?.Found != true)
+        {
+            // Cancelled and deleted in Odoo on purpose, or the store now points at another Odoo store
+            send.State = OdooOrderSendState.Refused;
+            send.Message = "Odoo no longer has the order (deleted there, or the store is now linked to another Odoo store). Send it again from the Orders page if it should be in Odoo.";
+            send.NextAttemptOnUtc = null;
+            send.NextStatusReadOnUtc = null;
+            await SaveSendAsync(send);
+            return (false, send.Message);
+        }
+
+        await SaveSendAsync(send);
+        return (true, $"Status read: {send.Progress} ({send.OdooOrderNames}).");
+    }
+
+    /// <summary>
+    /// A run's lookups: the Odoo store of each nop store.
+    /// </summary>
+    protected async Task<SendRun> StartRunAsync(bool scheduled) => new()
+    {
+        Scheduled = scheduled,
+        OdooStoreByNopStore = (await _storeMapService.GetNopStoreIdLookupAsync())
+            .ToDictionary(pair => pair.Value, pair => pair.Key)
+    };
+
+    /// <summary>
+    /// The orders a scheduled run sends, oldest first: placed since the automatic send's start and long enough ago for
+    /// their placement to have finished, live, paid or on account. Orders never tried and failed sends that are due
+    /// come first; held orders that are due fill what is left, so orders that stay held never crowd new ones out.
+    /// </summary>
+    protected async Task<IList<int>> GetDueOrderIdsAsync(DateTime nowUtc)
+    {
+        if (_settings.SendOrdersFromUtc is not DateTime fromUtc)
+            return new List<int>();
+
+        var placedBefore = nowUtc - OdooOrderPayloadRules.PlacementSettle;
+        var held = (int)OdooOrderSendState.Held;
+        var failed = (int)OdooOrderSendState.Failed;
+        var paid = (int)PaymentStatus.Paid;
+        var cancelled = (int)OrderStatus.Cancelled;
+        var onAccount = (_settings.OnAccountPaymentMethods ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var sends = _sendRepository.Table;
+
+        var mayGo = _orderRepository.Table
+            .Where(order => !order.Deleted && order.OrderStatusId != cancelled
+                && order.CreatedOnUtc >= fromUtc && order.CreatedOnUtc <= placedBefore
+                && (order.PaymentStatusId == paid || onAccount.Contains(order.PaymentMethodSystemName)));
+
+        var ids = await mayGo
+            .Where(order => !sends.Any(send => send.NopOrderId == order.Id)
+                || sends.Any(send => send.NopOrderId == order.Id && send.StateId == failed && send.NextAttemptOnUtc <= nowUtc))
+            .OrderBy(order => order.CreatedOnUtc)
+            .Select(order => order.Id)
+            .Take(ScheduledBatchSize)
+            .ToListAsync();
+
+        if (ids.Count < ScheduledBatchSize)
+            ids.AddRange(await mayGo
+                .Where(order => sends.Any(send => send.NopOrderId == order.Id && send.StateId == held && send.NextAttemptOnUtc <= nowUtc))
+                .OrderBy(order => order.CreatedOnUtc)
+                .Select(order => order.Id)
+                .Take(ScheduledBatchSize - ids.Count)
+                .ToListAsync());
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Sends the given orders. A scheduled run stops starting new ones when its time is up, so it finishes before
+    /// nop's task request gives up on it; the orders left go on the next run.
+    /// </summary>
+    /// <remarks>Private: <see cref="SyncTally"/> is internal to the plugin.</remarks>
+    private async Task<OrderSyncResult> SendOrdersAsync(SendRun run, int logEventId, IReadOnlyList<int> orderIds, DateTime? stopAtUtc)
+    {
+        var tally = new SyncTally();
+
+        foreach (var orderId in (orderIds ?? Array.Empty<int>()).Distinct())
+        {
+            if (stopAtUtc is DateTime stop && DateTime.UtcNow >= stop)
+                break;
+
+            var outcome = SyncOutcome.Skipped;
             try
             {
-                var outcome = await SendDraftAsync(run, logEventId, order, draft, mapping);
-                anyCreated |= outcome == SyncOutcome.Created;
-                anyConfirmed |= outcome == SyncOutcome.Updated;
+                var order = await _orderService.GetOrderByIdAsync(orderId);
+                if (order == null)
+                    await _odooLog.WarningAsync($"Order {orderId} does not exist.", logEventId, entityType: "Order", nopEntityId: orderId);
+                else
+                    outcome = await SendOrderAsync(run, logEventId, order);
             }
             catch (Exception ex)
             {
-                mapping.Status = OdooOrderStatus.Failed;
-                mapping.Message = ex.Message;
-                await SaveMappingAsync(mapping);
-                await _odooLog.ErrorAsync($"Order {order.CustomOrderNumber}: {ex.Message}",
-                    logEventId, fullMessage: ex.ToString(), entityType: "Order", odooEntityId: mapping.OdooOrderId, nopEntityId: order.Id);
+                await _odooLog.ErrorAsync($"Order {orderId} could not be sent: {ex.Message}",
+                    logEventId, fullMessage: ex.ToString(), entityType: "Order", nopEntityId: orderId);
+            }
+            finally
+            {
+                tally.Add(outcome);
             }
         }
 
-        return anyCreated ? SyncOutcome.Created : anyConfirmed ? SyncOutcome.Updated : SyncOutcome.Skipped;
+        return new OrderSyncResult(tally.Created, tally.Updated, tally.Skipped);
     }
 
     #endregion
@@ -666,23 +981,22 @@ public class OrderSyncService : IOrderSyncService
     #region Listing
 
     /// <summary>
-    /// The orders the Orders page lists with these filters: every order not deleted, and a deleted one while an
-    /// Odoo order of it is still open (it can only be cancelled in Odoo from here).
+    /// The orders the Orders page lists with these filters: every order not deleted, and a deleted one Odoo took
+    /// and has not cancelled (it has to be cancelled there by hand).
     /// </summary>
     protected IQueryable<Order> FilterOrders(int storeId, DateTime? createdFromUtc, DateTime? createdToUtc,
         OdooOrderSyncFilter syncFilter, int paymentStatusId)
     {
-        var pending = (int)OdooOrderStatus.Pending;
-        var created = (int)OdooOrderStatus.Created;
-        var confirmed = (int)OdooOrderStatus.Confirmed;
-        var held = (int)OdooOrderStatus.Held;
-        var failed = (int)OdooOrderStatus.Failed;
+        var held = (int)OdooOrderSendState.Held;
+        var failed = (int)OdooOrderSendState.Failed;
+        var refused = (int)OdooOrderSendState.Refused;
+        var sent = (int)OdooOrderSendState.Sent;
+        var cancelledInOdoo = (int)OdooOrderProgress.Cancelled;
         var orderCancelled = (int)OrderStatus.Cancelled;
 
-        var mappings = _orderMappingRepository.Table;
+        var sends = _sendRepository.Table;
         var query = _orderRepository.Table.Where(order => !order.Deleted
-            || mappings.Any(mapping => mapping.NopOrderId == order.Id && mapping.OdooOrderId != null
-                && (mapping.StatusId == created || mapping.StatusId == confirmed || mapping.StatusId == failed)));
+            || sends.Any(send => send.NopOrderId == order.Id && send.StateId == sent && send.ProgressId != cancelledInOdoo));
 
         if (storeId > 0)
             query = query.Where(order => order.StoreId == storeId);
@@ -693,22 +1007,18 @@ public class OrderSyncService : IOrderSyncService
         if (paymentStatusId > 0)
             query = query.Where(order => order.PaymentStatusId == paymentStatusId);
 
-        // Not sent, sent and needs attention are about live orders: a cancelled or deleted order reads as
-        // "to cancel in Odoo", "cancelled in Odoo" or "not sent (cancelled)", and only All lists the last two
+        // Not sent, sent and needs attention are about live orders; a cancelled or deleted order reads as "to
+        // cancel in Odoo", "cancelled in Odoo" or "not sent (cancelled)", and only All lists the last two
         return syncFilter switch
         {
             OdooOrderSyncFilter.NotSent => query.Where(order => !order.Deleted && order.OrderStatusId != orderCancelled
-                && !mappings.Any(mapping => mapping.NopOrderId == order.Id)),
+                && !sends.Any(send => send.NopOrderId == order.Id)),
             OdooOrderSyncFilter.Sent => query.Where(order => !order.Deleted && order.OrderStatusId != orderCancelled
-                && mappings.Any(mapping => mapping.NopOrderId == order.Id)
-                && !mappings.Any(mapping => mapping.NopOrderId == order.Id && mapping.StatusId != confirmed)),
+                && sends.Any(send => send.NopOrderId == order.Id && send.StateId == sent)),
             OdooOrderSyncFilter.NeedsAttention => query.Where(order => !order.Deleted && order.OrderStatusId != orderCancelled
-                && mappings.Any(mapping => mapping.NopOrderId == order.Id
-                    && (mapping.StatusId == pending || mapping.StatusId == created || mapping.StatusId == held || mapping.StatusId == failed))),
-            // A deleted order can no longer be cancelled in nop, so it counts as cancelled here
+                && sends.Any(send => send.NopOrderId == order.Id && (send.StateId == held || send.StateId == failed || send.StateId == refused))),
             OdooOrderSyncFilter.ToCancel => query.Where(order => (order.Deleted || order.OrderStatusId == orderCancelled)
-                && mappings.Any(mapping => mapping.NopOrderId == order.Id && mapping.OdooOrderId != null
-                    && (mapping.StatusId == created || mapping.StatusId == confirmed || mapping.StatusId == failed))),
+                && sends.Any(send => send.NopOrderId == order.Id && send.StateId == sent && send.ProgressId != cancelledInOdoo)),
             _ => query
         };
     }
@@ -733,127 +1043,93 @@ public class OrderSyncService : IOrderSyncService
     public async Task<IList<int>> GetSendableOrderIdsAsync(int storeId = 0, DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         OdooOrderSyncFilter syncFilter = OdooOrderSyncFilter.All, int paymentStatusId = 0)
     {
-        var confirmed = (int)OdooOrderStatus.Confirmed;
-        var cancelled = (int)OdooOrderStatus.Cancelled;
+        var sent = (int)OdooOrderSendState.Sent;
         var orderCancelled = (int)OrderStatus.Cancelled;
-        var mappings = _orderMappingRepository.Table;
+        var sends = _sendRepository.Table;
 
         return await FilterOrders(storeId, createdFromUtc, createdToUtc, syncFilter, paymentStatusId)
             .Where(order => !order.Deleted && order.OrderStatusId != orderCancelled
-                && (!mappings.Any(mapping => mapping.NopOrderId == order.Id)
-                    || mappings.Any(mapping => mapping.NopOrderId == order.Id && mapping.StatusId != confirmed && mapping.StatusId != cancelled)))
+                && !sends.Any(send => send.NopOrderId == order.Id && send.StateId == sent))
             .OrderBy(order => order.CreatedOnUtc)
             .Select(order => order.Id)
             .ToListAsync();
     }
 
     /// <inheritdoc />
-    public async Task<IList<OdooOrderMapping>> GetMappingsAsync(IList<int> orderIds)
+    public async Task<IList<OdooOrderSend>> GetSendsAsync(IList<int> orderIds)
     {
         if (orderIds == null || orderIds.Count == 0)
-            return new List<OdooOrderMapping>();
+            return new List<OdooOrderSend>();
 
-        return await _orderMappingRepository.Table.Where(mapping => orderIds.Contains(mapping.NopOrderId)).ToListAsync();
+        return await _sendRepository.Table.Where(send => orderIds.Contains(send.NopOrderId)).ToListAsync();
     }
 
     /// <inheritdoc />
-    public async Task<OrderSyncResult> SendOrdersAsync(int logEventId, IReadOnlyList<int> orderIds)
-    {
-        var run = new SendRun
-        {
-            DeliveryProductId = await FindProductByCodeAsync(logEventId, _settings.DeliveryProductCode, "delivery"),
-            FeeProductId = await FindProductByCodeAsync(logEventId, _settings.ExchangeFeeProductCode, "exchange fee")
-        };
-        var tally = new SyncTally();
+    public async Task<OrderSyncResult> SendOrdersAsync(int logEventId, IReadOnlyList<int> orderIds) =>
+        await SendOrdersAsync(await StartRunAsync(scheduled: false), logEventId, orderIds, stopAtUtc: null);
 
-        foreach (var orderId in (orderIds ?? Array.Empty<int>()).Distinct())
+    /// <inheritdoc />
+    public async Task<string> RefreshStatusAsync(int orderId)
+    {
+        var send = await _sendRepository.Table.FirstOrDefaultAsync(row => row.NopOrderId == orderId);
+        if (send?.State != OdooOrderSendState.Sent)
+            return "Odoo has not taken the order, so it has no status to read.";
+
+        return (await ReadStatusAsync(await StartRunAsync(scheduled: false), null, send)).Message;
+    }
+
+    /// <inheritdoc />
+    public async Task RunScheduledAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.OdooUrl) || string.IsNullOrWhiteSpace(_settings.ApiKey))
+            return;
+
+        var now = DateTime.UtcNow;
+        var sent = (int)OdooOrderSendState.Sent;
+
+        var orderIds = _settings.SendOrdersAutomatically ? await GetDueOrderIdsAsync(now) : new List<int>();
+        var dueReads = await _sendRepository.Table
+            .Where(send => send.StateId == sent && send.NextStatusReadOnUtc != null && send.NextStatusReadOnUtc <= now)
+            .OrderBy(send => send.NextStatusReadOnUtc)
+            .Take(ScheduledBatchSize)
+            .ToListAsync();
+
+        // A run with nothing to do leaves no trace in the sync log
+        if (orderIds.Count == 0 && dueReads.Count == 0)
+            return;
+
+        // Finish well before nop's task request gives up: what is left goes on the next run
+        var stopAt = now.Add(ScheduledRunBudget);
+        var logEvent = await _odooLog.CreateLogEventAsync("Order Send (scheduled)", SyncEventType.OrderSend);
+        var run = await StartRunAsync(scheduled: true);
+        var sendResult = new OrderSyncResult(0, 0, 0);
+        int read = 0, notRead = 0;
+
+        try
         {
-            var outcome = SyncOutcome.Skipped;
-            try
+            if (orderIds.Count > 0)
+                sendResult = await SendOrdersAsync(run, logEvent.Id, orderIds.ToList(), stopAt);
+
+            foreach (var send in dueReads)
             {
-                var order = await _orderService.GetOrderByIdAsync(orderId);
-                if (order == null)
-                    await _odooLog.WarningAsync($"Order {orderId} does not exist.", logEventId, entityType: "Order", nopEntityId: orderId);
+                if (DateTime.UtcNow >= stopAt)
+                    break;
+
+                var (ok, message) = await ReadStatusAsync(run, logEvent.Id, send);
+                if (ok)
+                    read++;
                 else
-                    outcome = await SendOrderAsync(run, logEventId, order);
-            }
-            catch (Exception ex)
-            {
-                await _odooLog.ErrorAsync($"Order {orderId} could not be sent: {ex.Message}",
-                    logEventId, fullMessage: ex.ToString(), entityType: "Order", nopEntityId: orderId);
-            }
-            finally
-            {
-                tally.Add(outcome);
+                {
+                    notRead++;
+                    await _odooLog.WarningAsync($"Order {send.NopOrderId}: {message}", logEvent.Id, entityType: "Order", nopEntityId: send.NopOrderId);
+                }
             }
         }
-
-        return new OrderSyncResult(tally.Created, tally.Updated, tally.Skipped);
-    }
-
-    /// <inheritdoc />
-    public async Task<OrderSyncResult> CancelOrdersAsync(int logEventId, IReadOnlyList<int> orderIds)
-    {
-        var open = new[] { (int)OdooOrderStatus.Created, (int)OdooOrderStatus.Confirmed, (int)OdooOrderStatus.Failed };
-        var tally = new SyncTally();
-
-        foreach (var orderId in (orderIds ?? Array.Empty<int>()).Distinct())
+        finally
         {
-            var outcome = SyncOutcome.Skipped;
-            try
-            {
-                var order = await _orderService.GetOrderByIdAsync(orderId);
-                if (order == null || (order.OrderStatus != OrderStatus.Cancelled && !order.Deleted))
-                {
-                    await _odooLog.WarningAsync($"Order {order?.CustomOrderNumber ?? orderId.ToString()} is neither cancelled nor deleted in nop; its Odoo orders are left alone.",
-                        logEventId, entityType: "Order", nopEntityId: orderId);
-                    continue;
-                }
-
-                var mappings = await _orderMappingRepository.Table
-                    .Where(mapping => mapping.NopOrderId == orderId && mapping.OdooOrderId != null && open.Contains(mapping.StatusId))
-                    .ToListAsync();
-
-                foreach (var mapping in mappings)
-                {
-                    try
-                    {
-                        await _odooApiService.CancelSaleOrderAsync(mapping.OdooOrderId.Value);
-
-                        // Odoo can answer with a confirmation step instead of cancelling: read the state back.
-                        // An order that no longer exists in Odoo needs no cancelling.
-                        var after = await _odooApiService.GetSaleOrderAsync(mapping.OdooOrderId.Value);
-                        if (after != null && after.State != "cancel")
-                            throw new OdooApiException($"its state is still '{after.State}'.");
-
-                        mapping.Status = OdooOrderStatus.Cancelled;
-                        mapping.Message = null;
-                        await SaveMappingAsync(mapping);
-                        await _odooLog.InformationAsync($"Order {order.CustomOrderNumber}: Odoo {mapping.OdooOrderName ?? mapping.OdooOrderId.ToString()} cancelled.",
-                            logEventId, entityType: "Order", odooEntityId: mapping.OdooOrderId, nopEntityId: orderId);
-                        outcome = SyncOutcome.Updated;
-                    }
-                    catch (Exception ex)
-                    {
-                        mapping.Message = $"Odoo refused the cancellation: {ex.Message}";
-                        await SaveMappingAsync(mapping);
-                        await _odooLog.ErrorAsync($"Order {order.CustomOrderNumber}: {mapping.Message}",
-                            logEventId, fullMessage: ex.ToString(), entityType: "Order", odooEntityId: mapping.OdooOrderId, nopEntityId: orderId);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                await _odooLog.ErrorAsync($"Order {orderId} could not be cancelled in Odoo: {ex.Message}",
-                    logEventId, fullMessage: ex.ToString(), entityType: "Order", nopEntityId: orderId);
-            }
-            finally
-            {
-                tally.Add(outcome);
-            }
+            await _odooLog.CompleteLogEventAsync(logEvent.Id, sendResult.Created, sendResult.Updated + read,
+                sendResult.Skipped + notRead, sendResult.Processed + read + notRead);
         }
-
-        return new OrderSyncResult(tally.Created, tally.Updated, tally.Skipped);
     }
 
     #endregion

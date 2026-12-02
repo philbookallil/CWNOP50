@@ -11,7 +11,7 @@
      data-send-url="@Url.Action("SendOrder", "OdooAdmin")"
      data-send-selected-url="@Url.Action("SendSelectedOrders", "OdooAdmin")"
      data-send-all-url="@Url.Action("SendAllOrders", "OdooAdmin")"
-     data-cancel-url="@Url.Action("CancelOrder", "OdooAdmin")"
+     data-refresh-url="@Url.Action("RefreshOrderStatus", "OdooAdmin")"
      data-nothing-selected="@T("Admin.Common.Alert.NothingSelected")"
      style="display: none;"></div>
 
@@ -21,10 +21,10 @@
     </h1>
     <div class="float-right">
         <button type="button" id="odoo-send-selected" class="btn btn-primary">
-            <i class="fas fa-paper-plane"></i> Sync selected
+            <i class="fas fa-paper-plane"></i> Send selected
         </button>
         <button type="button" id="odoo-send-all" class="btn btn-info ml-1">
-            <i class="fas fa-paper-plane"></i> Sync all listed
+            <i class="fas fa-paper-plane"></i> Send all listed
         </button>
     </div>
 </div>
@@ -89,9 +89,10 @@
                 <div class="card card-default">
                     <div class="card-body">
                         <p class="text-muted">
-                            Every order, sent to Odoo or not. <em>Sync all listed</em> sends the orders the filters list, on every page,
-                            that are not yet sent; orders already sent, cancelled or deleted are left out. A run happens in the background:
-                            follow it on the Sync Log page, then search again to refresh this list.
+                            Every order, sent to Odoo or not. <em>Send all listed</em> sends the orders the filters list, on every page,
+                            that Odoo has not taken; orders already sent, cancelled or deleted are left out. A send happens in the background:
+                            follow it on the Sync Log page, then search again to refresh this list. Odoo cannot be asked to cancel an order:
+                            one cancelled in nop after Odoo took it is listed as <em>To cancel in Odoo</em>, to be cancelled there by hand.
                         </p>
                         @await Html.PartialAsync("Table", new DataTablesModel
                         {
@@ -126,7 +127,7 @@
                                 new ColumnProperty(nameof(OdooOrderModel.PaymentStatus)) { Title = "Payment", Width = "90" },
                                 new ColumnProperty(nameof(OdooOrderModel.OdooStatus))
                                 {
-                                    Title = "Odoo sync",
+                                    Title = "Odoo",
                                     Width = "200",
                                     Render = new RenderCustom("renderOdooSyncStatus")
                                 },
@@ -147,5 +148,3 @@
         </div>
     </div>
 </section>
-
-<nop-action-confirmation asp-button-id="odoo-cancel-order" asp-additional-confirm="Integration.Odoo.Orders.CancelConfirm" />

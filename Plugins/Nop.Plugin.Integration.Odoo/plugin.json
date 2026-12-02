@@ -2,11 +2,11 @@
   "Group": "Integration",
   "FriendlyName": "Odoo Integration",
   "SystemName": "Integration.Odoo",
-  "Version": "2026_12_01_DATA_1.9",
+  "Version": "2026_12_02_DATA_2.0",
   "SupportedVersions": [ "5.00" ],
   "Author": "Total Image Group",
   "DisplayOrder": 1,
   "DependsOnSystemNames": [ "CW.Core" ],
   "FileName": "Nop.Plugin.Integration.Odoo.dll",
-  "Description": "Connects NopCommerce to Odoo (19 and later; the client runs Odoo 20) via the JSON-2 API. Synchronises stores, departments, branches and products (variants, attributes, images) from Odoo, and sends orders to Odoo as sale orders."
+  "Description": "Connects NopCommerce to Odoo (19 and later; the client runs Odoo 20) via the JSON-2 API. Synchronises stores, departments, branches and products (variants, attributes, images) from Odoo, and sends orders to the Odoo eStore addon, reading their status back."
 }

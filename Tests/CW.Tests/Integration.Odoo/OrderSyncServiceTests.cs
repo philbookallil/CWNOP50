@@ -1,21 +1,27 @@
+using System.Reflection;
+using System.Text.Json;
 using AwesomeAssertions;
 using Moq;
 using Nop.Core;
 using Nop.Core.Domain.Catalog;
+using Nop.Core.Domain.Common;
+using Nop.Core.Domain.Directory;
 using Nop.Core.Domain.Orders;
+using Nop.Core.Domain.Payments;
 using Nop.Data;
 using Nop.Plugin.CW.Core.Domain.Branches;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
+using Nop.Plugin.CW.Core.Domain.Orders;
+using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Orders;
-using Nop.Plugin.CW.Core.Domain.Orders;
 using Nop.Plugin.Integration.Odoo;
 using Nop.Plugin.Integration.Odoo.Domain;
-using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Plugin.Integration.Odoo.Services;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
+using Nop.Services.Customers;
 using Nop.Services.Directory;
 using Nop.Services.Orders;
 using NUnit.Framework;
@@ -23,273 +29,507 @@ using NUnit.Framework;
 namespace CW.Tests.Integration.Odoo;
 
 /// <summary>
-/// The rules of the order send that protect against a second Odoo order and against a status nop only assumed:
-/// what is held, what a retry does, and that confirmed and cancelled are Odoo's word, not ours. Odoo is a fake
-/// with one sale order (id 900) whose state the tests drive; a plain order with one line is sent.
+/// The order send through the addon's import, against a fake Odoo: what each kind of order sends (its destinations,
+/// their kind, the lines' branch), what holds it, what Odoo's answers do to it (refused, failed, taken), and that an
+/// order Odoo took is never sent again. Store 5 is Odoo store 2; branch 1 is Odoo contact 26, and the address the
+/// branch sync maintains for it is 15.
 /// </summary>
 [TestFixture]
 public class OrderSyncServiceTests
 {
     #region Utilities
 
-    private const int OdooOrderId = 900;
+    private const int OrderId = 5;
+    private const int MaintainedAddressId = 15;
 
-    private List<OdooOrderMapping> _mappings = null!;
-    private Mock<IOdooApiService> _odoo = null!;
-    private Mock<IBranchService> _branches = null!;
-    private Mock<ICWOrderService> _cwOrders = null!;
-    private IDictionary<string, object>? _sentValues;
+    private List<OdooOrderSend> _sends = null!;
+    private List<OrderItem> _items = null!;
+    private List<OrderShipping> _shippings = null!;
+    private Dictionary<int, PackNameOrderItem> _snapshots = null!;
+    private Dictionary<int, Address> _addresses = null!;
     private Order _order = null!;
-    private Product _product = null!;
+    private Mock<IOdooApiService> _odoo = null!;
+    private Mock<ICWOrderService> _cwOrders = null!;
+    private Mock<IOrderApprovalService> _approvals = null!;
+    private Mock<IExchangeService> _exchanges = null!;
+    private Mock<IOdooLogService> _log = null!;
+    private OdooSettings _settings = null!;
+    private OdooImportPayload? _sent;
+    private string _statusAnswer = null!;
+    private Exception? _importError;
     private OrderSyncService _service = null!;
 
-    // The fake Odoo order
-    private string _odooState = null!;
-    private decimal _odooUntaxed;
-    private bool _confirmWorks;
-    private bool _cancelWorks;
-    private string? _confirmError;
+    private static string Answer(int? contractVersion = null, bool found = true) => JsonSerializer.Serialize(new
+    {
+        order_number = "1042",
+        found,
+        contract_version = contractVersion,
+        branches = found ? new[] { new { branch_id = 26, sale_order = "S00231", state = "sale", delivery_status = "pending", destination = "D1" } } : Array.Empty<object>(),
+        invoices = Array.Empty<object>()
+    });
 
     [SetUp]
     public void SetUp()
     {
-        _mappings = new List<OdooOrderMapping>();
-        _odooState = "draft";
-        _odooUntaxed = 60m;
-        _confirmWorks = true;
-        _cancelWorks = true;
-        _confirmError = null;
+        _sends = new List<OdooOrderSend>();
+        _sent = null;
+        _importError = null;
+        _statusAnswer = Answer(contractVersion: 2, found: false);
+        _settings = new OdooSettings { OdooUrl = "https://odoo.test", ApiKey = "key" };
 
-        _order = new Order { Id = 5, CustomOrderNumber = "1042", CustomerId = 9, OrderStatus = OrderStatus.Processing, PickupInStore = true };
-        _product = new Product { Id = 3, Name = "Polo", ManufacturerPartNumber = "ODOO_77" };
-        var items = new List<OrderItem> { new() { Id = 50, OrderId = 5, ProductId = 3, Quantity = 2, PriceExclTax = 60m } };
+        _order = new Order
+        {
+            Id = OrderId, CustomOrderNumber = "1042", StoreId = 5, CustomerId = 9, OrderStatus = OrderStatus.Processing,
+            PaymentStatus = PaymentStatus.Paid, ShippingAddressId = 101, OrderShippingExclTax = 10m, ShippingMethod = "Standard"
+        };
+        _items = new List<OrderItem> { new() { Id = 50, OrderId = OrderId, ProductId = 3, Quantity = 2, PriceExclTax = 60m } };
+        _shippings = new List<OrderShipping>();
+        _snapshots = new Dictionary<int, PackNameOrderItem>();
+        _addresses = new Dictionary<int, Address>
+        {
+            [MaintainedAddressId] = new() { Id = MaintainedAddressId, Address1 = "10 Junior Campus Rd", City = "Sydney", ZipPostalCode = "2000", CountryId = 13 },
+            [101] = new() { Id = 101, Address1 = "10 Junior Campus Rd", City = "Sydney", ZipPostalCode = "2000", CountryId = 13 },
+            [102] = new() { Id = 102, FirstName = "James", LastName = "Pan", Address1 = "14 Hill St", City = "Springfield", ZipPostalCode = "4000", CountryId = 13 }
+        };
 
-        var mappingRepository = new Mock<IRepository<OdooOrderMapping>>();
-        mappingRepository.Setup(repository => repository.Table).Returns(() => _mappings.AsQueryable());
-        mappingRepository.Setup(repository => repository.InsertAsync(It.IsAny<OdooOrderMapping>(), It.IsAny<bool>()))
-            .Returns((OdooOrderMapping mapping, bool _) =>
+        var sendRepository = new Mock<IRepository<OdooOrderSend>>();
+        sendRepository.Setup(repository => repository.Table).Returns(() => _sends.AsQueryable());
+        sendRepository.Setup(repository => repository.InsertAsync(It.IsAny<OdooOrderSend>(), It.IsAny<bool>()))
+            .Returns((OdooOrderSend send, bool _) =>
             {
-                mapping.Id = _mappings.Count + 1;
-                _mappings.Add(mapping);
+                send.Id = _sends.Count + 1;
+                _sends.Add(send);
                 return Task.CompletedTask;
             });
 
+        var orderRepository = new Mock<IRepository<Order>>();
+        orderRepository.Setup(repository => repository.Table).Returns(() => new[] { _order }.AsQueryable());
+
         var orders = new Mock<IOrderService>();
-        orders.Setup(service => service.GetOrderByIdAsync(5)).ReturnsAsync(() => _order);
-        orders.Setup(service => service.GetOrderItemsAsync(5, null, null, 0)).ReturnsAsync(items);
+        orders.Setup(service => service.GetOrderByIdAsync(OrderId)).ReturnsAsync(() => _order);
+        orders.Setup(service => service.GetOrderItemsAsync(OrderId, null, null, 0)).ReturnsAsync(() => _items);
 
         var products = new Mock<IProductService>();
-        products.Setup(service => service.GetProductByIdAsync(3)).ReturnsAsync(() => _product);
+        products.Setup(service => service.GetProductByIdAsync(3)).ReturnsAsync(new Product { Id = 3, Name = "Polo", ManufacturerPartNumber = "ODOO_77" });
 
         var genericAttributes = new Mock<IGenericAttributeService>();
-        genericAttributes
-            .Setup(service => service.GetAttributeAsync<int>(It.IsAny<BaseEntity>(), OdooConstants.ProductVariantIdAttribute, 0, 0))
-            .ReturnsAsync(61);
+        genericAttributes.Setup(service => service.GetAttributeAsync<int>(It.IsAny<Product>(), OdooConstants.ProductVariantIdAttribute, 0, 0))
+            .ReturnsAsync(812);
+        genericAttributes.Setup(service => service.GetAttributeAsync<int>(It.IsAny<Branch>(), OdooConstants.BranchAddressIdAttribute, 0, 0))
+            .ReturnsAsync(MaintainedAddressId);
 
-        _branches = new Mock<IBranchService>();
-        _branches.Setup(service => service.GetBranchByCustomerIdAsync(9))
-            .ReturnsAsync(new Branch { Id = 1, Name = "Head Office", CardCode = "31" });
+        var branch = new Branch { Id = 1, Name = "Junior Campus", CardCode = "26" };
+        var branches = new Mock<IBranchService>();
+        branches.Setup(service => service.GetBranchByCustomerIdAsync(9)).ReturnsAsync(branch);
+        branches.Setup(service => service.GetBranchByIdAsync(1)).ReturnsAsync(branch);
 
-        var exchanges = new Mock<IExchangeService>();
-        exchanges.Setup(service => service.GetReturnRequestItemsForOrderItemsAsync(It.IsAny<int[]>()))
-            .ReturnsAsync(new List<ReturnRequestItem>());
+        var addresses = new Mock<IAddressService>();
+        addresses.Setup(service => service.GetAddressByIdAsync(It.IsAny<int>()))
+            .ReturnsAsync((int id) => _addresses.TryGetValue(id, out var address) ? address : null);
+
+        var countries = new Mock<ICountryService>();
+        countries.Setup(service => service.GetCountryByIdAsync(13)).ReturnsAsync(new Country { Id = 13, TwoLetterIsoCode = "au" });
 
         _cwOrders = new Mock<ICWOrderService>();
+        _cwOrders.Setup(service => service.IsPackNameOrderAsync(OrderId)).ReturnsAsync(() => _shippings.Count > 0);
+        _cwOrders.Setup(service => service.GetOrderShippingAsync(OrderId)).ReturnsAsync(() => _shippings);
+        _cwOrders.Setup(service => service.GetPackNameOrderItemAsync(It.IsAny<int>()))
+            .ReturnsAsync((int id) => _snapshots.TryGetValue(id, out var snapshot) ? snapshot : null);
 
-        _sentValues = null;
+        _exchanges = new Mock<IExchangeService>();
+        _exchanges.Setup(service => service.GetReturnRequestItemsForOrderItemsAsync(It.IsAny<int[]>())).ReturnsAsync(new List<ReturnRequestItem>());
+
+        _approvals = new Mock<IOrderApprovalService>();
+
+        var storeMap = new Mock<IOdooStoreMapService>();
+        storeMap.Setup(service => service.GetNopStoreIdLookupAsync()).ReturnsAsync(new Dictionary<int, int> { [2] = 5 });
+
         _odoo = new Mock<IOdooApiService>();
-        _odoo.Setup(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>()))
-            .Callback((IDictionary<string, object> values) => _sentValues = values)
-            .ReturnsAsync(OdooOrderId);
-        _odoo.Setup(api => api.GetSaleOrderAsync(OdooOrderId))
-            .ReturnsAsync(() => new OdooSaleOrderResponse { Id = OdooOrderId, Name = "S00900", State = _odooState, AmountUntaxed = _odooUntaxed });
-        _odoo.Setup(api => api.ConfirmSaleOrderAsync(OdooOrderId)).Returns(() =>
-        {
-            if (_confirmError != null)
-                throw new OdooApiException(_confirmError);
-            if (_confirmWorks)
-                _odooState = "sale";
-            return Task.CompletedTask;
-        });
-        _odoo.Setup(api => api.CancelSaleOrderAsync(OdooOrderId)).Returns(() =>
-        {
-            if (_cancelWorks)
-                _odooState = "cancel";
-            return Task.CompletedTask;
-        });
+        _odoo.Setup(api => api.GetOrderStatusAsync(2, It.IsAny<string>())).ReturnsAsync(() => _statusAnswer);
+        _odoo.Setup(api => api.ImportOrderAsync(It.IsAny<OdooImportPayload>()))
+            .Returns((OdooImportPayload payload) =>
+            {
+                _sent = payload;
+                return _importError != null ? Task.FromException<string>(_importError) : Task.FromResult(Answer());
+            });
 
-        _service = new OrderSyncService(
-            Mock.Of<IAddressService>(),
-            _branches.Object,
-            Mock.Of<ICountryService>(),
-            _cwOrders.Object,
-            exchanges.Object,
-            genericAttributes.Object,
-            _odoo.Object,
-            Mock.Of<IOdooLogService>(),
-            orders.Object,
-            Mock.Of<IProductAttributeParser>(),
-            products.Object,
-            mappingRepository.Object,
-            Mock.Of<IRepository<Order>>(),
-            Mock.Of<IStateProvinceService>(),
-            new OdooSettings());
+        _service = new OrderSyncService(addresses.Object, branches.Object, countries.Object, new Mock<ICustomerService>().Object,
+            _cwOrders.Object, _exchanges.Object, genericAttributes.Object, _odoo.Object, (_log = new Mock<IOdooLogService>()).Object,
+            storeMap.Object, _approvals.Object, orders.Object, new Mock<IProductAttributeParser>().Object, products.Object,
+            sendRepository.Object, orderRepository.Object, new Mock<IStateProvinceService>().Object, _settings);
     }
 
-    private Task<OrderSyncResult> SendAsync() => _service.SendOrdersAsync(1, new[] { 5 });
+    private async Task<OdooOrderSend> SendAsync()
+    {
+        await _service.SendOrdersAsync(1, new[] { OrderId });
 
-    private OdooOrderMapping Mapping => _mappings.Single();
+        return _sends.Single();
+    }
+
+    /// <summary>
+    /// The orders a scheduled run at the given time would send
+    /// </summary>
+    private async Task<IList<int>> DueOrderIdsAsync(DateTime nowUtc)
+    {
+        var due = typeof(OrderSyncService).GetMethod("GetDueOrderIdsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        return await (Task<IList<int>>)due.Invoke(_service, [nowUtc])!;
+    }
+
+    /// <summary>
+    /// Makes the order a packname order: one line per packname, each packname's shipping row with its source.
+    /// </summary>
+    private void PackNames(params (int PackNameId, string Name, int AddressId, DeliveryAddressSource Source, int SourceAddressId, decimal Shipping)[] packNames)
+    {
+        _items.Clear();
+        foreach (var (packNameId, name, addressId, source, sourceAddressId, shipping) in packNames)
+        {
+            var itemId = 50 + packNameId;
+            _items.Add(new OrderItem { Id = itemId, OrderId = OrderId, ProductId = 3, Quantity = 1, PriceExclTax = 30m });
+            _snapshots[itemId] = new PackNameOrderItem { OrderItemId = itemId, PackNameId = packNameId, PackName = name, BranchId = 1, Department = "Science", POEntry = "PO-1" };
+            _shippings.Add(new OrderShipping
+            {
+                OrderId = OrderId, PackNameId = packNameId, ShippingAddressId = addressId, ShippingMethod = "Standard",
+                ShippingExclTax = shipping, DeliveryAddressSource = source, SourceAddressId = sourceAddressId
+            });
+        }
+    }
 
     #endregion
 
     [Test]
-    public async Task A_sendable_order_is_created_confirmed_and_recorded()
+    public async Task A_plain_order_to_its_branch_own_address_goes_as_kind_A_without_a_contract_version()
     {
-        IDictionary<string, object>? sent = null;
-        _odoo.Setup(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>()))
-            .Callback((IDictionary<string, object> values) => sent = values)
-            .ReturnsAsync(OdooOrderId);
+        _statusAnswer = Answer(found: false);
 
-        var result = await SendAsync();
+        var send = await SendAsync();
 
-        result.Should().Be(new OrderSyncResult(Created: 1, Updated: 0, Skipped: 0));
-        Mapping.Status.Should().Be(OdooOrderStatus.Confirmed);
-        Mapping.OdooOrderId.Should().Be(OdooOrderId);
-        Mapping.OdooOrderName.Should().Be("S00900");
-        Mapping.Message.Should().BeNull();
-
-        sent.Should().NotBeNull();
-        sent!["origin"].Should().Be("nop 1042");
-        sent["partner_id"].Should().Be(31);
-        // A pickup ships to the company itself
-        sent["partner_shipping_id"].Should().Be(31);
+        send.State.Should().Be(OdooOrderSendState.Sent);
+        send.OdooOrderNames.Should().Be("S00231");
+        send.NextStatusReadOnUtc.Should().NotBeNull();
+        _sent!.StoreId.Should().Be(2);
+        _sent.Destinations.Should().ContainSingle();
+        _sent.Destinations[0].Kind.Should().Be("A");
+        _sent.Destinations[0].Address.Should().BeNull();
+        _sent.Destinations[0].Shipping!.Charge.Should().Be(10m);
+        _sent.Lines.Should().ContainSingle();
+        _sent.Lines[0].Should().BeEquivalentTo(new { LineId = (int?)50, ProductId = 812, Quantity = 2, BranchId = 26, Destination = "D101", UnitPrice = 30m });
     }
 
     [Test]
-    public async Task An_order_Odoo_already_has_under_its_origin_is_not_created_again()
+    public async Task A_plain_order_to_another_address_is_held_as_kind_E()
     {
-        _odooState = "sale";
-        _odoo.Setup(api => api.FindSaleOrderByOriginAsync("nop 1042"))
-            .ReturnsAsync(new OdooSaleOrderResponse { Id = OdooOrderId, Name = "S00900", State = "sale", AmountUntaxed = 60m });
+        _order.ShippingAddressId = 102;
 
-        var result = await SendAsync();
+        var send = await SendAsync();
 
-        result.Should().Be(new OrderSyncResult(Created: 0, Updated: 1, Skipped: 0));
-        Mapping.Status.Should().Be(OdooOrderStatus.Confirmed);
-        Mapping.OdooOrderId.Should().Be(OdooOrderId);
-        _odoo.Verify(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>()), Times.Never);
-        _odoo.Verify(api => api.ConfirmSaleOrderAsync(It.IsAny<int>()), Times.Never);
+        send.State.Should().Be(OdooOrderSendState.Held);
+        send.Message.Should().Contain("kind E");
+        _sent.Should().BeNull();
     }
 
     [Test]
-    public async Task A_failed_confirmation_keeps_the_Odoo_id_and_the_next_send_confirms_without_creating()
+    public async Task A_pickup_needs_contract_version_2()
     {
-        _confirmError = "Not enough stock";
+        _order.PickupInStore = true;
+        _statusAnswer = Answer(found: false);
+
+        (await SendAsync()).Message.Should().Contain("contract version 2");
+        _sent.Should().BeNull();
+
+        _sends.Clear();
+        _statusAnswer = Answer(contractVersion: 2, found: false);
+
+        (await SendAsync()).State.Should().Be(OdooOrderSendState.Sent);
+        _sent!.Destinations[0].Should().BeEquivalentTo(new { Key = "P", Kind = "P" });
+        _sent.Destinations[0].Shipping.Should().BeNull();
+    }
+
+    [Test]
+    public async Task Packnames_sharing_an_address_share_one_destination_and_add_up_its_shipping()
+    {
+        PackNames((28, "James Pan", 102, DeliveryAddressSource.PackName, 900, 5m),
+            (29, "Brenda Lindgren", 102, DeliveryAddressSource.PackName, 900, 4.95m));
 
         await SendAsync();
 
-        Mapping.Status.Should().Be(OdooOrderStatus.Failed);
-        Mapping.Message.Should().Be("Not enough stock");
-        Mapping.OdooOrderId.Should().Be(OdooOrderId);
-
-        _confirmError = null;
-        var result = await SendAsync();
-
-        result.Should().Be(new OrderSyncResult(Created: 0, Updated: 1, Skipped: 0));
-        Mapping.Status.Should().Be(OdooOrderStatus.Confirmed);
-        _odoo.Verify(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>()), Times.Once);
+        _sent!.Destinations.Should().ContainSingle();
+        var destination = _sent.Destinations[0];
+        destination.Should().BeEquivalentTo(new { Key = "D102", Kind = "C" }, options => options.ExcludingMissingMembers());
+        destination.PackNames!.Select(packName => (packName.Ref, packName.Name))
+            .Should().Equal(("PN-28", "James Pan"), ("PN-29", "Brenda Lindgren"));
+        destination.Address!.Should().BeEquivalentTo(new { Name = "James Pan", Street = "14 Hill St", CountryCode = "AU" }, options => options.ExcludingMissingMembers());
+        destination.Shipping!.Charge.Should().Be(9.95m);
+        _sent.Lines.Select(line => line.PackName).Should().Equal("James Pan", "Brenda Lindgren");
+        _sent.Lines.Should().AllSatisfy(line =>
+        {
+            line.Destination.Should().Be("D102");
+            line.BranchId.Should().Be(26);
+            line.PoNumber.Should().Be("PO-1");
+            line.Department.Should().Be("Science");
+            line.UnitPrice.Should().Be(30m);
+        });
     }
 
     [Test]
-    public async Task An_order_Odoo_leaves_as_a_quotation_is_failed_not_confirmed()
+    public async Task A_packname_at_the_branch_maintained_address_is_kind_A_and_the_others_need_version_2()
     {
-        _confirmWorks = false;
+        PackNames((28, "James Pan", 101, DeliveryAddressSource.Branch, MaintainedAddressId, 5m),
+            (29, "Brenda Lindgren", 102, DeliveryAddressSource.Branch, 16, 5m));
+        _statusAnswer = Answer(found: false);
+
+        var send = await SendAsync();
+
+        send.State.Should().Be(OdooOrderSendState.Held);
+        send.Message.Should().Contain("contract version 2");
+
+        _sends.Clear();
+        _statusAnswer = Answer(contractVersion: 2, found: false);
+        await SendAsync();
+
+        _sent!.Destinations.Select(destination => (destination.Key, destination.Kind)).Should().Equal(("D101", "A"), ("D102", "B"));
+        _sent.Destinations[0].PackNames!.Single().Ref.Should().BeNull("only kinds C and D carry the packname's ref");
+    }
+
+    [Test]
+    public async Task A_destination_whose_address_source_is_not_recorded_is_held()
+    {
+        PackNames((28, "James Pan", 102, DeliveryAddressSource.None, 0, 5m));
+
+        (await SendAsync()).Message.Should().Contain("not recorded");
+        _sent.Should().BeNull();
+    }
+
+    [Test]
+    public async Task An_order_held_for_approval_or_not_paid_is_held_and_not_sent()
+    {
+        _approvals.Setup(service => service.IsOrderHeldAsync(OrderId)).ReturnsAsync(true);
+        (await SendAsync()).Message.Should().Contain("approval");
+
+        _sends.Clear();
+        _approvals.Setup(service => service.IsOrderHeldAsync(OrderId)).ReturnsAsync(false);
+        _order.PaymentStatus = PaymentStatus.Pending;
+        _order.PaymentMethodSystemName = "Payments.PayPalCommerce";
+        (await SendAsync()).Message.Should().Contain("not paid");
+
+        _sent.Should().BeNull();
+    }
+
+    [Test]
+    public async Task An_unpaid_order_on_an_on_account_method_is_sent()
+    {
+        _order.PaymentStatus = PaymentStatus.Pending;
+        _order.PaymentMethodSystemName = "Payments.CheckMoneyOrder";
+
+        (await SendAsync()).State.Should().Be(OdooOrderSendState.Sent);
+    }
+
+    [Test]
+    public async Task A_4xx_answer_is_refused_and_a_5xx_or_no_answer_is_tried_again_later()
+    {
+        _importError = new OdooApiException("Line 50: product not on the store", 422);
+        var send = await SendAsync();
+        send.State.Should().Be(OdooOrderSendState.Refused);
+        send.Message.Should().Be("Line 50: product not on the store");
+        send.NextAttemptOnUtc.Should().BeNull();
+
+        _importError = new OdooApiException("Server error", 500);
+        send = await SendAsync();
+        send.State.Should().Be(OdooOrderSendState.Failed);
+        send.Attempts.Should().Be(2);
+        send.NextAttemptOnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(10));
+
+        _importError = new HttpRequestException("No route to host");
+        (await SendAsync()).State.Should().Be(OdooOrderSendState.Failed);
+    }
+
+    [Test]
+    public async Task An_order_Odoo_took_is_never_sent_again()
+    {
+        await SendAsync();
+        _sent = null;
+
+        (await SendAsync()).State.Should().Be(OdooOrderSendState.Sent);
+        _sent.Should().BeNull();
+        _odoo.Verify(api => api.ImportOrderAsync(It.IsAny<OdooImportPayload>()), Times.Once);
+    }
+
+    [Test]
+    public async Task A_line_not_linked_to_an_Odoo_variant_holds_the_order()
+    {
+        _items[0].ProductId = 4;
+
+        (await SendAsync()).Message.Should().Contain("not linked to an Odoo product variant");
+    }
+
+    [Test]
+    public async Task A_status_read_of_an_order_Odoo_no_longer_has_leaves_the_resend_to_an_admin()
+    {
+        await SendAsync();
+        _statusAnswer = Answer(found: false);
+
+        var message = await _service.RefreshStatusAsync(OrderId);
+
+        var send = _sends.Single();
+        send.State.Should().Be(OdooOrderSendState.Refused, "an order Odoo deleted on purpose must not come back on its own");
+        send.NextAttemptOnUtc.Should().BeNull();
+        send.NextStatusReadOnUtc.Should().BeNull();
+        message.Should().Contain("no longer has the order");
+    }
+
+    [Test]
+    public async Task An_order_placed_moments_ago_or_without_its_number_waits()
+    {
+        _order.CreatedOnUtc = DateTime.UtcNow.AddMinutes(-1);
+        (await SendAsync()).Message.Should().Contain("placed moments ago");
+
+        _sends.Clear();
+        _order.CreatedOnUtc = DateTime.UtcNow.AddHours(-1);
+        _order.CustomOrderNumber = string.Empty;
+        (await SendAsync()).Message.Should().Contain("placed moments ago");
+
+        _sent.Should().BeNull();
+    }
+
+    [Test]
+    public async Task An_order_held_for_its_placement_is_due_again_once_the_placement_has_had_its_time()
+    {
+        _order.CreatedOnUtc = DateTime.UtcNow.AddMinutes(-1);
+
+        (await SendAsync()).NextAttemptOnUtc.Should().Be(_order.CreatedOnUtc + OdooOrderPayloadRules.PlacementSettle,
+            "the scheduled task takes it on its first run after five minutes, not half an hour later");
+    }
+
+    [Test]
+    public async Task An_old_order_without_its_number_is_checked_again_as_any_other_hold()
+    {
+        _order.CreatedOnUtc = DateTime.UtcNow.AddHours(-1);
+        _order.CustomOrderNumber = string.Empty;
+
+        (await SendAsync()).NextAttemptOnUtc.Should().BeCloseTo(DateTime.UtcNow.AddMinutes(30), TimeSpan.FromMinutes(1),
+            "its placement time has passed, so waiting for it would recheck the order on every run");
+    }
+
+    [Test]
+    public async Task A_placement_hold_is_taken_by_the_first_scheduled_run_after_five_minutes()
+    {
+        _settings.SendOrdersFromUtc = DateTime.UtcNow.AddHours(-1);
+        _order.CreatedOnUtc = DateTime.UtcNow.AddMinutes(-1);
+        await SendAsync();
+
+        var settled = _order.CreatedOnUtc + OdooOrderPayloadRules.PlacementSettle;
+
+        (await DueOrderIdsAsync(settled.AddMinutes(-1))).Should().BeEmpty("its placement has not had its time");
+        (await DueOrderIdsAsync(settled.AddSeconds(1))).Should().Equal(new[] { OrderId }, "the hold ended; it does not wait the half-hour back-off");
+    }
+
+    [Test]
+    public async Task An_answer_that_cannot_be_read_still_counts_as_sent()
+    {
+        _odoo.Setup(api => api.ImportOrderAsync(It.IsAny<OdooImportPayload>()))
+            .ReturnsAsync("{\"found\":true,\"branches\":[{\"sale_order\":12}],\"invoices\":false}");
+
+        var send = await SendAsync();
+
+        send.State.Should().Be(OdooOrderSendState.Sent, "Odoo took the order; sending it again would change nothing");
+        send.StatusJson.Should().Contain("sale_order");
+        send.NextStatusReadOnUtc.Should().NotBeNull();
+    }
+
+    [Test]
+    public async Task A_contract_version_sent_as_false_reads_as_none()
+    {
+        _order.PickupInStore = true;
+        _statusAnswer = "{\"found\":false,\"contract_version\":false,\"branches\":[],\"invoices\":[]}";
+
+        (await SendAsync()).Message.Should().Contain("contract version 2");
+    }
+
+    [TestCase(401)]
+    [TestCase(404)]
+    [TestCase(429)]
+    public async Task A_key_set_up_or_rate_limit_answer_is_tried_again(int httpStatus)
+    {
+        _importError = new OdooApiException("Unauthorized", httpStatus);
+
+        (await SendAsync()).State.Should().Be(OdooOrderSendState.Failed);
+    }
+
+    [Test]
+    public async Task A_failed_lookup_while_building_is_a_failed_send_not_a_hold()
+    {
+        _exchanges.Setup(service => service.GetReturnRequestItemsForOrderItemsAsync(It.IsAny<int[]>()))
+            .ReturnsAsync(new List<ReturnRequestItem> { new() { ReturnedOrderItemId = 999 } });
+        _exchanges.Setup(service => service.GetExchangeFeesAmountsAsync(It.IsAny<Order>(), null))
+            .ReturnsAsync(new Dictionary<FeeType, decimal> { [FeeType.ReShippingFee] = 11m });
+        _settings.ExchangeFeeProductCode = "FEE";
+        _odoo.Setup(api => api.GetProductVariantIdByCodeAsync("FEE")).ThrowsAsync(new OdooApiException("Timed out"));
+
+        var send = await SendAsync();
+
+        send.State.Should().Be(OdooOrderSendState.Failed);
+        send.Message.Should().Be("Timed out");
+        send.NextAttemptOnUtc.Should().NotBeNull();
+    }
+
+    [Test]
+    public async Task An_exchange_fee_goes_as_a_line_on_the_fee_product_without_a_line_id()
+    {
+        _exchanges.Setup(service => service.GetReturnRequestItemsForOrderItemsAsync(It.IsAny<int[]>()))
+            .ReturnsAsync(new List<ReturnRequestItem> { new() { ReturnedOrderItemId = 999 } });
+        _exchanges.Setup(service => service.GetExchangeFeesAmountsAsync(It.IsAny<Order>(), null))
+            .ReturnsAsync(new Dictionary<FeeType, decimal> { [FeeType.ReShippingFee] = 11m, [FeeType.RepackagingFee] = 0m });
+        _settings.ExchangeFeeProductCode = "FEE";
+        _odoo.Setup(api => api.GetProductVariantIdByCodeAsync("FEE")).ReturnsAsync(234);
 
         await SendAsync();
 
-        Mapping.Status.Should().Be(OdooOrderStatus.Failed);
-        Mapping.Message.Should().Contain("did not confirm");
-        Mapping.OdooOrderId.Should().Be(OdooOrderId);
+        _sent!.Lines.Should().HaveCount(2);
+        _sent.Lines[1].Should().BeEquivalentTo(new { LineId = (int?)null, ProductId = 234, Quantity = 1, BranchId = 26, Destination = "D101", UnitPrice = 11m });
     }
 
     [Test]
-    public async Task A_customer_in_no_branch_holds_the_order()
+    public async Task An_exchange_fee_with_no_fee_product_holds_the_order()
     {
-        _branches.Setup(service => service.GetBranchByCustomerIdAsync(9)).ReturnsAsync((Branch)null!);
+        _exchanges.Setup(service => service.GetReturnRequestItemsForOrderItemsAsync(It.IsAny<int[]>()))
+            .ReturnsAsync(new List<ReturnRequestItem> { new() { ReturnedOrderItemId = 999 } });
+        _exchanges.Setup(service => service.GetExchangeFeesAmountsAsync(It.IsAny<Order>(), null))
+            .ReturnsAsync(new Dictionary<FeeType, decimal> { [FeeType.ReShippingFee] = 11m });
 
-        var result = await SendAsync();
-
-        result.Should().Be(new OrderSyncResult(Created: 0, Updated: 0, Skipped: 1));
-        Mapping.Status.Should().Be(OdooOrderStatus.Held);
-        Mapping.Message.Should().Contain("no branch");
-        _odoo.Verify(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>()), Times.Never);
+        (await SendAsync()).Message.Should().Contain("exchange-fee product");
     }
 
     [Test]
-    public async Task A_product_that_did_not_come_from_Odoo_holds_the_order()
-    {
-        _product.ManufacturerPartNumber = null;
-
-        await SendAsync();
-
-        Mapping.Status.Should().Be(OdooOrderStatus.Held);
-        Mapping.Message.Should().Contain("'Polo' is not linked to an Odoo product variant");
-        _odoo.Verify(api => api.CreateSaleOrderAsync(It.IsAny<IDictionary<string, object>>()), Times.Never);
-    }
-
-    [Test]
-    public async Task A_total_that_differs_from_what_nop_charged_is_kept_as_a_warning()
-    {
-        _odooUntaxed = 59.98m;
-
-        await SendAsync();
-
-        Mapping.Status.Should().Be(OdooOrderStatus.Confirmed);
-        Mapping.Message.Should().Contain("59.98").And.Contain("60.00");
-    }
-
-    [Test]
-    public async Task A_cancel_is_recorded_only_when_Odoo_says_the_order_is_cancelled()
+    public async Task The_note_carries_each_destination_shipping_charge()
     {
         await SendAsync();
-        _order.OrderStatus = OrderStatus.Cancelled;
 
-        _cancelWorks = false;
-        var refused = await _service.CancelOrdersAsync(1, new[] { 5 });
-
-        refused.Should().Be(new OrderSyncResult(Created: 0, Updated: 0, Skipped: 1));
-        Mapping.Status.Should().Be(OdooOrderStatus.Confirmed);
-        Mapping.Message.Should().Contain("still 'sale'");
-
-        _cancelWorks = true;
-        var cancelled = await _service.CancelOrdersAsync(1, new[] { 5 });
-
-        cancelled.Should().Be(new OrderSyncResult(Created: 0, Updated: 1, Skipped: 0));
-        Mapping.Status.Should().Be(OdooOrderStatus.Cancelled);
-        Mapping.Message.Should().BeNull();
+        _sent!.Note.Should().Contain("nop order 1042").And.Contain("Shipping charged in nop for D101: 10.00 excl. tax (Standard).")
+            .And.Contain("Paid in nop");
     }
 
     [Test]
-    public async Task The_PO_number_sent_is_the_one_the_line_had_at_placement()
+    public async Task A_send_from_the_Orders_page_always_says_why_an_order_is_held()
     {
-        _cwOrders.Setup(service => service.GetPackNameOrderItemAsync(50))
-            .ReturnsAsync(new PackNameOrderItem { OrderItemId = 50, PackNameId = 3, PackName = "Anna Lee", POEntry = "PO-7" });
+        _order.ShippingAddressId = 102;
 
         await SendAsync();
+        await SendAsync();
 
-        _sentValues.Should().NotBeNull();
-        _sentValues!["client_order_ref"].Should().Be("PO-7");
+        _log.Verify(log => log.WarningAsync(It.Is<string>(message => message.Contains("kind E")), 1, null, "Order", null, OrderId), Times.Exactly(2));
     }
 
     [Test]
-    public async Task A_line_without_a_PO_number_sends_none()
+    public async Task A_status_read_keeps_the_answer_and_what_it_says()
     {
-        _cwOrders.Setup(service => service.GetPackNameOrderItemAsync(50))
-            .ReturnsAsync(new PackNameOrderItem { OrderItemId = 50, PackNameId = 3, PackName = "Anna Lee" });
-
         await SendAsync();
+        _statusAnswer = Answer();
 
-        _sentValues.Should().NotBeNull();
-        _sentValues!.ContainsKey("client_order_ref").Should().BeFalse();
+        await _service.RefreshStatusAsync(OrderId);
+
+        var send = _sends.Single();
+        send.StatusJson.Should().Be(_statusAnswer);
+        send.Progress.Should().Be(OdooOrderProgress.InProgress);
+        send.StatusReadOnUtc.Should().NotBeNull();
     }
 }
