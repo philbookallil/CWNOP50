@@ -843,6 +843,10 @@ Then tax (`ITaxService.GetProductPriceAsync`) and currency conversion once per d
 4.6 price-collapse rules (§8.2 of the reference: `SameAttributesPrice`, `ProductPriceRange`, `TaxSuffix`) applied
 unchanged over the resulting set.
 
+**The cart no longer follows nop here for one case** (2026-12-01): `ShoppingCartOverrideService.GetUnitPriceAsync` adds
+the price of a ticked checkbox that no combination is made of to a combination's own price. The grid still prices as
+above, so a priced checkbox pin would show a lower price in the grid than in the cart (§16 item 10).
+
 `ShoppingCartSettings.GroupTierPricesForDistinctShoppingCartItems` makes the tier quantity depend on what is
 already in the cart for that product — resolve that quantity **once per product** from the cart index, not per
 cell as 4.6 does.
@@ -1766,6 +1770,15 @@ insert can, and did. Anything seeding this data must write **both** rows.
    part — the second of the three candidates. Built in P6b; becomes §7.6 when it lands. The other two
    candidates (pin-only optional attributes; leave it to the customer) are rejected: the first removes
    optional colours from the axes, the second hides a purchasable option.
+10. **A priced checkbox pin is priced lower in the grid than in the cart** (found 2026-12-01 by the review of the
+   optional print name charge). The grid prices a cell itself (`BulkOrderPricingService.cs:222–236`,
+   `BulkOrderPricingContext.cs:147–172`, §10.3): a cell whose combination has its own price takes no option's
+   adjustment. The cart now adds a ticked checkbox's price on top when no combination is made of it. Before that change
+   the two disagreed the other way: the cart found no combination and charged the base price plus the checkbox. Not
+   reachable today: the only priced checkbox, the Odoo sync's "Add Name", shows a required name box, so ticking it
+   blocks the card. Their "MUTUALLY EXCLUSIVE" comments stay true of nop. **Recommended: leave it** until a store adds
+   a priced checkbox of its own. The fix is then to add, in both pricing files, the adjustments of the checked values
+   outside the cell's combination.
 
 ## 17. Test plan
 
@@ -1919,7 +1932,16 @@ The same call also covers gift cards, rentals, customer-entered prices, recurrin
 buttons and required text attributes. A predicate beside it would be a second, cruder copy of a judgement the
 builder already makes, and the two would drift. One check does follow the build: a grid that can hold at most one
 quantity box is not drawn (`RendersAtMostOneCell`), because the page already has nop's own box; the list keeps the
-single cell (`Services/BulkOrder/BulkOrderProductPageService.cs:122–160`).
+single cell (`Services/BulkOrder/BulkOrderProductPageService.cs`, `TryPrepareAsync`).
+
+**One check runs before the build: a product that takes text keeps nop's form** (`HasTextOptionAsync`, added
+2026-12-01 with the optional print name charge, `CWPlans/Deprecated/Odoo_PrintName_Charge_Spec.md` Change 19). A product with
+any non-combinable mapping — text box, multi-line text, date, file — required or not, is not drawn as a grid on its
+product page. The build refuses only text that is required on load; an optional name, or one shown by an "add a name"
+checkbox, left the grid in place, and the grid then sent the customer to "the product page" — itself. This is the
+one predicate beside the builder, and it is deliberately not the builder's: on the list such a product orders
+without its text, which is right there and wrong here, where nop's own form can take it. The mappings come from
+nop's cache.
 
 Assets cannot be registered by the component — a component invoked from a widget zone runs while the BODY is
 rendering, and `PageRenderingEvent` (`_Root.Head.cshtml:48`) has passed. They are registered there instead,

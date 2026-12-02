@@ -37,6 +37,7 @@ public class ProductSyncService : IProductSyncService
     private readonly IAclOverrideService _aclService;
     private readonly IGenericAttributeService _genericAttributeService;
     private readonly IRepository<Product> _productRepository;
+    private readonly IProductAttributeParser _productAttributeParser;
     private readonly OdooSettings _settings;
 
     /// <summary>
@@ -67,6 +68,13 @@ public class ProductSyncService : IProductSyncService
     /// checked at the start of each run; 0 when print names are not synced.
     /// </summary>
     private int _printNameAttributeId;
+
+    /// <summary>
+    /// The product attribute of the "add a name" checkbox of an optional print name
+    /// (<see cref="OdooSettings.PrintNameChoiceProductAttributeId"/>), checked at the start of each run; 0 when an
+    /// optional print name is a plain text box.
+    /// </summary>
+    private int _printNameChoiceAttributeId;
 
     /// <summary>
     /// The Odoo attributes the companies name as their print-name attribute, loaded at the start of each run while a
@@ -114,6 +122,7 @@ public class ProductSyncService : IProductSyncService
         IAclOverrideService aclService,
         IGenericAttributeService genericAttributeService,
         IRepository<Product> productRepository,
+        IProductAttributeParser productAttributeParser,
         OdooSettings settings)
     {
         _productService = productService;
@@ -131,6 +140,7 @@ public class ProductSyncService : IProductSyncService
         _aclService = aclService;
         _genericAttributeService = genericAttributeService;
         _productRepository = productRepository;
+        _productAttributeParser = productAttributeParser;
         _settings = settings;
     }
     #endregion
@@ -1223,12 +1233,134 @@ public class ProductSyncService : IProductSyncService
     }
 
     /// <summary>
-    /// Makes the product's mapping of the print-name attribute match Odoo's <c>estore_print_name</c>: none removes it;
-    /// optional and required keep a text box the customer may, or must, fill in. nop treats a text box as
-    /// non-combinable, so the combinations an order line is matched against are not affected. Mappings of other
-    /// attributes are not touched, nor is a mapping of the print-name attribute that is not a text box. Where Odoo asks
-    /// for a print name, also removes the product's specification made from Odoo's own print-name attribute, which
-    /// the text box replaces. Does nothing while no print-name attribute is set.
+    /// How a nop product shows a print name for what Odoo asks of it
+    /// </summary>
+    /// <param name="requirement">What Odoo's <c>estore_print_name</c> asks; null (a value this code does not know) is none</param>
+    /// <param name="hasChoiceAttribute">Whether an "add a name" attribute is set (<see cref="OdooSettings.PrintNameChoiceProductAttributeId"/>)</param>
+    /// <returns>Whether the product has the print name text box; whether the text box is required (with the checkbox:
+    /// once the checkbox is ticked); and whether the product has the "add a name" checkbox</returns>
+    internal static (bool TextBox, bool TextRequired, bool Choice) GetPrintNameShape(PrintNameRequirement? requirement, bool hasChoiceAttribute) =>
+        requirement switch
+        {
+            PrintNameRequirement.Required => (true, true, false),
+            PrintNameRequirement.Optional when hasChoiceAttribute => (true, true, true),
+            PrintNameRequirement.Optional => (true, false, false),
+            _ => (false, false, false)
+        };
+
+    /// <summary>
+    /// The value of Odoo's print-name attribute on a product template (such as "Add Name"), which carries the extra Odoo
+    /// charges for the name in its <c>price_extra</c>. Only an active one: Odoo keeps the values of a removed line or
+    /// value, deactivated (<c>ptav_active</c> false), with their old price.
+    /// </summary>
+    /// <param name="templateValues">The template's attribute values</param>
+    /// <param name="printNameAttributeIds">The Odoo attributes the companies name as their print-name attribute</param>
+    /// <returns>The active value with the lowest id when there are several; null when the template has none</returns>
+    internal static ProductTemplateAttributeValueResponse FindPrintNameValue(IEnumerable<ProductTemplateAttributeValueResponse> templateValues,
+        ICollection<int> printNameAttributeIds) =>
+        templateValues?
+            .Where(value => value.PtavActive && value.Attribute != null && printNameAttributeIds.Contains(value.Attribute.Id))
+            .OrderBy(value => value.Id)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// Makes the product's "add a name" checkbox match Odoo: one value, named and priced as the value of Odoo's
+    /// print-name attribute on the template. Creates the checkbox when the product has none, where the text box is.
+    /// </summary>
+    /// <param name="logEventId">The run's log event</param>
+    /// <param name="product">The nop product</param>
+    /// <param name="odooProduct">The Odoo template</param>
+    /// <param name="choice">The product's checkbox mapping; null when it has none</param>
+    /// <param name="text">The product's print name text box; null when it has none</param>
+    /// <param name="mappings">The product's mappings, as read before this step</param>
+    /// <returns>The checkbox, its value, and whether anything changed. A null checkbox when the template has no value
+    /// of Odoo's print-name attribute (logged; nothing is changed and the product is retried)</returns>
+    private async Task<(ProductAttributeMapping Choice, ProductAttributeValue Value, bool Changed)> SyncPrintNameChoiceAsync(int logEventId,
+        Product product, OdooProductResponse odooProduct, ProductAttributeMapping choice, ProductAttributeMapping text,
+        IList<ProductAttributeMapping> mappings)
+    {
+        var odooValue = FindPrintNameValue(await _odooApiService.GetProductTemplateAttributeValuesAsync(odooProduct.Id), _odooPrintNameAttributeIds);
+        if (odooValue == null)
+        {
+            await _odooLog.WarningAsync(
+                $"_____Product '{product.Name}' (ID: {product.Id}) has an optional print name in Odoo, but no value of Odoo's print name attribute to price it. Its print name is left as it is.",
+                logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+            return (null, null, false);
+        }
+
+        var changed = false;
+
+        if (choice == null)
+        {
+            choice = new ProductAttributeMapping
+            {
+                ProductId = product.Id,
+                ProductAttributeId = _printNameChoiceAttributeId,
+                AttributeControlType = AttributeControlType.Checkboxes,
+                IsRequired = false,
+                // Where the text box is (the text box moves after it), else after the attributes the product already has
+                DisplayOrder = text?.DisplayOrder ?? (mappings.Count == 0 ? 0 : mappings.Max(m => m.DisplayOrder) + 1)
+            };
+            await _productAttributeService.InsertProductAttributeMappingAsync(choice);
+            await _odooLog.InformationAsync(
+                $"_____Added the \"add a name\" checkbox to product '{product.Name}' (ID: {product.Id}).",
+                logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+            changed = true;
+        }
+
+        var name = odooValue.Name ?? odooValue.DisplayName ?? "Add Name";
+        // nop keeps a price adjustment to four decimals; more would read as a change on every run
+        var price = Math.Round((decimal)odooValue.PriceExtra, 4);
+
+        // The checkbox has exactly one value: the one the customer ticks to add a name
+        var values = (await _productAttributeService.GetProductAttributeValuesAsync(choice.Id)).ToList();
+        var value = values.FirstOrDefault();
+        foreach (var extraValue in values.Skip(1))
+        {
+            await _productAttributeService.DeleteProductAttributeValueAsync(extraValue);
+            changed = true;
+        }
+
+        if (value == null)
+        {
+            value = new ProductAttributeValue
+            {
+                ProductAttributeMappingId = choice.Id,
+                Name = name,
+                PriceAdjustment = price,
+                AttributeValueType = AttributeValueType.Simple,
+                IsPreSelected = false,
+                DisplayOrder = 0
+            };
+            await _productAttributeService.InsertProductAttributeValueAsync(value);
+            changed = true;
+        }
+        else if (value.Name != name || value.PriceAdjustment != price || value.PriceAdjustmentUsePercentage || value.IsPreSelected)
+        {
+            value.Name = name;
+            value.PriceAdjustment = price;
+            value.PriceAdjustmentUsePercentage = false;
+            value.IsPreSelected = false;
+            await _productAttributeService.UpdateProductAttributeValueAsync(value);
+            await _odooLog.InformationAsync(
+                $"_____The \"add a name\" checkbox of product '{product.Name}' (ID: {product.Id}) is now '{name}', {price:0.00} extra.",
+                logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+            changed = true;
+        }
+
+        return (choice, value, changed);
+    }
+
+    /// <summary>
+    /// Makes the product's print name match Odoo's <c>estore_print_name</c> (<see cref="GetPrintNameShape"/>): none
+    /// removes the text box and the "add a name" checkbox; required keeps a required text box; optional keeps a text box
+    /// the customer may fill in or, while an "add a name" attribute is set, a checkbox priced at the extra Odoo charges
+    /// for the name and a text box that shows, and must be filled in, only when the checkbox is ticked. A text box takes
+    /// no values, so it is in no combination; the checkbox takes a value but is in no combination either, and CW.Core's
+    /// catalogue finds a line's combination without it and adds its price to the combination's. Mappings of other
+    /// attributes are not touched, nor a print name mapping that is not a text box, nor a checkbox mapping that is not
+    /// a checkbox. Where Odoo asks for a print name, also removes the product's specification made from Odoo's own
+    /// print-name attribute, which the text box replaces. Does nothing while no print-name attribute is set.
     /// </summary>
     /// <returns>Whether the step completed (false: the error is logged, and the product must not be recorded as
     /// synced), and whether it changed the product's mappings or specifications.</returns>
@@ -1251,54 +1383,113 @@ public class ProductSyncService : IProductSyncService
                 && await RemovePrintNameSpecificationsAsync(logEventId, product, odooProduct);
 
             var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id);
-            var mapping = mappings.FirstOrDefault(m => m.ProductAttributeId == _printNameAttributeId);
+            var text = mappings.FirstOrDefault(m => m.ProductAttributeId == _printNameAttributeId);
+            var choice = _printNameChoiceAttributeId > 0
+                ? mappings.FirstOrDefault(m => m.ProductAttributeId == _printNameChoiceAttributeId)
+                : null;
 
-            if (mapping != null && mapping.AttributeControlType != AttributeControlType.TextBox)
+            if (text != null && text.AttributeControlType != AttributeControlType.TextBox)
             {
                 await _odooLog.WarningAsync(
-                    $"_____The print name attribute of product '{product.Name}' (ID: {product.Id}) is a {mapping.AttributeControlType}, not a text box. Left as it is.",
+                    $"_____The print name attribute of product '{product.Name}' (ID: {product.Id}) is a {text.AttributeControlType}, not a text box. Left as it is.",
                     logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
                 return (true, specificationRemoved);
             }
 
-            if (requirement is null or PrintNameRequirement.None)
+            if (choice != null && choice.AttributeControlType != AttributeControlType.Checkboxes)
             {
-                if (mapping == null)
-                    return (true, specificationRemoved);
+                await _odooLog.WarningAsync(
+                    $"_____The \"add a name\" attribute of product '{product.Name}' (ID: {product.Id}) is a {choice.AttributeControlType}, not checkboxes. Its print name is left as it is.",
+                    logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+                return (true, specificationRemoved);
+            }
 
-                await _productAttributeService.DeleteProductAttributeMappingAsync(mapping);
+            var shape = GetPrintNameShape(requirement, _printNameChoiceAttributeId > 0);
+            var changed = specificationRemoved;
+
+            // A checkbox goes where there is no optional print name to price, and where the "add a name" attribute is
+            // now another one or None. The one that showed the text box is found through the text box's condition,
+            // because the setting may no longer name its attribute.
+            var checkboxIds = text == null || string.IsNullOrEmpty(text.ConditionAttributeXml)
+                ? new HashSet<int>()
+                : (await _productAttributeParser.ParseProductAttributeMappingsAsync(text.ConditionAttributeXml))
+                    .Select(mapping => mapping.Id)
+                    .ToHashSet();
+            if (choice != null)
+                checkboxIds.Add(choice.Id);
+
+            foreach (var stale in mappings.Where(mapping => mapping.AttributeControlType == AttributeControlType.Checkboxes
+                         && checkboxIds.Contains(mapping.Id) && (!shape.Choice || mapping.Id != choice?.Id)).ToList())
+            {
+                await _productAttributeService.DeleteProductAttributeMappingAsync(stale);
+                await _odooLog.InformationAsync(shape.Choice
+                        ? $"_____Removed the \"add a name\" checkbox of another attribute from product '{product.Name}' (ID: {product.Id}): the \"add a name\" attribute has changed."
+                        : $"_____Removed the \"add a name\" checkbox from product '{product.Name}' (ID: {product.Id}): its print name is not optional in Odoo, or no \"add a name\" attribute is set.",
+                    logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+                if (stale.Id == choice?.Id)
+                    choice = null;
+                changed = true;
+            }
+
+            if (!shape.TextBox)
+            {
+                if (text == null)
+                    return (true, changed);
+
+                await _productAttributeService.DeleteProductAttributeMappingAsync(text);
                 await _odooLog.InformationAsync(
                     $"_____Removed the print name attribute from product '{product.Name}' (ID: {product.Id}): it has no print name in Odoo.",
                     logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
                 return (true, true);
             }
 
-            var isRequired = requirement == PrintNameRequirement.Required;
-            var requiredText = isRequired ? "required" : "optional";
-
-            if (mapping == null)
+            // With the checkbox, the text box applies only while the checkbox's value is ticked
+            string conditionXml = null;
+            if (shape.Choice)
             {
-                mapping = new ProductAttributeMapping
+                var (syncedChoice, choiceValue, choiceChanged) = await SyncPrintNameChoiceAsync(logEventId, product, odooProduct, choice, text, mappings);
+                if (syncedChoice == null)
+                    return (false, changed);
+
+                choice = syncedChoice;
+                changed |= choiceChanged;
+                conditionXml = _productAttributeParser.AddProductAttribute(string.Empty, choice, choiceValue.Id.ToString());
+            }
+
+            var requiredText = shape.Choice ? "shown by the \"add a name\" checkbox" : shape.TextRequired ? "required" : "optional";
+
+            if (text == null)
+            {
+                var lastOrder = mappings.Count == 0 ? -1 : mappings.Max(m => m.DisplayOrder);
+                text = new ProductAttributeMapping
                 {
                     ProductId = product.Id,
                     ProductAttributeId = _printNameAttributeId,
                     AttributeControlType = AttributeControlType.TextBox,
-                    IsRequired = isRequired,
-                    // After the attributes the product already has
-                    DisplayOrder = mappings.Count == 0 ? 0 : mappings.Max(m => m.DisplayOrder) + 1
+                    IsRequired = shape.TextRequired,
+                    ConditionAttributeXml = conditionXml,
+                    // After the attributes the product already has, the checkbox included
+                    DisplayOrder = Math.Max(lastOrder, choice?.DisplayOrder ?? lastOrder) + 1
                 };
-                await _productAttributeService.InsertProductAttributeMappingAsync(mapping);
+                await _productAttributeService.InsertProductAttributeMappingAsync(text);
                 await _odooLog.InformationAsync(
                     $"_____Added the print name attribute to product '{product.Name}' (ID: {product.Id}), {requiredText}.",
                     logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
                 return (true, true);
             }
 
-            if (mapping.IsRequired == isRequired)
-                return (true, specificationRemoved);
+            // The text box follows the checkbox that shows it
+            var displayOrder = choice != null && text.DisplayOrder <= choice.DisplayOrder ? choice.DisplayOrder + 1 : text.DisplayOrder;
 
-            mapping.IsRequired = isRequired;
-            await _productAttributeService.UpdateProductAttributeMappingAsync(mapping);
+            if (text.IsRequired == shape.TextRequired
+                && string.Equals(text.ConditionAttributeXml ?? string.Empty, conditionXml ?? string.Empty, StringComparison.Ordinal)
+                && text.DisplayOrder == displayOrder)
+                return (true, changed);
+
+            text.IsRequired = shape.TextRequired;
+            text.ConditionAttributeXml = conditionXml;
+            text.DisplayOrder = displayOrder;
+            await _productAttributeService.UpdateProductAttributeMappingAsync(text);
             await _odooLog.InformationAsync(
                 $"_____The print name of product '{product.Name}' (ID: {product.Id}) is now {requiredText}.",
                 logEventId, entityType: "AttributeMapping", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
@@ -1739,6 +1930,18 @@ public class ProductSyncService : IProductSyncService
                 $"The print name attribute set on the Odoo Settings page (ID {_printNameAttributeId}) no longer exists in nop. Print names are not synced in this run.",
                 logEventId, entityType: "ProductSync");
             _printNameAttributeId = 0;
+        }
+
+        // The "add a name" checkbox attribute, checked the same way; it is used only with a print-name attribute
+        _printNameChoiceAttributeId = _printNameAttributeId > 0 ? _settings.PrintNameChoiceProductAttributeId : 0;
+        if (_printNameChoiceAttributeId == _printNameAttributeId)
+            _printNameChoiceAttributeId = 0;
+        else if (_printNameChoiceAttributeId > 0 && await _productAttributeService.GetProductAttributeByIdAsync(_printNameChoiceAttributeId) == null)
+        {
+            await _odooLog.WarningAsync(
+                $"The \"add a name\" attribute set on the Odoo Settings page (ID {_printNameChoiceAttributeId}) no longer exists in nop. Optional print names are synced as plain text boxes in this run.",
+                logEventId, entityType: "ProductSync");
+            _printNameChoiceAttributeId = 0;
         }
 
         // Odoo's own print-name attribute becomes the text box, not a specification as well

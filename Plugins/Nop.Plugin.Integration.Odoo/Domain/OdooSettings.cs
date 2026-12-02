@@ -51,4 +51,11 @@ public class OdooSettings : ISettings
     /// not synced.
     /// </summary>
     public int PrintNameProductAttributeId { get; set; }
+
+    /// <summary>
+    /// The nop product attribute of the "add a name" checkbox a product with an optional print name gets, priced at
+    /// the extra Odoo charges for the name; the name's text box shows, and is required, only when it is ticked.
+    /// 0 = an optional print name is a plain text box with no charge.
+    /// </summary>
+    public int PrintNameChoiceProductAttributeId { get; set; }
 }

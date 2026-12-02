@@ -137,6 +137,8 @@ public class ExchangesModelFactoryTests
         var exchangeService = new Mock<IExchangeService>();
         exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(returnedItem, mappings))
             .ReturnsAsync(new Dictionary<int, string> { [printMappingId] = "Jane Smith" });
+        exchangeService.Setup(service => service.GetTextOptionChoicesAsync(mappings))
+            .ReturnsAsync(new Dictionary<int, TextOptionChoice>());
 
         //a stand-in for nop's attribute XML: "mapping:value;" per option
         var parser = new Mock<IProductAttributeParser>();
@@ -169,5 +171,67 @@ public class ExchangesModelFactoryTests
         model.AttributesInfo.Should().Be($"info({sizeMappingId}:72;{printMappingId}:Jane Smith;)");
         model.Attributes.Should().ContainSingle("the summary page's hidden fields carry value ids only")
             .Which.AttributeValueId.Should().Be(72);
+    }
+
+    [TestCase(true, "610:72;611:Jane Smith;612:6121;")]
+    [TestCase(false, "610:72;")]
+    public async Task The_add_a_name_checkbox_follows_the_carried_print_name_never_the_post(bool carried, string expectedXml)
+    {
+        const int sizeMappingId = 610;
+        const int printMappingId = 611;
+        const int addNameMappingId = 612;
+        const int addNameValueId = 6121;
+        var returnedItem = new OrderItem { Id = 100, OrderId = Order.Id, ProductId = 50, AttributesXml = "<returned/>" };
+
+        var productService = new Mock<IProductService>();
+        productService.Setup(service => service.GetProductByIdAsync(61)).ReturnsAsync(new Product { Id = 61, Name = "Jacket" });
+
+        var mappings = new List<ProductAttributeMapping>
+        {
+            new() { Id = sizeMappingId, ProductId = 61, AttributeControlType = AttributeControlType.DropdownList },
+            new() { Id = printMappingId, ProductId = 61, AttributeControlType = AttributeControlType.TextBox, IsRequired = true, ConditionAttributeXml = "<condition/>" },
+            new() { Id = addNameMappingId, ProductId = 61, AttributeControlType = AttributeControlType.Checkboxes }
+        };
+        var attributeService = new Mock<IProductAttributeService>();
+        attributeService.Setup(service => service.GetProductAttributeMappingsByProductIdAsync(61)).ReturnsAsync(mappings);
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(sizeMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = 71 }, new() { Id = 72 } });
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(addNameMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = addNameValueId } });
+
+        var exchangeService = new Mock<IExchangeService>();
+        exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(returnedItem, mappings))
+            .ReturnsAsync(carried ? new Dictionary<int, string> { [printMappingId] = "Jane Smith" } : new Dictionary<int, string>());
+        exchangeService.Setup(service => service.GetTextOptionChoicesAsync(mappings))
+            .ReturnsAsync(new Dictionary<int, TextOptionChoice> { [printMappingId] = new(addNameMappingId, [addNameValueId]) });
+
+        var parser = new Mock<IProductAttributeParser>();
+        parser.Setup(p => p.AddProductAttribute(It.IsAny<string>(), It.IsAny<ProductAttributeMapping>(), It.IsAny<string>(), null))
+            .Returns((string xml, ProductAttributeMapping mapping, string value, int? _) => $"{xml}{mapping.Id}:{value};");
+
+        var formatter = new Mock<IProductAttributeFormatter>();
+        formatter.Setup(f => f.FormatAttributesAsync(It.IsAny<Product>(), It.IsAny<string>())).ReturnsAsync((Product _, string xml) => $"info({xml})");
+
+        TestObject.Set(_factory, "_productService", productService.Object);
+        TestObject.Set(_factory, "_productAttributeService", attributeService.Object);
+        TestObject.Set(_factory, "_exchangeService", exchangeService.Object);
+        TestObject.Set(_factory, "_productAttributeParser", parser.Object);
+        TestObject.Set(_factory, "_productAttributeFormatter", formatter.Object);
+        TestObject.Set(_factory, "_urlRecordService", new Mock<IUrlRecordService>().Object);
+
+        //a forged post ticks the checkbox; only the carried name may
+        var line = new ReturnWizardLine
+        {
+            OrderItemId = 100,
+            Quantity = 1,
+            ExchangeType = ExchangeType.DifferentStyle,
+            ReplacementProductId = 61,
+            ReplacementAttributes = new Dictionary<int, int> { [sizeMappingId] = 72, [addNameMappingId] = addNameValueId }
+        };
+
+        var model = await TestObject.InvokeAsync<ReturnRequestGatherInfoModel.ReplacementProductModel>(_factory, "PrepareReplacementProductModelAsync", returnedItem, line);
+
+        model.AttributesXml.Should().Be(expectedXml);
+        model.Attributes.Should().ContainSingle("the checkbox is never a picker choice").Which.AttributeValueId.Should().Be(72);
     }
 }

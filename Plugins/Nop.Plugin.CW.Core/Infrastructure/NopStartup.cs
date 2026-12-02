@@ -101,6 +101,7 @@ public class NopStartup : INopStartup
         services.AddScoped<IOrderReportService, OrderReportOverrideService>();
 
         services.AddScoped<IProductService, ProductOverrideService>();
+        services.AddScoped<IProductAttributeParser, ProductAttributeParserOverride>();
 
         services.AddScoped<IPluginService, PluginOverrideService>();
 

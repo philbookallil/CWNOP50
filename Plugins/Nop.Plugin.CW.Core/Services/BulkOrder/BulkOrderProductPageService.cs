@@ -5,6 +5,7 @@ using Nop.Plugin.CW.Core.Factories;
 using Nop.Plugin.CW.Core.Models.BulkOrder;
 using Nop.Plugin.CW.Core.Services.Security;
 using Nop.Plugin.CW.Core.Services.Settings;
+using Nop.Services.Catalog;
 using Nop.Services.Common;
 using Nop.Services.Configuration;
 using Nop.Services.Security;
@@ -19,6 +20,7 @@ public class BulkOrderProductPageService : IBulkOrderProductPageService
     protected readonly ICWFeatureService _cwFeatureService;
     protected readonly IGenericAttributeService _genericAttributeService;
     protected readonly IPermissionService _permissionService;
+    protected readonly IProductAttributeService _productAttributeService;
     protected readonly ISettingService _settingService;
     protected readonly IStoreContext _storeContext;
 
@@ -30,6 +32,7 @@ public class BulkOrderProductPageService : IBulkOrderProductPageService
         ICWFeatureService cwFeatureService,
         IGenericAttributeService genericAttributeService,
         IPermissionService permissionService,
+        IProductAttributeService productAttributeService,
         ISettingService settingService,
         IStoreContext storeContext)
     {
@@ -37,6 +40,7 @@ public class BulkOrderProductPageService : IBulkOrderProductPageService
         _cwFeatureService = cwFeatureService;
         _genericAttributeService = genericAttributeService;
         _permissionService = permissionService;
+        _productAttributeService = productAttributeService;
         _settingService = settingService;
         _storeContext = storeContext;
     }
@@ -53,7 +57,7 @@ public class BulkOrderProductPageService : IBulkOrderProductPageService
     /// <c>props.Where(x => x.StoreId == storeId)</c> and stops, so a store-agnostic row is invisible to a
     /// store-scoped read. Store-specific first, then store 0, then the setting.
     /// Read straight from <c>GetAttributesForEntityAsync</c> rather than through two
-    /// <c>GetAttributeAsync</c> calls — that is what those calls do internally, and going直 direct means the
+    /// <c>GetAttributeAsync</c> calls — that is what those calls do internally, and going direct means the
     /// gate never needs a Product instance. It is one query either way: the list is held in the SHORT-TERM
     /// (per-request) cache keyed by entity id and key group.
     /// That cache is also why this must never run in a loop over a product list — one product per request
@@ -104,6 +108,26 @@ public class BulkOrderProductPageService : IBulkOrderProductPageService
         return model.IsSingleCell || (model.Rows.Count <= 1 && model.Columns.Count <= 1);
     }
 
+    /// <summary>
+    /// Whether the product has an option that takes text rather than a value (nop's non-combinable options: a text
+    /// box, a multi-line text box, a date, a file), required or not.
+    /// </summary>
+    /// <remarks>
+    /// The grid has no field for text, and the product page is where the customer types it: the list sends a product
+    /// that needs text here. The build refuses a product only when every cell needs its text on load; a text option
+    /// that is optional, or required only once a choice is made (a print name shown by an "add a name" checkbox),
+    /// would leave a grid whose cells send the customer to the product page, that is, to this page. On the list such
+    /// a product orders without its text, which is right there; here nop's own form can take it. The mappings are
+    /// read from nop's cache.
+    /// </remarks>
+    /// <param name="productId">Product identifier</param>
+    /// <returns>A task that represents the asynchronous operation; the task result is true when it has one</returns>
+    protected virtual async Task<bool> HasTextOptionAsync(int productId)
+    {
+        return (await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(productId))
+            .Any(mapping => mapping.IsNonCombinable());
+    }
+
     #endregion
 
     #region Methods
@@ -111,7 +135,8 @@ public class BulkOrderProductPageService : IBulkOrderProductPageService
     /// <summary>
     /// The conditions are ordered by cost, cheapest first, because this runs on every product page in the
     /// store and most of them will not qualify. The feature flag and the permission are cached; the
-    /// override is one query; the build is the expensive one and comes last.
+    /// override is one query; the product's options come from nop's cache; the build is the expensive one and
+    /// comes last.
     /// </summary>
     /// <remarks>
     /// There is deliberately no product-type check here. It would be the second one: the build's very first
@@ -136,6 +161,10 @@ public class BulkOrderProductPageService : IBulkOrderProductPageService
         var settings = await _settingService.LoadSettingAsync<MultiStoreSettings>(store.Id);
 
         if (!await IsEnabledForProductAsync(productId, store.Id, settings))
+            return null;
+
+        //A product that takes text (a print name, a message) is ordered with nop's own form, which has the field
+        if (await HasTextOptionAsync(productId))
             return null;
 
         //No pins: the page has just loaded and nothing has been chosen. Every later selection goes through

@@ -38,6 +38,12 @@ public class OdooAdminController : BasePluginController
 {
     #region Fields
 
+    /// <summary>The "None" entry of the print name attribute's list</summary>
+    protected const string PrintNameNoneResource = "Integration.Odoo.Fields.PrintNameProductAttributeId.None";
+
+    /// <summary>The "None" entry of the "add a name" checkbox attribute's list</summary>
+    protected const string PrintNameChoiceNoneResource = "Integration.Odoo.Fields.PrintNameChoiceProductAttributeId.None";
+
     protected readonly ISettingService _settingService;
     protected readonly ILocalizationService _localizationService;
     protected readonly INotificationService _notificationService;
@@ -96,15 +102,16 @@ public class OdooAdminController : BasePluginController
             && !string.IsNullOrWhiteSpace(settings.ApiKey);
 
     /// <summary>
-    /// The product attributes the print-name setting can name, "None" (0) first.
+    /// The product attributes a print-name setting can name, "None" (0) first.
     /// </summary>
-    protected async Task<IList<SelectListItem>> PrepareAvailableProductAttributesAsync()
+    /// <param name="noneResourceKey">The resource of the "None" entry, which says what None means for that setting</param>
+    protected async Task<IList<SelectListItem>> PrepareAvailableProductAttributesAsync(string noneResourceKey)
     {
         var items = new List<SelectListItem>
         {
             new()
             {
-                Text = await _localizationService.GetResourceAsync("Integration.Odoo.Fields.PrintNameProductAttributeId.None"),
+                Text = await _localizationService.GetResourceAsync(noneResourceKey),
                 Value = "0"
             }
         };
@@ -132,7 +139,9 @@ public class OdooAdminController : BasePluginController
         DeliveryProductCode = settings.DeliveryProductCode,
         ExchangeFeeProductCode = settings.ExchangeFeeProductCode,
         PrintNameProductAttributeId = settings.PrintNameProductAttributeId,
-        AvailableProductAttributes = await PrepareAvailableProductAttributesAsync()
+        PrintNameChoiceProductAttributeId = settings.PrintNameChoiceProductAttributeId,
+        AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource),
+        AvailableChoiceProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameChoiceNoneResource)
     };
 
     /// <summary>
@@ -234,10 +243,16 @@ public class OdooAdminController : BasePluginController
     [CheckPermission(StandardPermission.Configuration.MANAGE_PLUGINS)]
     public async Task<IActionResult> Configure(ConfigurationModel model)
     {
+        // The checkbox and the text box are two mappings of one product, so they need two attributes
+        if (model.PrintNameChoiceProductAttributeId > 0 && model.PrintNameChoiceProductAttributeId == model.PrintNameProductAttributeId)
+            ModelState.AddModelError(nameof(ConfigurationModel.PrintNameChoiceProductAttributeId),
+                await _localizationService.GetResourceAsync("Integration.Odoo.Fields.PrintNameChoiceProductAttributeId.SameAsPrintName"));
+
         if (!ModelState.IsValid)
         {
-            // The attribute list is not posted back; without it the dropdown would come back empty
-            model.AvailableProductAttributes = await PrepareAvailableProductAttributesAsync();
+            // The attribute lists are not posted back; without them the dropdowns would come back empty
+            model.AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource);
+            model.AvailableChoiceProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameChoiceNoneResource);
             return PluginView("Configure", model);
         }
 
@@ -254,6 +269,7 @@ public class OdooAdminController : BasePluginController
         settings.DeliveryProductCode = model.DeliveryProductCode?.Trim() ?? string.Empty;
         settings.ExchangeFeeProductCode = model.ExchangeFeeProductCode?.Trim() ?? string.Empty;
         settings.PrintNameProductAttributeId = Math.Max(model.PrintNameProductAttributeId, 0);
+        settings.PrintNameChoiceProductAttributeId = Math.Max(model.PrintNameChoiceProductAttributeId, 0);
 
         // StoreId = 0 → global setting (not store-scoped)
         await _settingService.SaveSettingAsync(settings, storeId: 0);

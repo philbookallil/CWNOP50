@@ -1589,7 +1589,7 @@ public class CWCorePlugin : BasePlugin, IWidgetPlugin
             ["Plugins.CW.Core.Admin.BulkOrder.ShowOnProductPage.StoreOff"] = "not shown",
             ["Plugins.CW.Core.Admin.BulkOrder.ShowOnProductPage.On"] = "Always show it",
             ["Plugins.CW.Core.Admin.BulkOrder.ShowOnProductPage.Off"] = "Never show it",
-            ["Plugins.CW.Core.Admin.BulkOrder.ShowOnProductPage.Hint"] = "Replaces the attribute controls and Add to cart on this product's page with the bulk grid. Products the grid cannot express - grouped, gift card, rental, or with an attribute the customer must type - keep the standard controls whatever this says.",
+            ["Plugins.CW.Core.Admin.BulkOrder.ShowOnProductPage.Hint"] = "Replaces the attribute controls and Add to cart on this product's page with the bulk grid. Products the grid cannot express - grouped, gift card, rental, or with an attribute the customer types (a name, a date, a file) - keep the standard controls whatever this says.",
 
             ["Plugins.CW.Core.Admin.Orders.Products.ShippingCost"] = "Shipping Cost",
             ["Plugins.CW.Core.Admin.Orders.Field.Phone"] = "Phone",

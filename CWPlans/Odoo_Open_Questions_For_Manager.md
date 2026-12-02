@@ -8,6 +8,10 @@
 > with Q3, Q6–Q9, Q13, Q14, Q16 and Q17, and disagree with our Q5. Q5 and Q15 are rewritten below for the accountant.
 > The exchange-fee product (Q6) is decided: the request to the Odoo team is in the last table.
 > Their answers to Q4, Q10 and Q11 are still to come.
+>
+> **1 December, second batch:** answers on the exchange-fee product, GST on the print-name extra, the addon version
+> and the address types are in the last section (the exchange-fee one under "Our decision"), with the four follow-up
+> questions they raise and one of ours: whether subsidy should pay the print-name extra.
 
 ## For you or the client
 
@@ -131,6 +135,11 @@ Each amount on its own line is also kept in the note, so Odoo staff can see wher
 setting for an exchange-fee product, so this keeps the design we have: the fee travels as one line on that product.
 **Decided (1 December):** yes. We ask the Odoo team to create the product and confirm the order import accepts a line
 on it.
+*Odoo's answer (1 December, second batch):* yes; "check that the fee product exists and, if it doesn't, generate it
+in Odoo". **Still open:** who creates it. If the eStore is to create it, the live integration user needs the right to
+create products, which is the opposite of Q10 (a user that creates nothing). *Our recommendation:* the Odoo team
+creates the product once (or their import creates it when it is missing); the eStore only checks it is there, which
+its *Run diagnostics* already does.
 
 ## To pass to the Odoo team
 
@@ -157,5 +166,37 @@ nothing changes on our side. The question to the Odoo team is only whether that 
 | An optional order-level PO number | Q16 | your answer to Q16 |
 | A payment with the order (amount, reference, method) | Q15 | the accountant |
 | Store credit and order discounts as negative or discount lines | Q5 | the accountant |
-| An exchange-fee product, and a line on it accepted by the import | Q6 | nothing: decided, ask now |
+| An exchange-fee product, and a line on it accepted by the import | Q6 | who creates the product (above) |
 | A way for the eStore to ask Odoo for a price | Q3, later | nothing: for when the eStore shows Odoo's prices |
+
+## Answers of 1 December (second batch) and what is still open
+
+**Print name extra and GST (Q17).** *Odoo's answer:* the print name's price extra includes GST. **Open:** on the
+staging system it does not. There the company enters prices before tax (`account_price_include = tax_excluded`) and
+the jacket's 15% sales tax is not included in its price; the $7.50 extra is on that same basis. The eStore copies the
+list price and the extra into nop unchanged, so both must be on the basis nop's prices use (the dev site has *Prices
+include tax* on). *To ask:* "Are product prices — the list price and the print-name extra — entered with GST included
+on the live system? On staging they are entered before tax." *Our recommendation:* once that is known, the product
+sync converts both to nop's basis from Odoo's own tax setting rather than assuming one; until then nothing changes.
+
+**Addon version.** *Odoo's answer:* the addon will be 20.0.4.0.0 or higher and contains PP18c, already on their test
+system and on staging. **Open:** on staging (20.0.4.0.0, checked 30 November) `estore_order_status` for an unknown
+order number answers with no `contract_version`, which we agreed every answer would carry so the eStore can check the
+version before sending. *To ask:* "Could you confirm `contract_version` is in every `estore_order_status` answer with
+PP18c, including for an order number Odoo does not know?"
+
+**Address types.** *Odoo's answer:* PP18c uses only two values by design, `branch_extra` and `packname`. Kind A (the
+branch's own address) is the branch itself; B is `branch_extra`; C (the packname's own address) and D (the login
+account's address) are both `packname`. Each is a delivery contact inside its branch, never a branch, and the kind
+sent with each order is kept on the sales order for tracing. They asked whether C and D should be kept apart (a new
+`customer` value). **Our answer:** `packname` for both C and D is fine; the kind already tells them apart, and the
+eStore's branch sync only needs the field to be set. **Open:** their table leaves out kind **E** (an order with no
+packname sent to the customer's own address), agreed on 29 November as items 15 and 17 and then marked `customer`.
+*To ask:* "Does PP18c accept kind E? If it does, `packname` is fine for it too, as long as Odoo does not expect a
+packname reference with it. If it does not, we need it before ordinary orders can go to a home address."
+
+**Subsidy and the print-name extra (Q17, added 1 December after the change was built).** The eStore now charges the
+$7.50 as part of the jacket line's price, so an employee's subsidy (and store credit) pays it like the rest of the
+line. *To confirm:* "Should an employee's subsidy pay the print-name extra, as it pays the item?" *Our
+recommendation:* yes. It is what the line costs, and how Odoo invoices subsidy is the accountant's Q5. Paying it from
+the employee's own pocket instead would need the eStore to split the name's share out of every line price.

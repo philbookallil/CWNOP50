@@ -70,7 +70,19 @@ public record ConfigurationModel : BaseNopModel
     public int PrintNameProductAttributeId { get; init; }
 
     /// <summary>
-    /// The product attributes to choose from, "None" (0) first.
+    /// The nop product attribute of the "add a name" checkbox of an optional print name; 0 when an optional print name
+    /// is a plain text box.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.PrintNameChoiceProductAttributeId")]
+    public int PrintNameChoiceProductAttributeId { get; init; }
+
+    /// <summary>
+    /// The product attributes to choose from for the print name, "None" (0) first.
     /// </summary>
     public IList<SelectListItem> AvailableProductAttributes { get; set; } = new List<SelectListItem>();
+
+    /// <summary>
+    /// The product attributes to choose from for the "add a name" checkbox, "None" (0) first.
+    /// </summary>
+    public IList<SelectListItem> AvailableChoiceProductAttributes { get; set; } = new List<SelectListItem>();
 }

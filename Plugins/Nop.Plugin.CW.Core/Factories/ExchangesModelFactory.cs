@@ -174,7 +174,8 @@ public class ExchangesModelFactory : IExchangesModelFactory
     /// </summary>
     /// <remarks>
     /// An option that takes no values (a print name) is not chosen in the picker: it takes the returned line's text for
-    /// the same product attribute.
+    /// the same product attribute. An option that only shows such a text option (an "add a name" checkbox) is not chosen
+    /// either: it takes the values that show the carried text, and stays unset when no text is carried.
     /// </remarks>
     /// <param name="returnedOrderItem">The returned order item</param>
     /// <param name="line">The submitted line; must carry a replacement product id</param>
@@ -199,12 +200,23 @@ public class ExchangesModelFactory : IExchangesModelFactory
 
         var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id);
         var carriedTexts = await _exchangeService.GetCarriedTextOptionsAsync(returnedOrderItem, mappings);
+        var choices = await _exchangeService.GetTextOptionChoicesAsync(mappings);
+        var choiceMappingIds = ExchangesHelper.GetChoiceMappingIds(choices);
+        var carriedChoices = ExchangesHelper.FindCarriedChoices(carriedTexts, choices);
 
         foreach (var mapping in mappings)
         {
             if (carriedTexts.TryGetValue(mapping.Id, out var carriedText))
             {
                 attributesXml = _productAttributeParser.AddProductAttribute(attributesXml, mapping, carriedText);
+                continue;
+            }
+
+            if (choiceMappingIds.Contains(mapping.Id))
+            {
+                if (carriedChoices.TryGetValue(mapping.Id, out var choiceValueIds))
+                    foreach (var choiceValueId in choiceValueIds)
+                        attributesXml = _productAttributeParser.AddProductAttribute(attributesXml, mapping, choiceValueId.ToString());
                 continue;
             }
 
@@ -473,11 +485,19 @@ public class ExchangesModelFactory : IExchangesModelFactory
                     await _pictureService.GetPictureUrlAsync(value.PictureId, CWCoreDefaults.ReplacementPreviewSize);
 
         // An option the returned line carries text for (a print name) is not asked for: the replacement takes that text
+        var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id);
         var returnedOrderItem = await _orderService.GetOrderItemByIdAsync(orderItemId);
         var carriedTexts = returnedOrderItem == null
             ? new Dictionary<int, string>()
-            : await _exchangeService.GetCarriedTextOptionsAsync(returnedOrderItem,
-                await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id));
+            : await _exchangeService.GetCarriedTextOptionsAsync(returnedOrderItem, mappings);
+
+        // Nor is an option that only shows a text option (an "add a name" checkbox): the replacement sets it with the
+        // carried text, and there is nowhere here to type the text it would ask for
+        var choiceMappingIds = ExchangesHelper.GetChoiceMappingIds(await _exchangeService.GetTextOptionChoicesAsync(mappings));
+        if (choiceMappingIds.Count > 0)
+            productModel.ProductAttributes = productModel.ProductAttributes
+                .Where(attribute => !choiceMappingIds.Contains(attribute.Id))
+                .ToList();
 
         // What this product needs that the picker has no field for. Non-empty stops the customer
         // choosing it and tells them why. Deciding it here, once, keeps the view, the disabled

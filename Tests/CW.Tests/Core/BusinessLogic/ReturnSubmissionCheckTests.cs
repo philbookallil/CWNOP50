@@ -42,6 +42,11 @@ public class ReturnSubmissionCheckTests
     private const int PrintProductId = 95;
     private const int PrintSizeMappingId = 950;
     private const int PrintMappingId = 951;
+    private const int OptionalPrintProductId = 97;
+    private const int OptionalPrintSizeMappingId = 970;
+    private const int AddNameMappingId = 971;
+    private const int AddNameValueId = 9711;
+    private const int OptionalPrintMappingId = 972;
 
     private static readonly Order Order = new() { Id = 10, CustomerId = 5 };
 
@@ -67,6 +72,11 @@ public class ReturnSubmissionCheckTests
         //the returned line carries no text unless a test says so
         _exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(It.IsAny<OrderItem>(), It.IsAny<IList<ProductAttributeMapping>>()))
             .ReturnsAsync(new Dictionary<int, string>());
+        //no text option is shown by a choice unless the product says so
+        _exchangeService.Setup(service => service.GetTextOptionChoicesAsync(It.IsAny<IList<ProductAttributeMapping>>()))
+            .ReturnsAsync((IList<ProductAttributeMapping> mappings) => mappings.Any(mapping => mapping.Id == OptionalPrintMappingId)
+                ? new Dictionary<int, TextOptionChoice> { [OptionalPrintMappingId] = new(AddNameMappingId, [AddNameValueId]) }
+                : new Dictionary<int, TextOptionChoice>());
 
         var returnRequestService = new Mock<IReturnRequestService>();
         returnRequestService.Setup(service => service.GetReturnRequestReasonByIdAsync(ReasonId)).ReturnsAsync(new ReturnRequestReason { Id = ReasonId });
@@ -102,6 +112,21 @@ public class ReturnSubmissionCheckTests
             .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = 961 } });
         attributeService.Setup(service => service.GetProductAttributeValuesAsync(PrintMappingId))
             .ReturnsAsync(new List<ProductAttributeValue>());
+
+        //the product with an optional print name: a size, an "add a name" checkbox and the text box it shows, required
+        //once ticked
+        _productService.Setup(service => service.GetProductByIdAsync(OptionalPrintProductId)).ReturnsAsync(new Product { Id = OptionalPrintProductId, Published = true, VisibleIndividually = true });
+        attributeService.Setup(service => service.GetProductAttributeMappingsByProductIdAsync(OptionalPrintProductId))
+            .ReturnsAsync(new List<ProductAttributeMapping>
+            {
+                new() { Id = OptionalPrintSizeMappingId, ProductId = OptionalPrintProductId, IsRequired = true, AttributeControlType = AttributeControlType.DropdownList },
+                new() { Id = AddNameMappingId, ProductId = OptionalPrintProductId, AttributeControlType = AttributeControlType.Checkboxes },
+                new() { Id = OptionalPrintMappingId, ProductId = OptionalPrintProductId, IsRequired = true, AttributeControlType = AttributeControlType.TextBox, ConditionAttributeXml = "<condition/>" }
+            });
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(OptionalPrintSizeMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = 9701 } });
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(AddNameMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = AddNameValueId } });
 
         //the item was ordered for packname 7; the ACL check records the catalogue it ran in
         var featureService = new Mock<ICWFeatureService>();
@@ -305,6 +330,22 @@ public class ReturnSubmissionCheckTests
             .ReturnsAsync(new Dictionary<int, string> { [PrintMappingId] = "Jane Smith" });
 
         (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, PrintProductId)))
+            .Should().Equal("ReplacementNotAvailable");
+    }
+
+    [Test]
+    public async Task An_optional_print_name_the_returned_line_has_no_text_for_goes_on_without_the_name()
+    {
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, OptionalPrintProductId,
+                new Dictionary<int, int> { [OptionalPrintSizeMappingId] = 9701 })))
+            .Should().BeEmpty("the name box is required only with the \"add a name\" checkbox, which is set only with a carried name");
+    }
+
+    [Test]
+    public async Task An_optional_print_name_does_not_excuse_a_missing_size()
+    {
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, OptionalPrintProductId,
+                new Dictionary<int, int> { [AddNameMappingId] = AddNameValueId })))
             .Should().Equal("ReplacementNotAvailable");
     }
 }

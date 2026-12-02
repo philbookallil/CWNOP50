@@ -1426,7 +1426,7 @@ Plugins/Nop.Plugin.CW.<Feature>/
 | SystemName | `CW.Core` |
 | Group | `CW` |
 | FriendlyName | `CW Core Plugin` |
-| Supported NOP Version | `5.00` (`plugin.json` `SupportedVersions`; version `2026_10_31_DATA_0.2` at the end of the port, `2026_11_09_DATA_0.2` with the subsidy expiry reminders, `2026_11_25_DATA_0.4` with order approvals, `2026_11_25_DATA_0.5` with the packname customer key, `2026_12_01_DATA_0.6` with the delivery address source and PO number at placement) |
+| Supported NOP Version | `5.00` (`plugin.json` `SupportedVersions`; version `2026_10_31_DATA_0.2` at the end of the port, `2026_11_09_DATA_0.2` with the subsidy expiry reminders, `2026_11_25_DATA_0.4` with order approvals, `2026_11_25_DATA_0.5` with the packname customer key, `2026_12_01_DATA_0.6` with the delivery address source and PO number at placement, `2026_12_01_DATA_0.7` with the product-page grid standing aside for a product that takes text) |
 | DLL | `Nop.Plugin.CW.Core.dll` |
 
 ### 13.2 Key Domains
@@ -1485,7 +1485,8 @@ All registered as **Scoped** unless noted:
 | Interface | Implementation |
 |---|---|
 | `ICustomerService` | `CustomerOverrideService` |
-| `IShoppingCartService` | `ShoppingCartOverrideService` |
+| `IShoppingCartService` | `ShoppingCartOverrideService` — also the unit price: when the line's combination has its own price, the price of a ticked checkbox no combination is made of is added to it (nop adds no option's price to a combination price). A percentage adjustment is a percentage of the combination's price; the sum is rounded as nop rounds; the amount added takes no discount, as nop discounts a combination price on that price alone. Calls nop's method first, so it copies no nop body |
+| `IProductAttributeParser` | `ProductAttributeParserOverride` — finds a line's combination without the checkboxes no combination is made of (nop would match none, and the line would lose the variant's price, SKU, stock and picture). Only checkboxes, so a new dropdown or colour still matches nothing, as nop's *Generate all combinations* and *Add combination* need. A caller comparing every option (`ignoreNonCombinableAttributes: false`) gets nop's answer, and a product without combinations finds none. Both rules return to nop at once for a line that ticks no checkbox, and read no feature switch. The Odoo product sync resolves this override too. Built for the Odoo sync's "Add Name" checkbox (`Odoo_Plugin_Reference.md` §4.6) |
 | `IAclService` | `AclOverrideService` |
 | `IOrderTotalCalculationService` / `IOrderTotalCalculationOverrideService` | `OrderTotalCalculationOverrideService` — the packname settlement quote and totals (`subsidy-system.md` §7) |
 | `IOrderProcessingService` / `IOrderProcessingOverrideService` | `OrderProcessingOverrideService` — packname placement, `SettleOrderAsync`, the delegated placement for own-placement payment methods |

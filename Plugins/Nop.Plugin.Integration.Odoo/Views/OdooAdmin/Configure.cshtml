@@ -126,7 +126,7 @@
                     <nop-card asp-name="odoo-product-settings" asp-icon="fas fa-tags" asp-title="Products from Odoo" asp-hide-block-attribute-name="OdooSettingsPage.HideProductSettingsBlock" asp-hide="false" asp-advanced="false">
                         <div class="card-body">
                             <p>
-                                The product sync gives each product the print name option Odoo sets on it: a text box for the name to print, optional or required, or none.
+                                The product sync gives each product the print name option Odoo sets on it: a text box for the name to print, optional or required, or none. An optional print name can also cost extra in Odoo: with an "add a name" attribute chosen, the product gets a checkbox priced at that extra, and the name box shows when it is ticked.
                             </p>
                             <hr />
 
@@ -136,6 +136,16 @@
                                 </div>
                                 <div class="col-md-9">
                                     <nop-select asp-for="PrintNameProductAttributeId" asp-items="Model.AvailableProductAttributes" />
+                                </div>
+                            </div>
+
+                            <div class="form-group row">
+                                <div class="col-md-3">
+                                    <nop-label asp-for="PrintNameChoiceProductAttributeId" />
+                                </div>
+                                <div class="col-md-9">
+                                    <nop-select asp-for="PrintNameChoiceProductAttributeId" asp-items="Model.AvailableChoiceProductAttributes" />
+                                    <span asp-validation-for="PrintNameChoiceProductAttributeId"></span>
                                 </div>
                             </div>
                         </div>

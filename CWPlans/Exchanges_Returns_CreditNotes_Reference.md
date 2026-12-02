@@ -339,7 +339,9 @@ The rules/config + return-request-item data-access layer. Large surface; grouped
 - **Text carried to a replacement** — `GetCarriedTextOptionsAsync(returnedOrderItem, replacementMappings)` reads the
   returned product's current attribute mappings and the returned line's values (`AttributesXml`) and passes them to the
   pure `ExchangesHelper.FindCarriedTextOptions`. The answer maps a replacement mapping id to the text it takes (a print
-  name). The rule and its four callers are in §7.2.
+  name). `GetTextOptionChoicesAsync(mappings)` maps a text option to the checkbox that shows it
+  (`TextOptionChoice(ChoiceMappingId, ValueIds)`, read from the option's condition). The rule and its four callers are
+  in §7.2.
 - **Miscellaneous** — `DetermineEnabledReturnModesAsync` (which of Exchange/CreditNote the customer is
   allowed to pick, from the Reason+Action rule intersection; CreditNote only while `CWFeature.CreditNotes` is on),
   `IsReturnRequestAlreadyPerformed` (idempotency guard keyed by `ReturnRequestGroup` Guid so re-posting
@@ -550,6 +552,24 @@ person. An *Exact* exchange reuses the returned line's options as they are.
   - the customer's edit (*Edit Exchange Item*), `ExchangesLogic.ModifyExchangedItemDetailsAsync`: it rebuilds the
     options from value ids, then writes the carried text again. A registered replacement that lacks the text gets it
     on its next edit.
+- **A checkbox that shows the text option is set by the carry, never chosen** (an "Add Name" checkbox priced at the
+  name's extra, which the Odoo product sync gives an optional print name:
+  `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §4.6). `GetTextOptionChoicesAsync` reads each text option's condition as nop does and keeps it only when
+  the option it depends on is a **checkbox** of the product. A text option shown by a size or colour leaves that size
+  or colour the customer's to pick. `ExchangesHelper.FindCarriedChoices` ticks the choice of every text option the
+  returned line carries text for, and `ExchangesHelper.GetChoiceMappingIds` names the choices
+  (`ExchangesHelperCarriedChoiceTests`). The four callers apply it:
+  - the picker does not show a choice (it is removed from the product model's attributes);
+  - the builder and the customer's edit tick it only with a carried name, clear it otherwise, and ignore a posted
+    value;
+  - the server check requires neither the choice nor, when no text is carried, the text option it shows (nop requires
+    the text only with the choice).
+
+  So a same-style jacket replacement for a jacket bought with a name keeps the name and the charge (no price
+  difference); a polo with a name exchanged for the jacket pays the extra in the difference; a jacket bought without
+  a name is replaced without one. The picker has nowhere to type a name, so offering the checkbox there would make an
+  exchange that can never complete. The extra is priced by CW.Core's cart (`ShoppingCartOverrideService.GetUnitPriceAsync`,
+  `CLAUDE.md` §13.4), so the exchange's price difference includes it.
 - **Where the customer sees it.** Not on the gather step, which shows only the picker's dropdowns
   (`exchanges-gather.js`). The text first appears on the summary, before *Confirm*, and on every page after it. This
   is by decision: nothing the customer chooses changes it. Showing it earlier would need a read-only line in
@@ -896,6 +916,7 @@ Open gaps around the replacement's options (§7.2) and the wizard's pages.
 - **The server check and the picker disagree on conditional options.** `IsReplacementValidAsync` demands every required
   mapping, conditional ones included; the picker's mirror, `FindUncollectableRequiredAttributes`, skips conditional ones
   on purpose. A product with a required conditional option is offered by the picker and then refused by the server.
+  The one exception is a text option shown by a checkbox (§7.2), which the server check skips.
 - **`EditExchangedItem` checks no required options.** The server check runs only on the wizard's posts.
 - **A stricter text box on a *Different Style* replacement.** When the replacement's text box has a stricter
   `ValidationMaxLength` than the returned line's text, the server check passes and nop's cart warnings fail at
@@ -905,6 +926,9 @@ Open gaps around the replacement's options (§7.2) and the wizard's pages.
   when `estore_print_name` becomes *none*, and creates a new one (a new id) when it becomes optional or required again.
   A line ordered before such a change names a mapping that no longer exists, so nothing is carried, and a required
   print name on the replacement is refused. The line alone cannot recover the attribute. Rare; accepted.
+- **Lines from before the "Add Name" checkbox existed** (pre-production, a note). A jacket line ordered earlier
+  with a typed name has no checkbox: exchanging it now ticks the checkbox on the replacement, so the difference includes
+  the extra. A replacement registered earlier keeps its saved options (the name, no checkbox) until it is edited.
 - **Browser *Back* from the summary gives 404.** `/exchangereturns/gather/{orderId}` (`ReturnRequestGatherInfo`)
   answers POST only.
 - **The order-completed page has no *Exchange fees* row.** The packname checkout shows the row; the completed page

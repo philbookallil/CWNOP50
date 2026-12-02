@@ -136,6 +136,17 @@ namespace Nop.Plugin.CW.Core.Services.Exchanges
         /// text it carries, and leaves out the options the returned line has no text for</returns>
         Task<IDictionary<int, string>> GetCarriedTextOptionsAsync(OrderItem returnedOrderItem, IList<ProductAttributeMapping> replacementMappings);
 
+        /// <summary>
+        /// Gets the choices the replacement's text options apply under: for each option that takes no values and shows
+        /// only when a checkbox of the product is ticked (a print name shown by an "add a name" checkbox), that checkbox
+        /// and the values it must hold, as nop reads the condition
+        /// </summary>
+        /// <param name="replacementMappings">The replacement product's attribute mappings</param>
+        /// <returns>A task that represents the asynchronous operation; the task result maps a text option's mapping id to
+        /// its choice, and leaves out the options with no condition, or whose condition names no checkbox of the product
+        /// or no value</returns>
+        Task<IDictionary<int, TextOptionChoice>> GetTextOptionChoicesAsync(IList<ProductAttributeMapping> replacementMappings);
+
         Task<ReturnRequestItem> GetReturnRequestItemAsync(int returnRequestId);
 
         Task<IList<FeeRule>> GetFeeRulesForActionAndReasonAsync(int actionId, int reasonId, int storeId);

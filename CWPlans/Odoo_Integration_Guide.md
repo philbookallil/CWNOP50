@@ -26,7 +26,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 | Area | State |
 |---|---|
 | Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database) |
-| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the price extra of an optional print name (Q17) |
+| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the tax basis of Odoo's prices |
 | Order send (nop → Odoo) | **Built for the old design**: one `sale.order` per delivery destination, created and confirmed by the plugin, by hand from *Odoo › Orders*. 20 cases passed on the **old** Odoo; one order sent and cancelled on the new one. Since 2026-11-30 it sends the PO number kept on the order line at placement |
 | Delivery details at placement (CW.Core) | **Built 2026-11-30.** Each packname destination records where its address came from (branch / packname / packname's account) and the id of the address chosen; each line keeps the packname's PO number. An exchange replacement now ships to the returned packname's own destination. The send's A–D decision is made at send time from these (`PackName_Order_Shipments.md` §3.7) |
 | Order status (Odoo → nop) | **Not built.** Nothing is read back from Odoo |
@@ -140,7 +140,7 @@ scheduled task.
 
 | Page | URL | What you do there | Permission |
 |---|---|---|---|
-| **Settings** | `/Admin/OdooAdmin/Configure` | URL, database, username, API key; delivery product code (`Delivery_007`) and exchange fee product code; *Products from Odoo › Print name attribute* (6.3); **Test Connection** (database, user, product count); **Run Diagnostics** (what the API user may read, create and write; which requested fields exist; whether the product codes are found). Read-only checks | *Manage plugins* |
+| **Settings** | `/Admin/OdooAdmin/Configure` | URL, database, username, API key; delivery product code (`Delivery_007`) and exchange fee product code; *Products from Odoo › Print name attribute* and *"Add a name" attribute* (6.3); **Test Connection** (database, user, product count); **Run Diagnostics** (what the API user may read, create and write; which requested fields exist; whether the product codes are found). Read-only checks | *Manage plugins* |
 | **Sync Log** | `/Admin/OdooAdmin/SyncLogs` | Buttons **Sync Stores → Sync Departments → Sync Products → Sync Branches** (run them in that order). A grid of runs (one row per run, with counts), each with a child grid of traces (one line per record: created, updated, skipped, warning, error). *View* opens one trace in full | *Manage plugins* |
 | **Orders** | `/Admin/OdooAdmin/Orders` | Every nop order with its Odoo sync state; *Sync* per row, *Sync selected*, *Sync all listed*; *Cancel in Odoo* for an order cancelled or deleted in nop. Filters: store, sync state, payment status, dates | *Send orders to Odoo* (`Integration.Odoo.SendOrders`) |
 
@@ -373,13 +373,21 @@ means Odoo does not have the order: send it again.
 - On staging: Summit Staff Polo has a required text box, Summit Jacket an optional one, the other six none. A second run
   changes nothing; setting the attribute to None changes nothing on the products.
 - Still to do: the send reads the value from the line's `AttributesXml` and sends it as `print_name` (the send spec).
-- Q17 (settled 2026-12-01): nop is to charge the price extra of an optional print name, which it does not today; the
-  change is P7 in the plugin reference. The bulk-order grid sends no print
-  name, so nop refuses a product whose print name is required there (accepted).
+- **The price of an optional print name (Q17, built and tested 2026-12-01).** A second setting, *"Add a name"
+  attribute*, gives an optional print name an "Add Name" checkbox priced at Odoo's `price_extra` (the jacket: +$7.50).
+  The name box shows, and must be filled in, only when it is ticked; a required print name stays free. CW.Core finds
+  the variant without the checkbox and adds its price to the variant's, so the line's price (the `unit_price` the send
+  will put in Odoo) includes the extra, and subsidy pays it like the rest of the line (to confirm with the manager).
+  The detail, with the tax basis and the subsidy point still open, is in `References/Odoo_Plugin_Reference.md` §4.6
+  and §7 P14, P16.
+- The bulk-order grid sends no print name, so nop refuses a product whose print name is required there (accepted).
+  With "Add Name" ticked the card sends the customer to the product page, which has nop's own form for a product that
+  takes text.
 - **Exchanges (built 2026-11-30, CW.Core).** A same-style or different-style exchange replacement takes the returned
   line's print name, so a product with a required print name can be a replacement
   (`Exchanges_Returns_CreditNotes_Reference.md` §7.2). A replacement whose print name is required is refused only when
-  the returned line has none.
+  the returned line has none. Since 2026-12-01 a replacement's "Add Name" checkbox is ticked when it carries a name
+  and left unticked when it carries none; the picker never offers it.
 
 ### 6.4 Where the status shows in nop
 
@@ -560,9 +568,10 @@ the PO number snapshot and the exchange replacement's destination (7.4, 7.4a). D
 address, the A–D decision from `SourceAddressId` and the address the branch sync maintains (recorded in
 `Odoo.BranchAddressId` since 2026-11-30, 7.4a), and sending `print_name` and `po_number`. Also built the same day: an
 exchange replacement takes the returned line's print name (6.3), and the dead-code cleanup
-(`References/Odoo_Plugin_Reference.md` §7 P11). Also open: the Q17 change (P7, settled 2026-12-01, not built), Odoo's `estore_address_type` has no `customer` value
-yet, which addon version carries PP18c, and two branch-sync findings (`References/Odoo_Plugin_Reference.md` §7 P12,
-P13).
+(`References/Odoo_Plugin_Reference.md` §7 P11). The Q17 change (P7) was built and tested on 2026-12-01
+(6.3; spec and test plan `Deprecated/Odoo_PrintName_Charge_Spec.md`). Also open: kind E's address type, `contract_version` on staging, GST on the
+print-name extra (8.2, the second batch of 2026-12-01), and two branch-sync findings
+(`References/Odoo_Plugin_Reference.md` §7 P12, P13).
 
 #### Step 0 result (2026-11-30, staging instance, read-only)
 
@@ -570,10 +579,10 @@ Run with the key and URL from *Odoo › Settings*; nothing was created or change
 
 | Check | Result |
 |---|---|
-| Addon | `cityweb_estore` installed, version **20.0.4.0.0** (the Odoo list's item 13 names 20.0.3.0.0 for PP18c, so their numbering has moved on: ask which version carries PP18c) |
-| `estore_order_status`, made-up number | Answers `{"order_number": …, "found": false, "branches": [], "invoices": []}`. **No `contract_version` yet**, as expected before PP18c |
+| Addon | `cityweb_estore` installed, version **20.0.4.0.0** (the Odoo list's item 13 names 20.0.3.0.0 for PP18c, so their numbering has moved on: ask which version carries PP18c). **Answered 2026-12-01:** 20.0.4.0.0 or higher carries PP18c, already on their test system and on staging |
+| `estore_order_status`, made-up number | Answers `{"order_number": …, "found": false, "branches": [], "invoices": []}`. **No `contract_version`**. Since PP18c is on staging (row above), this contradicts the agreed item 18; asked again 2026-12-01 |
 | `fields_get` | Allowed on `res.partner`, `product.template` and `estore.store`. Our item 19 question is answered: the plugin's user may call it |
-| `res.partner.estore_address_type` | **Already exists**, a selection with `branch_extra` and `packname` only (no `customer` value for kind E yet). No contact carries it. `estore_packname_ref` exists too. So the field's presence does not mean PP18c is in; `contract_version` remains the signal, and the branch-sync filter can be switched on now (it skips nothing today) |
+| `res.partner.estore_address_type` | **Already exists**, a selection with `branch_extra` and `packname` only (by design, Odoo's answer of 2026-12-01: C and D are both `packname`; kind E asked again). No contact carries it. `estore_packname_ref` exists too. So the field's presence does not mean PP18c is in; `contract_version` remains the signal, and the branch-sync filter can be switched on now (it skips nothing today) |
 | `product.template.estore_print_name` | Readable: `none` / `optional` / `required`. On staging Summit Staff Polo is `required`, Summit Jacket `optional`, the other six `none` |
 | Stores | Odoo has three, all active, all mapped in `Odoo_StoreMapping`: Odoo 1 → nop 3 (Acme), Odoo 2 → nop 5 (Summit), Odoo 3 → nop 4 (Coastal Council) |
 | `res.partner` by `estore_inherited_id = 1` | The Acme company and its two delivery contacts (Northside, Southside) |
@@ -595,9 +604,10 @@ open: Q13 (will a store allow self-registration), Q16 (does the client want the 
 accountant), and Q4, Q10, Q11 (their answers still to come). What the send spec takes from the answers:
 
 - **Price** (Q3, Q17): `unit_price` = `PriceExclTax ÷ Quantity`, as planned. Odoo's pricelist then has no effect on
-  eStore orders. An optional print name's `price_extra` must be inside that price, so the Q17 change (a checkbox value
-  priced from Odoo) comes before the send goes live. Check whether Odoo's `price_extra` is tax-included before mapping
-  it to nop's price adjustment.
+  eStore orders. An optional print name's `price_extra` is inside that price since the Q17 change (6.3), so the send
+  puts it in `unit_price` and adds no separate charge; its spec checks on staging that Odoo does not add `price_extra`
+  on top. Staging prices before tax and the extra is copied unchanged; the production basis is asked (the second batch
+  below; plugin reference §7 P14).
 - **Nothing in `note` is invoiced** (Q5, Q6). The exchange fee travels as one line on the exchange-fee product
   (`OdooSettings.ExchangeFeeProductCode`, already a setting; decided 2026-12-01). Odoo is asked to create the product
   and confirm `estore_import_order` accepts a line on it. The shipping travels as the destination's freight fee (Q1).
@@ -613,6 +623,23 @@ accountant), and Q4, Q10, Q11 (their answers still to come). What the send spec 
 - **Default branch** (Q13): if a store gets one, it may only be a branch synced from Odoo; Odoo refuses a delivery
   contact as `branch_id`. A branch an admin created in nop is not a candidate either.
 - **Placed by** (Q14): `note`. A field later means a contract version change (PP18e).
+
+**Second batch, 2026-12-01** (manager's relay; detail and the questions sent back in `Odoo_Open_Questions_For_Manager.md`,
+last section):
+
+- **Exchange-fee product:** "check it exists, and generate it in Odoo if it doesn't". Open: who creates it. The eStore
+  creating it would need the live integration user to create products, against Q10. Recommended: Odoo creates it once
+  (or their import does when it is missing); the eStore's diagnostics check it is there.
+- **GST on the print-name extra:** Odoo says the extra includes GST; staging says the opposite (company
+  `tax_excluded`, 15% tax not included). Asked which basis the live system uses for list price and extra. The product
+  sync copies both unchanged into nop, whose dev site has *Prices include tax* on; once the live basis is known, the
+  sync converts from Odoo's own tax setting.
+- **Addon version:** 20.0.4.0.0 or higher carries PP18c. So the order-send spec can be written against PP18c; the
+  missing `contract_version` on staging is asked again (Step 0 table).
+- **Address types:** `branch_extra` (B) and `packname` (C and D) only, by design; A is the branch itself; the kind
+  sent with each order is kept for tracing. Answered: `packname` for C and D is fine. Open: kind **E** (a plain order to
+  the customer's own address, agreed 29 November as items 15 and 17), which their table leaves out. Until it is
+  confirmed, the send spec treats E as not yet supported: a plain order to a non-branch address is held with a reason.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -632,7 +659,7 @@ accountant), and Q4, Q10, Q11 (their answers still to come). What the send spec 
 | Q14 | **Who placed the order.** Neither the brief nor today's send tells Odoo the ordering customer's name or email; Odoo sees only branches, packnames and delivery contacts. A manager ordering for others is not named anywhere | Put "Placed by {name}, {email}" in `note`, and ask the manager whether Odoo staff need more (for example a field on the sales order). **Settled 2026-12-01**: the note; a field later is a contract version change (PP18e) |
 | Q15 | **Invoices for orders paid in nop.** Odoo invoices the branch / company. For a pay-on-account order that is right; for an order an employee paid by card in nop, Odoo only gets "Paid in nop" in `note`, so the company could be invoiced for goods already paid | Ask with Q5 (the accountant): how Odoo should invoice an order paid in nop, for example a field marking it paid, or a payment registered against the invoice. **Odoo's proposal (2026-12-01):** invoice the company; a payment block in the import (amount, reference, method) recorded from an "eStore Payments" journal, so the invoice is paid or part paid. The accountant confirms first |
 | Q16 | **The 4.6 order PO (CustRef).** 4.6 (`NOP46/Nop.Plugin.Jim2.BE`) had one PO per order in a store-chosen checkout attribute: `Jim2DefaultSettings.CustRefMethodId` (None / `StoreCustRef` / `OrderId`), `CustRefCheckAttributeId`, `CustRefOnApproval` (the approver enters it: `OrderApprovalModelFactory.cs:227`, `ApprovalController.cs:511`). With one packname in the cart and the company's `POEntryEnabled` on, the box defaults to that packname's `POEntry`, editable (`ShoppingCartOverrideModelFactory.cs:1525-1578`); plain orders show the same box, empty. Sent to Jim2 as every job's `CustRefNo` (`JimOrdersService.cs:1379`, `:1572`); a quote's reference is copied into it (`Jim2ShoppingCartController.cs:1502`); the attribute cannot be deleted while a setting uses it (`CustRefCheckoutAttributeFilter`). 4.6 also had `OurRef` and an item-description attribute the same way. 5.00 has none of it: its only PO is `PackName.POEntry`, kept per line at placement (`PackNameOrderItem.POEntry`), so a plain order sends none | **Port it as 4.6 had it:** a per-store setting naming the checkout attribute (on, required by the attribute); default from the single packname's `POEntry`; an "enter at approval" option on CW.Core's approval engine; the attribute protected from deletion. The send uses it as the order's PO (`client_order_ref`, and `po_number` on lines without their own), keeping each packname's PO on its lines. New work, outside the delivery-details spec; ask whether `OurRef` is needed too. **Odoo agrees (2026-12-01)**, with a different shape: an optional order-level `po_number` in the payload (not `client_order_ref`), the reference of every branch order, ahead of the line POs. Contract change. Still open: does the client want it |
-| Q17 | **Price extra of an optional print name.** Odoo prices the print name per product: `cp_print_name_mode` is "Optional (price extra)" or "Required (in the price)", and the template value of its print-name attribute (`res.company.cp_print_name_attribute_id`, "Print Name") carries `price_extra` (Summit Jacket "Add Name" +$7.50; Summit Staff Polo $0). The synced nop text box has no price, so nop does not charge it, and with Q3's `unit_price` Odoo records the line without it | Charge it: model an optional print name as a checkbox value "Add name (+price_extra)" with the text box conditional on it (nop attribute conditions), the price from Odoo; required stays a plain required text box. Its own change, after the manager answers with Q3 (`References/Odoo_Plugin_Reference.md` §7, P7). **Settled 2026-12-01**: Odoo agrees; the integration user can read `price_extra`, and `unit_price` must include it |
+| Q17 | **Price extra of an optional print name.** Odoo prices the print name per product: `cp_print_name_mode` is "Optional (price extra)" or "Required (in the price)", and the template value of its print-name attribute (`res.company.cp_print_name_attribute_id`, "Print Name") carries `price_extra` (Summit Jacket "Add Name" +$7.50; Summit Staff Polo $0). The synced nop text box has no price, so nop does not charge it, and with Q3's `unit_price` Odoo records the line without it | Charge it: model an optional print name as a checkbox value "Add name (+price_extra)" with the text box conditional on it (nop attribute conditions), the price from Odoo; required stays a plain required text box. Its own change, after the manager answers with Q3 (`References/Odoo_Plugin_Reference.md` §7, P7). **Settled 2026-12-01**: Odoo agrees; the integration user can read `price_extra`, and `unit_price` must include it. **Built and tested 2026-12-01** (6.3; plugin reference §4.6) |
 
 ---
 

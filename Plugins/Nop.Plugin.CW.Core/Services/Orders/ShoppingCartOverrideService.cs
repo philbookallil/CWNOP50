@@ -5,7 +5,9 @@ using Nop.Core.Caching;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Common;
 using Nop.Core.Domain.Customers;
+using Nop.Core.Domain.Discounts;
 using Nop.Core.Domain.Orders;
+using Nop.Core.Domain.Stores;
 using Nop.Core.Events;
 using Nop.Data;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
@@ -416,6 +418,74 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     #endregion
 
     #region Overrides
+
+    /// <summary>
+    /// nop's unit price, plus the price of the options the line's combination is not made of
+    /// </summary>
+    /// <remarks>
+    /// When the line's combination has its own price (a variant priced from Odoo), nop takes that price and ignores
+    /// every option's price adjustment. That is right for the options the combination is made of, whose price it is,
+    /// but a checkbox that no combination is made of (an "add a name" checkbox, which the combination is found without:
+    /// ProductAttributeParserOverride) would then cost nothing. Its price adjustment is added to the combination's
+    /// price; a percentage adjustment is a percentage of the combination's price. The amount added takes no discount:
+    /// nop works out a combination price's discounts on that price alone.
+    /// </remarks>
+    /// <param name="product">Product</param>
+    /// <param name="customer">Customer</param>
+    /// <param name="store">Store</param>
+    /// <param name="shoppingCartType">Shopping cart type</param>
+    /// <param name="quantity">Quantity</param>
+    /// <param name="attributesXml">Product attributes (XML format)</param>
+    /// <param name="customerEnteredPrice">Customer entered price (if specified)</param>
+    /// <param name="rentalStartDate">Rental start date (null for not rental products)</param>
+    /// <param name="rentalEndDate">Rental end date (null for not rental products)</param>
+    /// <param name="includeDiscounts">A value indicating whether include discounts or not for price computation</param>
+    /// <returns>A task that represents the asynchronous operation; the task result is the unit price (one item), the
+    /// applied discount amount and the applied discounts</returns>
+    public override async Task<(decimal unitPrice, decimal discountAmount, List<Discount> appliedDiscounts)> GetUnitPriceAsync(Product product,
+        Customer customer,
+        Store store,
+        ShoppingCartType shoppingCartType,
+        int quantity,
+        string attributesXml,
+        decimal customerEnteredPrice,
+        DateTime? rentalStartDate, DateTime? rentalEndDate,
+        bool includeDiscounts)
+    {
+        var (unitPrice, discountAmount, appliedDiscounts) = await base.GetUnitPriceAsync(product, customer, store, shoppingCartType,
+            quantity, attributesXml, customerEnteredPrice, rentalStartDate, rentalEndDate, includeDiscounts);
+
+        if (string.IsNullOrEmpty(attributesXml))
+            return (unitPrice, discountAmount, appliedDiscounts);
+
+        // Only a ticked checkbox can be outside the line's combination (ProductAttributeParserOverride)
+        if (!(await _productAttributeParser.ParseProductAttributeMappingsAsync(attributesXml))
+                .Any(mapping => mapping.AttributeControlType == AttributeControlType.Checkboxes))
+            return (unitPrice, discountAmount, appliedDiscounts);
+
+        var combination = await _productAttributeParser.FindProductAttributeCombinationAsync(product, attributesXml);
+        if (combination?.OverriddenPrice is not decimal combinationPrice)
+            return (unitPrice, discountAmount, appliedDiscounts);
+
+        var combinationMappingIds = (await _productAttributeParser.ParseProductAttributeMappingsAsync(combination.AttributesXml))
+            .Select(mapping => mapping.Id)
+            .ToHashSet();
+
+        var adjustment = decimal.Zero;
+        foreach (var value in await _productAttributeParser.ParseProductAttributeValuesAsync(attributesXml))
+            if (!combinationMappingIds.Contains(value.ProductAttributeMappingId))
+                adjustment += await _priceCalculationService.GetProductAttributeValuePriceAdjustmentAsync(product, value, customer, store,
+                    combinationPrice, quantity);
+
+        if (adjustment == decimal.Zero)
+            return (unitPrice, discountAmount, appliedDiscounts);
+
+        unitPrice += adjustment;
+        if (_shoppingCartSettings.RoundPricesDuringCalculation)
+            unitPrice = await _priceCalculationService.RoundPriceAsync(unitPrice);
+
+        return (unitPrice, discountAmount, appliedDiscounts);
+    }
 
     /// <summary>
     /// The customer's cart as every screen should see it: nop's cart without the lines of packnames that

@@ -961,8 +961,9 @@ public class ExchangesLogic : IExchangesLogic
     }
 
     /// <summary>
-    /// Changes the options of an exchange's replacement; an option not posted keeps the value it has, and an option that
-    /// takes no values (a print name) takes the returned line's text for the same product attribute
+    /// Changes the options of an exchange's replacement; an option not posted keeps the value it has, an option that
+    /// takes no values (a print name) takes the returned line's text for the same product attribute, and an option that
+    /// only shows such a text option (an "add a name" checkbox) is set when that text is carried and unset otherwise
     /// </summary>
     /// <param name="returnRequestItem">The exchange</param>
     /// <param name="selectedAttributes">The options chosen</param>
@@ -979,25 +980,37 @@ public class ExchangesLogic : IExchangesLogic
 
         var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(replacementProduct.Id);
 
+        //an option that only shows a text option (an "add a name" checkbox) is never chosen: it follows the carried text
+        var choices = await _exchangeService.GetTextOptionChoicesAsync(mappings);
+        var choiceMappingIds = ExchangesHelper.GetChoiceMappingIds(choices);
+
         //the replacement's current options, with the posted ones in their place
         var selections = new Dictionary<int, int>();
-        foreach (var mapping in mappings)
+        foreach (var mapping in mappings.Where(mapping => !choiceMappingIds.Contains(mapping.Id)))
             if (int.TryParse(_productAttributeParser.ParseValues(replacementItem.AttributesXml, mapping.Id).FirstOrDefault(), out var currentValueId))
                 selections[mapping.Id] = currentValueId;
 
-        foreach (var selected in selectedAttributes)
+        foreach (var selected in selectedAttributes.Where(selected => !choiceMappingIds.Contains(selected.AttributeId)))
             selections[selected.AttributeId] = selected.AttributeValueId;
 
         var attributesXml = await GenerateProductAttributesXmlAsync(replacementProduct,
             selections.Select(selection => new SelectedProductAttribute { AttributeId = selection.Key, AttributeValueId = selection.Value }));
 
-        //an option that takes no values is never posted: it takes the returned line's text again
+        //an option that takes no values is never posted: it takes the returned line's text again, with the choice that
+        //shows it
         var returnedOrderItem = await _orderService.GetOrderItemByIdAsync(returnRequestItem.ReturnedOrderItemId);
         if (returnedOrderItem != null)
         {
             var carriedTexts = await _exchangeService.GetCarriedTextOptionsAsync(returnedOrderItem, mappings);
             foreach (var mapping in mappings.Where(mapping => carriedTexts.ContainsKey(mapping.Id)))
                 attributesXml = _productAttributeParser.AddProductAttribute(attributesXml, mapping, carriedTexts[mapping.Id]);
+
+            foreach (var (choiceMappingId, choiceValueIds) in ExchangesHelper.FindCarriedChoices(carriedTexts, choices))
+            {
+                var choiceMapping = mappings.First(mapping => mapping.Id == choiceMappingId);
+                foreach (var choiceValueId in choiceValueIds)
+                    attributesXml = _productAttributeParser.AddProductAttribute(attributesXml, choiceMapping, choiceValueId.ToString());
+            }
         }
 
         if (string.IsNullOrEmpty(attributesXml))

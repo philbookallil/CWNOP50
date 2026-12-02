@@ -442,6 +442,18 @@ the reference doc's Known Issues as unreachable).
 
 Newest first.
 
+**2026-12-01 — An "Add Name" checkbox follows the carried print name.** The Odoo product sync gives an optional print
+name a checkbox priced at Odoo's extra, with the name box shown by it (manager question Q17;
+`Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §4.6). Decided (Eduardo, Option A): the
+checkbox is set by the carry and never offered in the picker, which has nowhere to type a name; the server check no
+longer requires a text option shown by a checkbox when no text is carried, or a jacket bought without a name could not
+be exchanged for another jacket. Only a checkbox counts as such a choice: a text option shown by a size would otherwise
+have hidden the size from the picker (found by the independent review). The same change gave CW.Core its catalogue
+rules, `ProductAttributeParserOverride` and the unit price of `ShoppingCartOverrideService` (`CLAUDE.md` §13.4), which
+make the replacement's price difference include the extra. Spec and test plan:
+`CWPlans/Deprecated/Odoo_PrintName_Charge_Spec.md` (T9–T13 on the exchanges, all passed; the tracker *Print Name Charge
+Run*). Reference §6.2, §7.2, §10.7.
+
 **2026-11-30 — A replacement carries the returned line's print name.** The Odoo product sync gives a product a
 required print name as a text box, and the exchange picker collects value ids only, so such a product could never be a
 replacement: the picker greyed out *Choose*, the server check refused it, and the customer's *Edit Exchange Item* would

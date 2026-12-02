@@ -526,6 +526,49 @@ public class ExchangeService : IExchangeService
             replacementMappings);
     }
 
+    /// <summary>
+    /// Gets the choices the replacement's text options apply under: for each option that takes no values and shows
+    /// only when a checkbox of the product is ticked (a print name shown by an "add a name" checkbox), that checkbox
+    /// and the values it must hold
+    /// </summary>
+    /// <remarks>
+    /// Read as nop reads a condition (IsConditionMetAsync): the first option of the condition that loads, here one of
+    /// the product's own, and the values it names. Only a checkbox is a choice: a text option shown by a size or a
+    /// colour depends on what the customer picks, and that stays the customer's. A condition naming no value ("nothing
+    /// selected") gives no choice to set, so it is left out.
+    /// </remarks>
+    /// <param name="replacementMappings">The replacement product's attribute mappings</param>
+    /// <returns>A task that represents the asynchronous operation; the task result maps a text option's mapping id to
+    /// its choice</returns>
+    public virtual async Task<IDictionary<int, TextOptionChoice>> GetTextOptionChoicesAsync(IList<ProductAttributeMapping> replacementMappings)
+    {
+        ArgumentNullException.ThrowIfNull(replacementMappings);
+
+        var productMappings = replacementMappings.ToDictionary(mapping => mapping.Id);
+        var choices = new Dictionary<int, TextOptionChoice>();
+
+        foreach (var mapping in replacementMappings.Where(mapping => mapping.IsNonCombinable() && !string.IsNullOrEmpty(mapping.ConditionAttributeXml)))
+        {
+            var choiceMapping = (await _productAttributeParser.ParseProductAttributeMappingsAsync(mapping.ConditionAttributeXml))
+                .Where(conditionMapping => productMappings.ContainsKey(conditionMapping.Id))
+                .Select(conditionMapping => productMappings[conditionMapping.Id])
+                .FirstOrDefault();
+            if (choiceMapping?.AttributeControlType != AttributeControlType.Checkboxes)
+                continue;
+
+            var valueIds = _productAttributeParser.ParseValues(mapping.ConditionAttributeXml, choiceMapping.Id)
+                .Select(value => int.TryParse(value, out var valueId) ? valueId : 0)
+                .Where(valueId => valueId > 0)
+                .ToList();
+            if (valueIds.Count == 0)
+                continue;
+
+            choices[mapping.Id] = new TextOptionChoice(choiceMapping.Id, valueIds);
+        }
+
+        return choices;
+    }
+
     public async Task<ReturnRequestItem> GetReturnRequestItemAsync(int returnRequestId)
     {
         var query = _returnRequestItemRepository.Table;

@@ -22,6 +22,8 @@ public class ExchangeItemEditTests
     private const int SizeMappingId = 1;
     private const int ColourMappingId = 2;
     private const int PrintMappingId = 3;
+    private const int AddNameMappingId = 4;
+    private const int AddNameValueId = 41;
     private const int ReturnedOrderItemId = 100;
 
     private ExchangesLogic _logic = null!;
@@ -44,6 +46,9 @@ public class ExchangeItemEditTests
         //the returned line carries no text unless a test says so
         _exchangeService.Setup(service => service.GetCarriedTextOptionsAsync(It.IsAny<OrderItem>(), It.IsAny<IList<ProductAttributeMapping>>()))
             .ReturnsAsync(new Dictionary<int, string>());
+        //the print name shows whatever is chosen unless a test says so
+        _exchangeService.Setup(service => service.GetTextOptionChoicesAsync(It.IsAny<IList<ProductAttributeMapping>>()))
+            .ReturnsAsync(new Dictionary<int, TextOptionChoice>());
 
         var productService = new Mock<IProductService>();
         productService.Setup(service => service.GetProductByIdAsync(50)).ReturnsAsync(new Product { Id = 50 });
@@ -52,7 +57,8 @@ public class ExchangeItemEditTests
         {
             new() { Id = SizeMappingId, ProductId = 50 },
             new() { Id = ColourMappingId, ProductId = 50 },
-            new() { Id = PrintMappingId, ProductId = 50, AttributeControlType = AttributeControlType.TextBox }
+            new() { Id = PrintMappingId, ProductId = 50, AttributeControlType = AttributeControlType.TextBox },
+            new() { Id = AddNameMappingId, ProductId = 50, AttributeControlType = AttributeControlType.Checkboxes }
         };
         var attributeService = new Mock<IProductAttributeService>();
         attributeService.Setup(service => service.GetProductAttributeMappingsByProductIdAsync(50)).ReturnsAsync(mappings);
@@ -62,6 +68,8 @@ public class ExchangeItemEditTests
             .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = 21 }, new() { Id = 22 } });
         attributeService.Setup(service => service.GetProductAttributeValuesAsync(PrintMappingId))
             .ReturnsAsync(new List<ProductAttributeValue>());
+        attributeService.Setup(service => service.GetProductAttributeValuesAsync(AddNameMappingId))
+            .ReturnsAsync(new List<ProductAttributeValue> { new() { Id = AddNameValueId } });
 
         //a stand-in for nop's attribute XML: "mapping:value;" per option
         var parser = new Mock<IProductAttributeParser>();
@@ -150,5 +158,33 @@ public class ExchangeItemEditTests
             [new SelectedProductAttribute { AttributeId = PrintMappingId, AttributeValueId = 99 }]);
 
         _saved!.AttributesXml.Should().Be("1:11;2:21;3:Jane Smith;");
+    }
+
+    private void ShowPrintNameByAddName() =>
+        _exchangeService.Setup(service => service.GetTextOptionChoicesAsync(It.IsAny<IList<ProductAttributeMapping>>()))
+            .ReturnsAsync(new Dictionary<int, TextOptionChoice> { [PrintMappingId] = new(AddNameMappingId, [AddNameValueId]) });
+
+    [Test]
+    public async Task A_carried_print_name_ticks_the_add_a_name_checkbox_that_shows_it()
+    {
+        ShowPrintNameByAddName();
+        CarryPrintName("Jane Smith");
+
+        await _logic.ModifyExchangedItemDetailsAsync(new ReturnRequestItem { Id = 7, ReturnedOrderItemId = ReturnedOrderItemId },
+            [new SelectedProductAttribute { AttributeId = SizeMappingId, AttributeValueId = 12 }]);
+
+        _saved!.AttributesXml.Should().Be("1:12;2:21;3:Jane Smith;4:41;");
+    }
+
+    [Test]
+    public async Task Without_a_carried_print_name_the_add_a_name_checkbox_is_cleared_and_a_posted_one_ignored()
+    {
+        ShowPrintNameByAddName();
+        _replacement.AttributesXml = "1:11;2:21;4:41;";
+
+        await _logic.ModifyExchangedItemDetailsAsync(new ReturnRequestItem { Id = 7, ReturnedOrderItemId = ReturnedOrderItemId },
+            [new SelectedProductAttribute { AttributeId = AddNameMappingId, AttributeValueId = AddNameValueId }]);
+
+        _saved!.AttributesXml.Should().Be("1:11;2:21;", "the checkbox would charge for a name the replacement does not carry");
     }
 }

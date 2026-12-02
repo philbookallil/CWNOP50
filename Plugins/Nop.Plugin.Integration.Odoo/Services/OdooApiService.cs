@@ -404,7 +404,7 @@ public class OdooApiService : IOdooApiService
             var bodyObj = new
             {
                 // Only the fields the sync reads (see GetProductVariantsAsync for why).
-                fields = new[] { "id", "name", "display_name", "attribute_id", "price_extra", "html_color" },
+                fields = new[] { "id", "name", "display_name", "attribute_id", "price_extra", "html_color", "ptav_active" },
                 domain = new object[] { new object[] { "product_tmpl_id", "=", productId } }
             };
 

@@ -233,4 +233,42 @@ public static class ExchangesHelper
 
         return carried;
     }
+
+    /// <summary>
+    /// The values a replacement's choices take: the choice of each text option the returned line carries text for, so
+    /// that the text shows (an "add a name" checkbox ticked for the name it carries). A choice whose text option carries
+    /// nothing is left unset.
+    /// </summary>
+    /// <param name="carriedTexts">Replacement mapping id -> the text it carries (<see cref="FindCarriedTextOptions"/>)</param>
+    /// <param name="choices">Text option mapping id -> the choice it applies under</param>
+    /// <returns>Choice mapping id -> the values it takes</returns>
+    public static IDictionary<int, IList<int>> FindCarriedChoices(IDictionary<int, string> carriedTexts, IDictionary<int, TextOptionChoice> choices)
+    {
+        ArgumentNullException.ThrowIfNull(carriedTexts);
+        ArgumentNullException.ThrowIfNull(choices);
+
+        var carried = new Dictionary<int, IList<int>>();
+
+        foreach (var (textMappingId, choice) in choices)
+            if (carriedTexts.ContainsKey(textMappingId))
+                carried[choice.ChoiceMappingId] = carried.TryGetValue(choice.ChoiceMappingId, out var valueIds)
+                    ? valueIds.Union(choice.ValueIds).ToList()
+                    : choice.ValueIds.ToList();
+
+        return carried;
+    }
+
+    /// <summary>
+    /// The replacement's options that only show a text option (an "add a name" checkbox). The exchange sets them from
+    /// the text the returned line carries (<see cref="FindCarriedChoices"/>), so the customer never chooses them: the
+    /// picker has nowhere to type the text they would ask for.
+    /// </summary>
+    /// <param name="choices">Text option mapping id -> the choice it applies under</param>
+    /// <returns>The mapping ids of those options</returns>
+    public static ISet<int> GetChoiceMappingIds(IDictionary<int, TextOptionChoice> choices)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+
+        return choices.Values.Select(choice => choice.ChoiceMappingId).ToHashSet();
+    }
 }

@@ -5,6 +5,7 @@ using Nop.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Domain.Returns;
 using Nop.Plugin.CW.Core.Domain.Settings;
+using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Models.Exchanges;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Messages;
@@ -140,7 +141,8 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
     /// packname the item was ordered for (as the picker offered it). Either needs every required option, and none the
     /// picker cannot take (rental dates, gift card details). An option that takes no values (a print name) is not
     /// chosen in the picker: it takes the returned line's text for the same product attribute, and is missing when the
-    /// returned line has none.
+    /// returned line has none. An option that only shows such a text option (an "add a name" checkbox) is not chosen
+    /// either: it is set when the text is carried, and the text option it shows applies only then.
     /// </summary>
     /// <param name="order">The returned item's order</param>
     /// <param name="orderItem">The returned order item</param>
@@ -162,11 +164,15 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
         if (product == null || product.Deleted || product.IsGiftCard || product.IsRental || product.ProductType == ProductType.GroupedProduct)
             return false;
 
-        //every required option carried from the returned line, or chosen and one of the product's values
+        //every required option carried from the returned line, or chosen and one of the product's values; a text option
+        //shown by a choice is required only with the choice, which is set only when its text is carried
         var mappings = await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(product.Id);
         var carriedTexts = await _exchangeService.GetCarriedTextOptionsAsync(orderItem, mappings);
+        var choices = await _exchangeService.GetTextOptionChoicesAsync(mappings);
+        var choiceMappingIds = ExchangesHelper.GetChoiceMappingIds(choices);
 
-        foreach (var mapping in mappings.Where(mapping => mapping.IsRequired && !carriedTexts.ContainsKey(mapping.Id)))
+        foreach (var mapping in mappings.Where(mapping => mapping.IsRequired && !carriedTexts.ContainsKey(mapping.Id)
+                     && !choices.ContainsKey(mapping.Id) && !choiceMappingIds.Contains(mapping.Id)))
         {
             if (!line.ReplacementAttributes.TryGetValue(mapping.Id, out var valueId)
                 || (await _productAttributeService.GetProductAttributeValuesAsync(mapping.Id)).All(attributeValue => attributeValue.Id != valueId))

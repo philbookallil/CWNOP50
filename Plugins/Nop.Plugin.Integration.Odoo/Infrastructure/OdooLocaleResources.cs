@@ -43,6 +43,10 @@ public static class OdooLocaleResources
         [$"{Prefix}.Fields.PrintNameProductAttributeId"] = "Print name attribute",
         [$"{Prefix}.Fields.PrintNameProductAttributeId.Hint"] = "The product attribute the product sync uses for Odoo's print name option. A product whose print name is optional or required in Odoo gets it as a text box, required when Odoo requires it; a product with no print name loses it. Choose None to leave print names alone. Choose the same attribute as the \"Print Name\" Product Attribute of the CW store settings, so that the packname's print name is filled in on the product page.",
         [$"{Prefix}.Fields.PrintNameProductAttributeId.None"] = "None (print names not synced)",
+        [$"{Prefix}.Fields.PrintNameChoiceProductAttributeId"] = "\"Add a name\" attribute",
+        [$"{Prefix}.Fields.PrintNameChoiceProductAttributeId.Hint"] = "The product attribute of the checkbox a product with an optional print name gets, priced at the extra Odoo charges for the name (the value of Odoo's print name attribute, such as \"Add Name\"). The name box shows, and must be filled in, only when the checkbox is ticked. Choose None to give an optional print name a plain text box, with no charge. Use an attribute of its own, not the print name attribute.",
+        [$"{Prefix}.Fields.PrintNameChoiceProductAttributeId.None"] = "None (an optional print name is free)",
+        [$"{Prefix}.Fields.PrintNameChoiceProductAttributeId.SameAsPrintName"] = "Choose an attribute other than the print name attribute.",
 
         // Orders page
         [$"{Prefix}.Orders.List.Store"] = "Store",
