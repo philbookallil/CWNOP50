@@ -2,7 +2,7 @@
 
 2026-11-26. Written for Eduardo, who is taking over the order sync. It explains what Odoo is, what the
 `Nop.Plugin.Integration.Odoo` plugin does today, how to watch each sync on both sides, and what the manager's
-order brief (`CWPlans/nopcommerce-orders-prompt26Nov26.md`) changes.
+order brief (`CWPlans/OdooBriefs/nopcommerce-orders-prompt26Nov26.md`) changes.
 
 The staging instance's address is in `CLAUDE.local.md`, not here: this repository is public (`CLAUDE.md` §0.9). In the
 examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings* page; it is never written into a file.
@@ -318,8 +318,17 @@ checking the two new addon methods directly instead.
 
 ## 6. The manager's brief: what has to change
 
-The brief (`CWPlans/nopcommerce-orders-prompt26Nov26.md`) is the new contract. The addon now does in Odoo what the
+The brief (`CWPlans/OdooBriefs/nopcommerce-orders-prompt26Nov26.md`) replaced the old contract. The addon now does in Odoo what the
 plugin did by hand: it splits by branch, creates and confirms the orders, and guards against duplicates.
+
+**The current contract is the 3 December brief** (`CWPlans/OdooBriefs/nopcommerce-orders-prompt_3Dec2026.md`, with the
+manager's notes). It keeps the two methods below and adds `destinations` (each with its kind, address and shipping)
+to the import. What it changed in nop is built and tested (version `2026_12_02_DATA_2.1`, sales orders S00145–S00148):
+a destination is a delivery address **and** a shipping method, with its charge read once; an address with no country is
+sent and Odoo flags it (`address_to_check`); and, since staging reports no `contract_version`, the admin setting
+*Odoo takes delivery addresses* says when Odoo takes destinations other than the branch. The send as built is
+`Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §8; the comparison below is the 26 November
+starting point.
 
 ### 6.1 The two addon methods
 
@@ -557,6 +566,7 @@ paid or on account, store mapped).
 | 5 | Apply, build, unit tests (I write and run the tests), install the update on your site | you apply, I test | **Done 2026-12-02** for steps 2–3 (version `2026_12_02_DATA_2.0`) |
 | 6 | **Live test against staging**, the brief's five checks plus ours (packname orders, print name, approvals, exchanges) | together | **Done 2026-12-02** for steps 2–3: two dev-site runs, sales orders S00139–S00144; the print-name price is still to check (reference §7 P24) |
 | 7 | Fold everything into `References/Odoo_Plugin_Reference.md`; move the old specs to `CWPlans/Deprecated/` (`CLAUDE.md` §0.4) | me | **Done 2026-12-02** for steps 2–3 and the status read: the send's spec and its two fixes are in `CWPlans/Deprecated/` |
+| 8 | **The 3 December brief** (section 6): destinations by address and method with the charge read once, no hold for a missing country, the *Odoo takes delivery addresses* setting | me (spec + review), you apply | **Done 2026-12-02** (`2026_12_02_DATA_2.1`): dev-site run S00145–S00148; folded into the reference §8.2 / §8.6, spec in `CWPlans/Deprecated/Odoo_Order_Send_Brief3Dec_Spec.md` |
 
 Parts A and C are independent once the mapping table is designed, so they can be applied in two batches.
 
@@ -580,7 +590,7 @@ Run with the key and URL from *Odoo › Settings*; nothing was created or change
 | Check | Result |
 |---|---|
 | Addon | `cityweb_estore` installed, version **20.0.4.0.0** (the Odoo list's item 13 names 20.0.3.0.0 for PP18c, so their numbering has moved on: ask which version carries PP18c). **Answered 2026-12-01:** 20.0.4.0.0 or higher carries PP18c, already on their test system and on staging |
-| `estore_order_status`, made-up number | Answers `{"order_number": …, "found": false, "branches": [], "invoices": []}`. **No `contract_version`**. Since PP18c is on staging (row above), this contradicts the agreed item 18; asked again 2026-12-01 |
+| `estore_order_status`, made-up number | Answers `{"order_number": …, "found": false, "branches": [], "invoices": []}`. **No `contract_version`**. Since PP18c is on staging (row above), this contradicts the agreed item 18; asked again 2026-12-01. Still none on 20.0.4.0.1 (2026-12-02); the setting *Odoo takes delivery addresses* stands in for it (reference §7 P17) |
 | `fields_get` | Allowed on `res.partner`, `product.template` and `estore.store`. Our item 19 question is answered: the plugin's user may call it |
 | `res.partner.estore_address_type` | **Already exists**, a selection with `branch_extra` and `packname` only (by design, Odoo's answer of 2026-12-01: C and D are both `packname`; kind E asked again). No contact carries it. `estore_packname_ref` exists too. So the field's presence does not mean PP18c is in; `contract_version` remains the signal, and the branch-sync filter can be switched on now (it skips nothing today) |
 | `product.template.estore_print_name` | Readable: `none` / `optional` / `required`. On staging Summit Staff Polo is `required`, Summit Jacket `optional`, the other six `none` |

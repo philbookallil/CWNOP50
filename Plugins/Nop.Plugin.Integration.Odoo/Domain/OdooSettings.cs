@@ -71,4 +71,11 @@ public class OdooSettings : ISettings
     /// 0 = an optional print name is a plain text box with no charge.
     /// </summary>
     public int PrintNameChoiceProductAttributeId { get; set; }
+
+    /// <summary>
+    /// Whether Odoo takes orders to destinations other than the branch itself (the eStore addon's destinations, from
+    /// <c>cityweb_estore</c> 20.0.4.0.0), as an admin says. On, such orders are sent with their destinations without
+    /// asking Odoo for its contract version; off, they wait until Odoo reports contract version 2. Off until saved.
+    /// </summary>
+    public bool OdooTakesDestinations { get; set; }
 }

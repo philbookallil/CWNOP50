@@ -246,10 +246,11 @@ public class OrderSyncServiceTests
     }
 
     [Test]
-    public async Task Packnames_sharing_an_address_share_one_destination_and_add_up_its_shipping()
+    public async Task Packnames_sharing_an_address_and_a_method_share_one_destination_and_its_one_charge()
     {
-        PackNames((28, "James Pan", 102, DeliveryAddressSource.PackName, 900, 5m),
-            (29, "Brenda Lindgren", 102, DeliveryAddressSource.PackName, 900, 4.95m));
+        // The checkout rates the destination once and gives each packname's row its whole charge
+        PackNames((28, "James Pan", 102, DeliveryAddressSource.PackName, 900, 9.95m),
+            (29, "Brenda Lindgren", 102, DeliveryAddressSource.PackName, 900, 9.95m));
 
         await SendAsync();
 
@@ -259,7 +260,8 @@ public class OrderSyncServiceTests
         destination.PackNames!.Select(packName => (packName.Ref, packName.Name))
             .Should().Equal(("PN-28", "James Pan"), ("PN-29", "Brenda Lindgren"));
         destination.Address!.Should().BeEquivalentTo(new { Name = "James Pan", Street = "14 Hill St", CountryCode = "AU" }, options => options.ExcludingMissingMembers());
-        destination.Shipping!.Charge.Should().Be(9.95m);
+        destination.Shipping!.Charge.Should().Be(9.95m, "the charge is the destination's, not one per packname");
+        destination.Shipping.Method.Should().Be("Standard");
         _sent.Lines.Select(line => line.PackName).Should().Equal("James Pan", "Brenda Lindgren");
         _sent.Lines.Should().AllSatisfy(line =>
         {
@@ -269,6 +271,32 @@ public class OrderSyncServiceTests
             line.Department.Should().Be("Science");
             line.UnitPrice.Should().Be(30m);
         });
+    }
+
+    [Test]
+    public async Task Packnames_sending_to_one_address_by_two_methods_are_two_destinations()
+    {
+        PackNames((28, "James Pan", 102, DeliveryAddressSource.PackName, 900, 9.95m),
+            (29, "Brenda Lindgren", 102, DeliveryAddressSource.PackName, 900, 15m));
+        _shippings[1].ShippingMethod = "Express";
+
+        await SendAsync();
+
+        _sent!.Destinations.Select(destination => (destination.Key, destination.Shipping!.Method, destination.Shipping.Charge))
+            .Should().Equal(("D102-1", "Standard", 9.95m), ("D102-2", "Express", 15m));
+        _sent.Destinations.Select(destination => destination.PackNames!.Single().Ref).Should().Equal("PN-28", "PN-29");
+        _sent.Lines.Select(line => line.Destination).Should().Equal("D102-1", "D102-2");
+    }
+
+    [Test]
+    public async Task A_delivery_address_with_no_country_is_sent_for_Odoo_to_mark_as_to_check()
+    {
+        _addresses[102].CountryId = null;
+        PackNames((28, "James Pan", 102, DeliveryAddressSource.PackName, 900, 5m));
+
+        (await SendAsync()).State.Should().Be(OdooOrderSendState.Sent);
+        _sent!.Destinations[0].Address!.CountryCode.Should().BeNull();
+        _sent.Destinations[0].Address!.Street.Should().Be("14 Hill St");
     }
 
     [Test]
@@ -443,6 +471,18 @@ public class OrderSyncServiceTests
         _statusAnswer = "{\"found\":false,\"contract_version\":false,\"branches\":[],\"invoices\":[]}";
 
         (await SendAsync()).Message.Should().Contain("contract version 2");
+    }
+
+    [Test]
+    public async Task With_Odoo_takes_delivery_addresses_ticked_an_order_goes_without_asking_the_contract_version()
+    {
+        PackNames((28, "James Pan", 102, DeliveryAddressSource.PackName, 900, 5m));
+        _settings.OdooTakesDestinations = true;
+        _statusAnswer = Answer(found: false);
+
+        (await SendAsync()).State.Should().Be(OdooOrderSendState.Sent);
+        _sent!.Destinations[0].Kind.Should().Be("C");
+        _odoo.Verify(api => api.GetOrderStatusAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
     }
 
     [TestCase(401)]

@@ -260,7 +260,8 @@ public class OrderSyncService : IOrderSyncService
         }
 
         if (run.ContractVersion is null)
-            await _odooLog.InformationAsync("Odoo reports no contract version: only orders delivered to the branch itself are sent.",
+            await _odooLog.InformationAsync("Odoo reports no contract version: only orders delivered to the branch itself are sent. "
+                + "Once Odoo's eStore addon is 20.0.4.0.0 or later, tick \"Odoo takes delivery addresses\" on the Odoo Settings page.",
                 logEventId, entityType: "Order");
 
         return run.ContractVersion;
@@ -281,9 +282,9 @@ public class OrderSyncService : IOrderSyncService
             return null;
         }
 
+        // An address with no country still goes: Odoo makes the delivery contact with what it gets and marks the order
+        // "Address to check", which its status answer reports
         var country = address.CountryId is int countryId ? await _countryService.GetCountryByIdAsync(countryId) : null;
-        if (string.IsNullOrWhiteSpace(country?.TwoLetterIsoCode))
-            reasons.Add($"The delivery address of destination {key} has no country.");
 
         var state = address.StateProvinceId is int stateId ? await _stateProvinceService.GetStateProvinceByIdAsync(stateId) : null;
         var name = string.Join(" ", new[] { address.FirstName, address.LastName }.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part.Trim()));
@@ -304,23 +305,23 @@ public class OrderSyncService : IOrderSyncService
     }
 
     /// <summary>
-    /// The destinations of a packname order, one per delivery address, and the destination of each packname. The
-    /// rows of the packnames that chose the same address share one copy of it (placement copies an address once per
-    /// order), so grouping by the copy groups by address.
+    /// The destinations of a packname order, and the destination of each packname. A destination is the packnames that
+    /// chose the same delivery address and the same shipping method, as the checkout rates and charges them
+    /// (<see cref="OdooOrderPayloadRules.PackNameDestinations"/>).
     /// </summary>
     protected async Task<Dictionary<int, string>> AddPackNameDestinationsAsync(SendRun run, Order order, BuiltOrder built,
         IReadOnlyDictionary<int, PackNameOrderItem> snapshots)
     {
         var destinationByPackName = new Dictionary<int, string>();
-        var shippings = (await _cwOrderService.GetOrderShippingAsync(order.Id)).Where(shipping => shipping.PackNameId != null).ToList();
+        var destinations = OdooOrderPayloadRules.PackNameDestinations(await _cwOrderService.GetOrderShippingAsync(order.Id));
 
         // Who each packname is, and its branch, as they were at placement
         var packNames = snapshots.Values.GroupBy(snapshot => snapshot.PackNameId).ToDictionary(group => group.Key, group => group.First());
 
-        foreach (var group in shippings.GroupBy(shipping => OdooOrderPayloadRules.DestinationKey(shipping.PickupInStore, shipping.ShippingAddressId)))
+        foreach (var destination in destinations)
         {
-            var key = group.Key;
-            var rows = group.ToList();
+            var key = destination.Key;
+            var rows = destination.Rows;
             foreach (var row in rows)
                 destinationByPackName[row.PackNameId.Value] = key;
 
@@ -354,7 +355,6 @@ public class OrderSyncService : IOrderSyncService
 
             var kind = kinds[0];
             var withRef = kind is OdooOrderPayloadRules.KindPackName or OdooOrderPayloadRules.KindPackNameCustomer;
-            var methods = rows.Select(row => row.ShippingMethod).Where(method => !string.IsNullOrWhiteSpace(method)).Distinct().ToList();
 
             built.Payload.Destinations.Add(new OdooImportDestination
             {
@@ -371,8 +371,8 @@ public class OrderSyncService : IOrderSyncService
                 Address = kind == OdooOrderPayloadRules.KindBranch ? null : await BuildAddressAsync(rows[0].ShippingAddressId, key, built.HoldReasons),
                 Shipping = new OdooImportShipping
                 {
-                    Method = methods.Count > 0 ? string.Join(", ", methods) : null,
-                    Charge = OdooOrderPayloadRules.Money(rows.Sum(row => row.ShippingExclTax))
+                    Method = OdooOrderPayloadRules.Optional(rows[0].ShippingMethod),
+                    Charge = OdooOrderPayloadRules.Money(destination.ChargeExclTax)
                 }
             });
         }
@@ -771,7 +771,8 @@ public class OrderSyncService : IOrderSyncService
         try
         {
             built = await BuildAsync(run, order);
-            if (built.HoldReasons.Count == 0 && !built.OnlyBranchDestinations)
+            // Odoo is asked its contract version only when an admin has not said it takes destinations
+            if (built.HoldReasons.Count == 0 && !built.OnlyBranchDestinations && !_settings.OdooTakesDestinations)
                 contractVersion = await GetContractVersionAsync(run, logEventId, built.Payload.StoreId);
         }
         catch (Exception ex)
@@ -789,10 +790,11 @@ public class OrderSyncService : IOrderSyncService
             return SyncOutcome.Skipped;
         }
 
-        if (!built.OnlyBranchDestinations && !(contractVersion >= OdooOrderPayloadRules.ContractVersionWithDestinations))
+        if (!built.OnlyBranchDestinations && !OdooOrderPayloadRules.TakesDestinations(_settings.OdooTakesDestinations, contractVersion))
         {
             await HoldAsync(run, logEventId, order, send,
-                $"Odoo does not report contract version {OdooOrderPayloadRules.ContractVersionWithDestinations}, so only orders delivered to the branch itself are sent.");
+                $"Odoo does not report contract version {OdooOrderPayloadRules.ContractVersionWithDestinations}, so only orders delivered to the branch itself are sent. "
+                + "Once Odoo's eStore addon is 20.0.4.0.0 or later, tick \"Odoo takes delivery addresses\" on the Odoo Settings page.");
             return SyncOutcome.Skipped;
         }
 

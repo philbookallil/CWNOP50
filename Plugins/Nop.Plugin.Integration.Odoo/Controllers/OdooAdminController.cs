@@ -142,6 +142,7 @@ public class OdooAdminController : BasePluginController
             ? await _dateTimeHelper.ConvertToUserTimeAsync(settings.SendOrdersFromUtc.Value, DateTimeKind.Utc)
             : null,
         OnAccountPaymentMethods = settings.OnAccountPaymentMethods,
+        OdooTakesDestinations = settings.OdooTakesDestinations,
         PrintNameProductAttributeId = settings.PrintNameProductAttributeId,
         PrintNameChoiceProductAttributeId = settings.PrintNameChoiceProductAttributeId,
         AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource),
@@ -273,6 +274,7 @@ public class OdooAdminController : BasePluginController
         settings.ExchangeFeeProductCode = model.ExchangeFeeProductCode?.Trim() ?? string.Empty;
         settings.OnAccountPaymentMethods = string.Join(",", (model.OnAccountPaymentMethods ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        settings.OdooTakesDestinations = model.OdooTakesDestinations;
 
         // The automatic send never sends what was placed before it started: switched on with no date, it starts now
         settings.SendOrdersAutomatically = model.SendOrdersAutomatically;

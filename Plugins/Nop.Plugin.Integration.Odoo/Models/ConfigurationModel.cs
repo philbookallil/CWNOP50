@@ -77,6 +77,13 @@ public record ConfigurationModel : BaseNopModel
     public string OnAccountPaymentMethods { get; init; }
 
     /// <summary>
+    /// Whether Odoo takes orders to destinations other than the branch, so they are sent without asking its contract
+    /// version.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.OdooTakesDestinations")]
+    public bool OdooTakesDestinations { get; init; }
+
+    /// <summary>
     /// The nop product attribute that carries Odoo's print-name option; 0 when print names are not synced.
     /// </summary>
     [NopResourceDisplayName("Integration.Odoo.Fields.PrintNameProductAttributeId")]

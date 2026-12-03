@@ -26,6 +26,9 @@ public class OdooOrderPayloadRulesTests
     private static OdooOrderStatusInvoice Invoice(params string[] orders) =>
         new() { Type = "invoice", State = "posted", BranchOrders = orders.ToList() };
 
+    private static OrderShipping Row(int packNameId, int addressId, string? method, decimal charge = 9.95m, bool pickup = false) =>
+        new() { PackNameId = packNameId, ShippingAddressId = addressId, ShippingMethod = method, ShippingExclTax = charge, PickupInStore = pickup };
+
     #endregion
 
     [Test]
@@ -34,6 +37,33 @@ public class OdooOrderPayloadRulesTests
         OdooOrderPayloadRules.DestinationKey(false, 4711).Should().Be("D4711");
         OdooOrderPayloadRules.DestinationKey(true, 4711).Should().Be("P");
     }
+
+    [Test]
+    public void A_packname_destination_is_an_address_and_a_method_numbered_when_one_address_has_several()
+    {
+        var destinations = OdooOrderPayloadRules.PackNameDestinations(new[]
+        {
+            Row(31, 102, "Express", 15m),
+            Row(28, 102, "Standard"),
+            Row(29, 102, "Standard"),
+            Row(30, 101, "Standard", 5m),
+            Row(33, 0, null, 0m, pickup: true),
+            Row(32, 7, "Pickup", 0m, pickup: true),
+            new OrderShipping { PackNameId = null, ShippingAddressId = 999, ShippingMethod = "Standard" }
+        });
+
+        destinations.Select(destination => (destination.Key, string.Join(",", destination.Rows.Select(row => row.PackNameId)), destination.ChargeExclTax))
+            .Should().Equal(("D102-1", "28,29", 9.95m), ("D101", "30", 5m), ("D102-2", "31", 15m), ("P", "32,33", 0m));
+        OdooOrderPayloadRules.PackNameDestinations(null!).Should().BeEmpty();
+    }
+
+    [TestCase(true, null, true)]
+    [TestCase(false, null, false)]
+    [TestCase(false, 1, false)]
+    [TestCase(false, 2, true)]
+    [TestCase(false, 3, true)]
+    public void Odoo_takes_destinations_when_an_admin_says_so_or_it_reports_version_2(bool adminSaysSo, int? version, bool expected) =>
+        OdooOrderPayloadRules.TakesDestinations(adminSaysSo, version).Should().Be(expected);
 
     [TestCase(DeliveryAddressSource.Branch, 15, 15, "A")]
     [TestCase(DeliveryAddressSource.Branch, 16, 15, "B")]

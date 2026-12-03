@@ -920,9 +920,14 @@ public class OdooApiService : IOdooApiService
             var status = JsonSerializer.Deserialize<OdooOrderStatusResponse>(
                 await GetOrderStatusAsync(storeId, "NOP-DIAGNOSTICS"), _jsonOptions);
 
-            return status?.ContractVersion >= OdooOrderPayloadRules.ContractVersionWithDestinations
-                ? new(name, true, $"Answers, contract version {status.ContractVersion}")
-                : new(name, true, $"Answers, but reports no contract version {OdooOrderPayloadRules.ContractVersionWithDestinations}: only orders delivered to the branch itself are sent");
+            if (status?.ContractVersion >= OdooOrderPayloadRules.ContractVersionWithDestinations)
+                return new(name, true, $"Answers, contract version {status.ContractVersion}");
+
+            var noVersion = $"Answers, but reports no contract version {OdooOrderPayloadRules.ContractVersionWithDestinations}";
+
+            return _settings.OdooTakesDestinations
+                ? new(name, true, $"{noVersion}; \"Odoo takes delivery addresses\" is ticked, so orders to other addresses are sent too")
+                : new(name, true, $"{noVersion}: only orders delivered to the branch itself are sent (tick \"Odoo takes delivery addresses\" once the eStore addon is 20.0.4.0.0 or later)");
         }
         catch (Exception ex)
         {

@@ -275,6 +275,13 @@ Orders page row. CW.Core's `PackNameDeliveryAddressEmailTests` pins §8.5's e-ma
 `PreparePackNamesShippingInfoAsync`. The queries against SQL Server, the migration, the task and the pages are covered
 by the dev-site runs of 2026-12-02.
 
+The 3 December brief (§8.2): `OdooOrderPayloadRulesTests` pins `PackNameDestinations` (the grouping by address and
+method, the `-1` / `-2` numbering by smallest packname id, pickups as `P`, rows of no packname left out, the charge read
+once) and `TakesDestinations` both ways. `OrderSyncServiceTests` sends two packnames sharing an address and a method as
+one destination charged once, one address by two methods as two destinations with each packname's lines keyed to its
+own, an address with no country without `country_code`, and, with the setting ticked, a kind C order without asking
+Odoo its version.
+
 ## 7. Open items
 
 | # | Item |
@@ -288,7 +295,7 @@ by the dev-site runs of 2026-12-02.
 | P3 | **Run 2026-10-28** against the client's Odoo test instance (Odoo 20.0+e; address in `CLAUDE.local.md`): all four syncs, a no-change second run and a change run pass (`CWPlans/Odoo_Port_Spec.md` §5.1). |
 | P4 | **Closed 2026-10-28.** The Store and Department fetches requested `x_studio_external_id`, which nothing read; an Odoo without it refused the whole request. Removed from both requests and response classes. A field the plugin requests must exist in every Odoo it syncs from: Odoo fails the whole `search_read` on one unknown field. |
 | P5 | An Odoo image nop cannot decode (an SVG, such as Odoo's default *Expenses* icon) is logged as a warning and the product syncs without a picture. |
-| P6 | **Closed 2026-12-02: the order send** (§8). One import per nop order with its destinations and their kind, the status read back, a scheduled task; the marker decides kind A over the branch's default address. What it leaves open is P17–P24. |
+| P6 | **Closed 2026-12-02: the order send** (§8). One import per nop order with its destinations and their kind, the status read back, a scheduled task; the marker decides kind A over the branch's default address. What it leaves open is P17–P25. |
 | P7 | **Closed 2026-12-01: the price extra of an optional print name** (manager question Q17). The "add a name" checkbox, priced from Odoo's `price_extra`, and CW.Core's two catalogue rules (§4.6). Option B (charge whenever a name is typed, no checkbox) was set aside: the eStore pre-fills the name box with the packname's print name, so every optional print name would be charged unless the customer cleared it. |
 | P8 | **A required print name in CW.Core's exchanges and bulk ordering.** Exchanges **closed 2026-11-30**: a same-style or different-style replacement takes the returned line's print name, so a product with a required print name can be a replacement (CW.Core; `CWPlans/Exchanges_Returns_CreditNotes_Reference.md` §7.2). The bulk-order grid sends no print name, so nop refuses such a product there; accepted, since Odoo refuses the line without a name too. |
 | P9 | **Odoo's `estore_address_type` has no `customer` value yet** (staging has `branch_extra` and `packname`). The filter treats any value as "not a branch", so a new value needs no change here. |
@@ -299,7 +306,7 @@ by the dev-site runs of 2026-12-02.
 | P14 | **Tax basis of Odoo's prices.** Staging prices before tax, and the sync copies `list_price` and `price_extra` into nop unchanged. The manager's relay (2026-12-01) says the extra includes GST, which staging does not show; the production basis is asked (`CWPlans/Odoo_Open_Questions_For_Manager.md`, last section). The two stay on one basis whatever the answer, since Odoo keeps both by the same tax setting. Converting them to nop's *Prices include tax* (on, on the dev site, so nop reads $91.52 and $7.50 as tax-included) is a separate change to the product sync, for when the basis is known. |
 | P15 | **A cart line keeps a removed checkbox** (pre-production, a note). Changing or clearing the *"Add a name" attribute* deletes the old checkbox; a line already in a cart still names it, so it keeps the name and loses the charge. Lines ordered before 2026-12-01 with a typed name have no checkbox: exchanging one now ticks it, so the difference includes the extra. A replacement registered before then keeps its saved options until it is edited. |
 | P16 | **Subsidy pays the print-name extra: to confirm with the manager.** The $7.50 is part of the line's price, so a packname's subsidy and store credit settle it like the rest of the line. Recommended: accept, since it is what the line costs, and the accountant's Q5 decides how Odoo invoices subsidy. Separating it would need the settlement to know which part of a price is the name. Asked in `CWPlans/Odoo_Open_Questions_For_Manager.md`, last section. |
-| P17 | **Staging reports no contract version 2** (checked 2026-12-02, addon `cityweb_estore` 20.0.4.0.1). Until it does, only orders whose every destination is kind A are sent; B, C, D and P orders are held, "Odoo does not report contract version 2" (§8.2, §8.4). Asked of the Odoo side again 2026-12-01. |
+| P17 | **Staging reports no contract version 2** (checked 2026-12-02, addon `cityweb_estore` 20.0.4.0.1). **Narrowed 2026-12-02** by the setting *Odoo takes delivery addresses* (§8.2): ticked, B, C, D and plain P orders go without the version (dev site: S00145, S00148). What stays open is only that Odoo does not report the version, so the admin has to say when the addon is new enough; once it does, the setting no longer matters. Asked of the Odoo side again 2026-12-01. |
 | P18 | **Kind E is held** (a plain order shipped anywhere but its branch's maintained address) until Odoo confirms it takes it (§8.2). |
 | P19 | **Exchange fees.** Staging has no exchange-fee product, so a replacement with fees is held (seen on the dev site, orders 5043 and 2015). To confirm with Odoo: the fee line has no `line_id`. For the accountant (with Q5 and P14): the fee goes as `unit_price`, which the contract defines as tax excluded, while nop's fee is what the customer paid, tax included. |
 | P20 | **Synced products are not marked as shipped.** The product sync sets `IsShipEnabled` only when the Odoo product has a weight, and staging's have none, so a plain order of them has no shipping address and is held ("no shipping address"). Recommended, still to decide: mark synced products as shipped whatever their weight, and send a plain order with no shipping address as kind A to the customer's branch. The dev-site runs marked the jacket by hand. |
@@ -307,13 +314,17 @@ by the dev-site runs of 2026-12-02.
 | P22 | **No cancel in Odoo.** The integration user cannot write `sale.order` (manager question Q4, open), so the Orders page lists *To cancel in Odoo* and an admin cancels there by hand (§8.6). |
 | P23 | **Orders the old send made** (before `2026_12_02_DATA_2.0`) show as *Not sent*: their records went with `Odoo_OrderMapping`, and the import cannot match the plain sales orders the old send made. On a site the old send ran on, never use *Send all listed* without a *Placed from* date. |
 | P24 | **Still to check on staging:** that Odoo does not add the print-name `price_extra` on top of a line whose `unit_price` already includes it (§4.6); the names of `destinations`, `address`, `shipping` and `packnames` against the Odoo side's current contract document (asked for). A packname pickup is held (§8.2): does any packname store collect in store (manager question)? |
+| P25 | **An admin's edit of a packname order's shipping total does not reach Odoo.** nop's order page changes `Order.OrderShippingExclTax` but not the order's `CORE_PN_OrderShipping` rows, and the send reads a packname destination's charge from those rows, so a later send gives Odoo the charges from placement. |
 
 ## 8. The order send (2026-12-02)
 
 Version `2026_12_02_DATA_2.0`. One call per nop order to the eStore addon's `estore.store/estore_import_order`; Odoo
 splits it into one sales order per (branch, destination) and makes the delivery contacts. `estore.store/estore_order_status`
 reads it back. The integration user needs no write right on any Odoo model. Tested on the dev site against the staging
-instance on 2026-12-02 (sales orders S00139–S00144), with the two fixes of §8.5 the same day.
+instance on 2026-12-02 (sales orders S00139–S00144), with the two fixes of §8.5 the same day. The 3 December brief
+(`CWPlans/OdooBriefs/nopcommerce-orders-prompt_3Dec2026.md`) is the current contract: version `2026_12_02_DATA_2.1`
+added the *Odoo takes delivery addresses* setting, grouped destinations by address and method with the charge read once,
+and stopped holding an address with no country (§8.2); tested on the dev site the same day (S00145–S00148).
 
 `Services/OrderSyncService` builds and sends; `Services/OdooOrderPayload.cs` holds the payload records and
 `OdooOrderPayloadRules` (the pure rules: kind, key, unit price, retry and read schedules, progress); `SendOdooOrdersTask`
@@ -340,10 +351,22 @@ branch and destination, no packname and no `line_id`. With no fee product the or
 
 ### 8.2 Destinations and their kind
 
-**One destination per delivery address.** A packname order's destinations are its `OrderShipping` rows grouped by
-(pickup, `ShippingAddressId`); placement copies each chosen address once per order, so packnames that chose the same
-address share one copy and one destination, their charges added. The key is `D{ShippingAddressId}`, or `P` for a pickup,
-stable on every resend; the status answer's `destination` is matched back to it.
+**One destination per delivery address and shipping method** (the 3 December brief, §1b). A packname order's
+destinations are its `OrderShipping` rows grouped by pickup, the order's copy of the address (`ShippingAddressId`) and
+the method's name (`OdooOrderPayloadRules.PackNameDestinations`), which is how the checkout rates them
+(`OrderTotalCalculationOverrideService.GetShippingTotalsByPackNames`) and the admin order page lists them. Placement
+copies each chosen address once per order, so packnames that chose the same address and method share one copy and one
+destination. A pickup is one destination, `P` (placement never writes one on a packname row; it would be held anyway).
+
+**The key** is `D{ShippingAddressId}`, or `P` for a pickup. When packnames sent goods to one address by different
+methods, each method's destination adds `-1`, `-2`… in the order of its smallest packname id (`D5160-1`, `D5160-2`).
+The rows never change after placement, so the key is the same on every resend; the status answer's `destination` is
+matched back to it.
+
+**The charge is read once.** The checkout gives each packname row of a destination the destination's whole charge
+(`OrderProcessingOverrideService.CalculateShippingTotalsAsync`), so the send takes one row's
+(`OdooPackNameDestination.ChargeExclTax`), never the sum. Before `2026_12_02_DATA_2.1` the rows were added up, and two
+packnames at one address and method went to Odoo charged twice; no order sent before the fix had such a destination.
 
 | Packname row (`DeliveryAddressSource`, `SourceAddressId`) | Kind | Address sent | `packnames` |
 |---|---|---|---|
@@ -359,14 +382,23 @@ spaces ignored; the country must match), the address its customer's branch sync 
 (§7 P18).
 
 **Address** (B–E), exactly as the order's copy holds it: `name` (first and last name), `company`, `street`, `street2`,
-`city`, `zip`, `state_code`, `country_code` (no country: held), `phone`, `email`. **Shipping:** `method` the method name,
-`charge` the destination's `ShippingExclTax` summed (a plain order: `Order.OrderShippingExclTax`), to cents, sent even at
-0; none for P. Staging adds the charge as a line on its own freight product (`ESTORE-SHIP`); the note repeats it for an
-Odoo that ignores `destinations`.
+`city`, `zip`, `state_code`, `country_code`, `phone`, `email`. **An address with no country is sent** without
+`country_code`: the brief says an address that looks wrong never stops an order; Odoo makes the delivery contact with
+what it got and flags the order (`"address_to_check": "no country"` in the status; dev site, S00148). Still held: a
+destination of kind B, C or D with no address at all (the brief lists it among Odoo's refusals) and kind E.
+**Shipping:** `method` the method name, `charge` the destination's charge read once (above; a plain order:
+`Order.OrderShippingExclTax`), to cents, sent even at 0; none for P. Staging adds the charge as a line on its own
+freight product (`ESTORE-SHIP`); the note repeats it for an Odoo that ignores `destinations`.
 
-**Contract version.** Once per run, before the first order that needs it, the send reads `estore_order_status` for a
-number Odoo cannot know (`NOP-CONTRACT-CHECK`) and notes `contract_version` (`false`, or anything not a number, reads as
-none). Without version 2 only orders whose every destination is kind A are sent (§7 P17).
+**Contract version, or the setting.** An order whose every destination is kind A goes at once. Any other goes when
+`OdooOrderPayloadRules.TakesDestinations` says so: *Odoo takes delivery addresses* is ticked (§8.6), or Odoo reports
+contract version 2 or later. With the setting ticked Odoo is not asked. Unticked, once per run before the first order
+that needs it, the send reads `estore_order_status` for a number Odoo cannot know (`NOP-CONTRACT-CHECK`) and notes
+`contract_version` (`false`, or anything not a number, reads as none); without version 2 the order is held, and the
+message and the Sync Log name the setting. The setting exists because an addon before 20.0.4.0.0 ignores destinations
+and ships everything to the branch with no error, and staging's 20.0.4.0.1 takes them but reports no version (§7 P17).
+Ticking it does not release orders already held: they go at their next check (within six hours) or at once with *Send*.
+A packname pickup and kind E still wait whatever it says.
 
 ### 8.3 What is kept, and the states
 
@@ -432,8 +464,11 @@ none either. The address itself never changes, and packnames sharing it still sh
 ### 8.6 Settings and the Orders page
 
 The *Orders to Odoo* card on Configure: *Send orders automatically* (off until saved), *Send orders placed from*,
-*On-account payment methods* (comma list of payment method system names), the exchange-fee product code. Run
-Diagnostics reports the contract version and whether the exchange-fee product is found.
+*On-account payment methods* (comma list of payment method system names), the exchange-fee product code, and **Odoo
+takes delivery addresses** (`OdooSettings.OdooTakesDestinations`, off until saved, §8.2). Run Diagnostics reports
+whether the exchange-fee product is found and one of three answers on the contract version: Odoo reports version 2;
+it does not, but the setting is ticked, so orders to other addresses are sent too; it does not and the setting is
+unticked (with what to tick).
 
 *Odoo › Orders* lists nop orders with their state: Not sent, Held, Failed, Refused, Sent, Shipped, Invoiced, Cancelled in
 Odoo, and the sales orders of the last status. Filters: All, Not sent, Needs attention (held, failed or refused), Sent,
@@ -450,3 +485,6 @@ switch says. A send is queued: the grid shows the new state after a refresh, and
 | Kind A is the address the sync maintains, not the branch's default | `Branch.DefaultAddressId` is not read; a branch address an admin added is B even when it is the default (§4.5) |
 | An address copy shared by packnames | it is one object at placement; setting a field on it (the e-mail, §8.5) changes it for every packname that chose it, which is what keeps them one destination |
 | *Send all listed* | sends every order the filters list, history included: give it a *Placed from* date on a site with older orders (§7 P23) |
+| A destination's charge is on each of its rows | the checkout rates a destination once and gives every packname row of it the whole charge, so the rows are never added up: two packnames at one address by one method are charged 9.95, not 19.90 (§8.2) |
+| One nop order, several sales orders, one note | the note belongs to the nop order, so each sales order Odoo makes from it repeats every destination's charge; the shipping line on each is its own (dev site, NOP-5055 → S00146 and S00147) |
+| *Odoo takes delivery addresses* on an older addon | an addon before 20.0.4.0.0 ignores the destinations and ships everything to the branch, with no error: tick the setting only once the addon is new enough (§8.2) |

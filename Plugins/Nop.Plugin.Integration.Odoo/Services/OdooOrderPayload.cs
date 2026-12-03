@@ -28,7 +28,7 @@ public class OdooImportPayload
 }
 
 /// <summary>
-/// One delivery address of an order, with its kind and its shipping charge.
+/// One destination of an order (a delivery address and a shipping method), with its kind and its shipping charge.
 /// </summary>
 public class OdooImportDestination
 {
@@ -155,6 +155,25 @@ public class OdooImportLine
 }
 
 /// <summary>
+/// One destination of a packname order: the shipping rows of the packnames that chose the same delivery address and
+/// the same shipping method (<see cref="OdooOrderPayloadRules.PackNameDestinations"/>).
+/// </summary>
+public class OdooPackNameDestination
+{
+    /// <summary>The destination's key in the order.</summary>
+    public string Key { get; init; }
+
+    /// <summary>The rows, smallest packname id first; never empty.</summary>
+    public IReadOnlyList<OrderShipping> Rows { get; init; }
+
+    /// <summary>
+    /// The shipping nop charged for the destination, tax excluded. The checkout rates a destination once and gives each
+    /// of its packnames' rows that whole charge, so it is read from one row, never added up.
+    /// </summary>
+    public decimal ChargeExclTax => Rows[0].ShippingExclTax;
+}
+
+/// <summary>
 /// The rules of the order send that need no nop or Odoo call, so they are unit-tested.
 /// </summary>
 public static class OdooOrderPayloadRules
@@ -181,6 +200,15 @@ public static class OdooOrderPayloadRules
     /// The contract version from which Odoo takes destinations other than the branch itself.
     /// </summary>
     public const int ContractVersionWithDestinations = 2;
+
+    /// <summary>
+    /// Whether Odoo takes destinations other than the branch itself: an admin says it does (an addon that takes them
+    /// but reports no contract version), or it reports <see cref="ContractVersionWithDestinations"/> or later.
+    /// </summary>
+    /// <param name="adminSaysSo">The Odoo Settings page's "Odoo takes delivery addresses"</param>
+    /// <param name="contractVersion">The version Odoo reports; null when it does not, or was not asked</param>
+    public static bool TakesDestinations(bool adminSaysSo, int? contractVersion) =>
+        adminSaysSo || contractVersion >= ContractVersionWithDestinations;
 
     /// <summary>
     /// How long the status of a done order (delivered and invoiced, or cancelled) is still read, once a day.
@@ -220,10 +248,48 @@ public static class OdooOrderPayloadRules
 
     /// <summary>
     /// A destination's key: <c>P</c> for a pickup, else <c>D</c> and the id of the order's copy of the address. The
-    /// copy belongs to the order, so the key is the same on every resend.
+    /// copy belongs to the order, so the key is the same on every resend. A packname order's destinations add a number
+    /// when one address has several shipping methods (<see cref="PackNameDestinations"/>).
     /// </summary>
     public static string DestinationKey(bool pickupInStore, int? shippingAddressId) =>
         pickupInStore ? KindPickup : $"D{shippingAddressId ?? 0}";
+
+    /// <summary>
+    /// The destinations of a packname order: its packnames' shipping rows grouped as the checkout rates them and the
+    /// admin order page lists them, by the order's copy of the delivery address and the shipping method's name. A
+    /// pickup (placement never writes one on a packname row) is one destination, <c>P</c>. The key is
+    /// <see cref="DestinationKey"/>; when packnames sent goods to one address by different methods, each method's
+    /// destination adds <c>-1</c>, <c>-2</c>… in the order of its smallest packname id. The rows
+    /// never change after placement, so the keys are the same on every resend.
+    /// </summary>
+    /// <param name="shippings">The order's shipping rows; a row of no packname is left out</param>
+    /// <returns>The destinations, smallest packname id first, each with its rows in the same order</returns>
+    public static IList<OdooPackNameDestination> PackNameDestinations(IEnumerable<OrderShipping> shippings)
+    {
+        var groups = (shippings ?? Enumerable.Empty<OrderShipping>())
+            .Where(shipping => shipping.PackNameId != null)
+            .GroupBy(shipping => shipping.PickupInStore
+                ? (Pickup: true, AddressId: (int?)null, Method: (string)null)
+                : (Pickup: false, AddressId: shipping.ShippingAddressId, Method: shipping.ShippingMethod))
+            .Select(group => group.OrderBy(shipping => shipping.PackNameId).ToList())
+            .OrderBy(rows => rows[0].PackNameId)
+            .ToList();
+
+        return groups.Select(rows =>
+        {
+            var first = rows[0];
+            var key = DestinationKey(first.PickupInStore, first.ShippingAddressId);
+
+            if (!first.PickupInStore)
+            {
+                var sameAddress = groups.Where(other => !other[0].PickupInStore && other[0].ShippingAddressId == first.ShippingAddressId).ToList();
+                if (sameAddress.Count > 1)
+                    key = $"{key}-{sameAddress.IndexOf(rows) + 1}";
+            }
+
+            return new OdooPackNameDestination { Key = key, Rows = rows };
+        }).ToList();
+    }
 
     /// <summary>
     /// The kind of a packname destination, from where the checkout offered its address.
