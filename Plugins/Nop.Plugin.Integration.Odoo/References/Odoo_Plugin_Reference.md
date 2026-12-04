@@ -14,7 +14,7 @@ the eStore addon's import method (§8). Nothing else is written to Odoo.
 |---|---|---|
 | Stores | `x_store` | nop `Store`, linked through `Odoo_StoreMapping` |
 | Departments | `x_department` (its `x_studio_store`) | CW.Core `Department` and its `DEP_{storeId}_{name}` customer role |
-| Products | `product.template` / `product.product`, attributes, images | nop `Product`, attributes, combinations, pictures, categories, store mappings, department ACL, the print-name text box (§4.1) and the "add a name" checkbox that prices an optional print name (§4.6) |
+| Products | `product.template` / `product.product`, attributes, images | nop `Product`, attributes, combinations, pictures, categories, store mappings, department ACL, the print-name text box (§4.1) and the "add a name" checkbox that prices an optional print name (§4.6); shipped unless Odoo calls the product a service (§4.7) |
 | Branches | `x_store.x_studio_companies` (`res.partner`, type company) and their delivery addresses | CW.Core `Branch`: the company a top-level Head Office, each delivery address a branch under it, except the eStore's own delivery addresses (§4.2) |
 | Orders (nop → Odoo) | `estore.store/estore_import_order`, read back with `estore_order_status` | nop orders become Odoo sales orders, one per (branch, destination); the state and last status kept in `Odoo_OrderSend` (§8) |
 
@@ -60,10 +60,11 @@ The services used: `IBranchService`, `IMultiStoreService`, `ICustomerOverrideSer
 **Feature switches.** The plugin reads no CW.Core feature switch. Departments, branches and department ACL are written
 whatever `MultiStoreSettings` says, as in 4.9: the sync fills the data, the switches decide what the store uses.
 
-## 4. Print name, eStore delivery addresses and the PO number (2026-11-30)
+## 4. Print name, eStore delivery addresses, the PO number and shipping (2026-11-30)
 
 Version `2026_12_01_DATA_1.8`. Tested on the dev site against the staging instance on 2026-11-30. The price of an
-optional print name came the next day (§4.6, version `2026_12_01_DATA_1.9`).
+optional print name came the next day (§4.6, version `2026_12_01_DATA_1.9`), and the shipping rule on 2026-12-03 (§4.7,
+no version change).
 
 ### 4.1 Print name in the product sync
 
@@ -152,6 +153,7 @@ The *product.template (eStore fields)* line also checks `estore_print_name`; a n
 | The "add a name" checkbox only charges with CW.Core installed | nop puts a checkbox in the variant: a ticked line would match no combination, and a combination with its own price takes no option's price. CW.Core's two catalogue rules (§4.6) fix both. The checkbox needs no setting there, but without them the $7.50 is never charged and the line loses its variant |
 | Odoo keeps a removed attribute value, deactivated, with its old price | only an active value (`ptav_active`) prices the checkbox; without the field the lowest id could be an old one |
 | A changed *"Add a name" attribute* leaves no setting naming the old checkbox | the sync finds it through the print-name text box's condition (`ConditionAttributeXml`) and removes it; a checkbox found any other way would be left charging |
+| An admin's *Shipping enabled* on a synced product | the next sync sets it back to the rule (shipped unless Odoo calls the product a service), logged and counted *Updated*, as an unpublished product is published again (§4.7) |
 
 ### 4.6 The "add a name" checkbox: the price of an optional print name (2026-12-01)
 
@@ -220,6 +222,38 @@ site against the staging instance on 2026-12-01 (T1–T16, all passed).
   checkboxes, so a new dropdown or colour still matches nothing, as the duplicate check of *Generate all combinations*
   and *Add combination* needs.
 
+### 4.7 Shipping: a synced product is shipped unless Odoo calls it a service (2026-12-03)
+
+No plugin update: no resource, setting or migration. Tested on the dev site against the staging instance on 2026-12-03.
+
+- **The rule.** `ProductSyncService.IsShipped(type)`: a synced product is shipped (`IsShipEnabled`) unless its
+  `product.template.type` is `service`. Odoo 18 to 20 have `consu`, `service` and `combo`; Odoo 17 also had `product`.
+  A missing or unknown type reads as shipped. The weight no longer decides it (it is still copied; CW.Freight's flat
+  rates never read it). `type` is in `OdooApiService.CoreProductFields`, so the product fetch and *Run Diagnostics*
+  read it.
+- **All three paths.** A new product and a changed one (its marker moved) take the rule. An unchanged product (the
+  marker matches) is updated when its flag differs from the rule, as an unpublished product is published again. The
+  line reads "Product SKU … unchanged (marker), marked as shipped", "marked as not shipped: it is a service in Odoo" or
+  "published again: it is on an active Odoo store", joined by `; ` when two apply, and counts *Updated*. The next sync
+  skips it.
+- **Odoo owns the flag.** An admin's *Shipping enabled* on a synced product is set back by the next sync (§4.5).
+- **Orders.** An order of these products asks for a delivery address and a CW.Freight method and pays its charge; with
+  *Include shipping on subsidy* on, subsidy pays it too. A plain order now has a shipping address, so the send gives it a
+  kind (§8.2). A plain order of services alone has none and is still held ("no shipping address", §7 P20).
+- **Returns wait for a nop shipment.** CW.Core offers a shipped product's units for return only once a nop shipment
+  holds them (`ExchangeService.GetReturnableQuantitiesAsync`), and nop's *Return requests for completed orders only*
+  waits for *Complete*. Nothing records nop shipments from Odoo's deliveries yet, so an admin adds the shipment on the
+  order page before a return (option A, decided 2026-12-03; P21 will record them). The flag is read at the return, not
+  at the order, so orders placed before the sync changed it are affected too.
+- **The dev-site run.** The 8 synced products (all `consu` on staging) were marked as shipped by the first sync and
+  skipped by the second; an admin's untick was put back by the next. A plain order of the jacket to the Junior Campus
+  branch address (NOP-5057) went as S00149, kind A, with "Shipping: Standard Delivery" at 9.95. Its return page offered
+  nothing until a shipment was added and delivered. Staging has no eStore product of type `service`, so the unit tests
+  cover that case (§6).
+- **Only a customer without a packname places a plain order.** On a store with PackName on, a customer with a packname
+  always orders as one: clearing the selector selects their own packname. On the dev site every registered customer
+  but the admin has one, so the run placed the plain order as the admin, put in an Odoo branch for the run.
+
 ## 5. Odoo 19 and Odoo 20
 
 Checked 2026-10-28 against the client's Odoo 20.0+e test instance and Odoo's 19.0 / 20.0 documentation.
@@ -282,6 +316,10 @@ one destination charged once, one address by two methods as two destinations wit
 own, an address with no country without `country_code`, and, with the setting ticked, a kind C order without asking
 Odoo its version.
 
+`ProductShippingTests` pins `IsShipped` (§4.7: `consu`, `combo`, `product`, empty and missing are shipped; `service`,
+in either case, is not) and that `CoreProductFields` asks for `type`. The three paths that write the flag are covered by
+the dev-site run of 2026-12-03.
+
 ## 7. Open items
 
 | # | Item |
@@ -309,8 +347,8 @@ Odoo its version.
 | P17 | **Staging reports no contract version 2** (checked 2026-12-02, addon `cityweb_estore` 20.0.4.0.1). **Narrowed 2026-12-02** by the setting *Odoo takes delivery addresses* (§8.2): ticked, B, C, D and plain P orders go without the version (dev site: S00145, S00148). What stays open is only that Odoo does not report the version, so the admin has to say when the addon is new enough; once it does, the setting no longer matters. Asked of the Odoo side again 2026-12-01. |
 | P18 | **Kind E is held** (a plain order shipped anywhere but its branch's maintained address) until Odoo confirms it takes it (§8.2). |
 | P19 | **Exchange fees.** Staging has no exchange-fee product, so a replacement with fees is held (seen on the dev site, orders 5043 and 2015). To confirm with Odoo: the fee line has no `line_id`. For the accountant (with Q5 and P14): the fee goes as `unit_price`, which the contract defines as tax excluded, while nop's fee is what the customer paid, tax included. |
-| P20 | **Synced products are not marked as shipped.** The product sync sets `IsShipEnabled` only when the Odoo product has a weight, and staging's have none, so a plain order of them has no shipping address and is held ("no shipping address"). Recommended, still to decide: mark synced products as shipped whatever their weight, and send a plain order with no shipping address as kind A to the customer's branch. The dev-site runs marked the jacket by hand. |
-| P21 | **Showing the status is not built** (Part C): the customer's and admin's order pages, a column on the admin order list, the courier tracking table. It reads what the send stores (`StatusJson`, `ProgressId`); its own spec, designed against real status answers from staging. |
+| P20 | **Closed 2026-12-03: synced products are shipped** unless Odoo calls them a service (§4.7). What stays open: a plain order of services alone has no shipping address and is held ("no shipping address"). Whether it should go to the customer's branch instead waits for a real service product on the eStore (manager question: is a service ever sold there?). |
+| P21 | **Showing the status is not built** (Part C): the customer's and admin's order pages, a column on the admin order list, the courier tracking table. It reads what the send stores (`StatusJson`, `ProgressId`); its own spec, designed against real status answers from staging. It also records nop shipments from Odoo's delivered status (`deliveries`), so returns of synced products open without an admin adding the shipment by hand (§4.7; option A, decided 2026-12-03). |
 | P22 | **No cancel in Odoo.** The integration user cannot write `sale.order` (manager question Q4, open), so the Orders page lists *To cancel in Odoo* and an admin cancels there by hand (§8.6). |
 | P23 | **Orders the old send made** (before `2026_12_02_DATA_2.0`) show as *Not sent*: their records went with `Odoo_OrderMapping`, and the import cannot match the plain sales orders the old send made. On a site the old send ran on, never use *Send all listed* without a *Placed from* date. |
 | P24 | **Still to check on staging:** that Odoo does not add the print-name `price_extra` on top of a line whose `unit_price` already includes it (§4.6); the names of `destinations`, `address`, `shipping` and `packnames` against the Odoo side's current contract document (asked for). A packname pickup is held (§8.2): does any packname store collect in store (manager question)? |

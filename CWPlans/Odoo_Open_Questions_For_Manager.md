@@ -12,6 +12,16 @@
 > **1 December, second batch:** answers on the exchange-fee product, GST on the print-name extra, the addon version
 > and the address types are in the last section (the exchange-fee one under "Our decision"), with the four follow-up
 > questions they raise and one of ours: whether subsidy should pay the print-name extra.
+>
+> **3 December, reminder:** everything still open went to the manager as one shared doc, "eStore to Odoo: what we are
+> waiting on", numbered 1–14 (its link is kept out of this public repository). Three questions are new there: whether
+> every eStore product is shipped (plugin reference §7 P20), whether any packname store collects in store (P24), and
+> whether the exchange fee is GST-inclusive (P19). Q11 is settled: the eStore keeps its own rule for the branch list.
+>
+> **3 December, later:** question 1 there (is every eStore product shipped?) is answered from Odoo's own data. The
+> product sync now ships every product unless Odoo's product type is *Service* (P20, closed). What remains to ask is
+> narrower: is a service, such as a fee or a charge sold on its own, ever sold through the eStore? Only then does an
+> ordinary order of services alone need a rule. It is held today for having no delivery address.
 
 ## For you or the client
 

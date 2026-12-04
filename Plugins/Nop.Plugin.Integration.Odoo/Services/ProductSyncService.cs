@@ -303,6 +303,14 @@ public class ProductSyncService : IProductSyncService
         productStoreIds?.Any(activeStoreIds.Contains) ?? false;
 
     /// <summary>
+    /// Whether a product synced from Odoo is shipped: every product but a service. Its weight does not decide it: Odoo's
+    /// products often have none, and the eStore's shipping methods do not charge by weight.
+    /// </summary>
+    /// <param name="odooType">The template's <c>type</c>: <c>consu</c> (goods), <c>service</c> or <c>combo</c>; null when not read</param>
+    internal static bool IsShipped(string odooType) =>
+        !string.Equals(odooType, "service", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Unpublishes a product that is on no active Odoo store, and clears its sync marker so that it is fully synced
     /// again when it is put back on one or its store is reactivated. A product not in NOP yet is not created.
     /// </summary>
@@ -373,12 +381,21 @@ public class ProductSyncService : IProductSyncService
                     // does not. This path runs it on every sync, so a failure (logged) is simply tried again.
                     var printName = await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct);
 
-                    // Odoo decides what is published, so one unpublished in NOP is published again.
-                    if (!existingProduct.Published)
+                    // Odoo decides what is published and what is shipped (its product type), so a product changed in
+                    // NOP follows Odoo again without a full resync.
+                    var shipped = IsShipped(odooProduct.Type);
+                    if (!existingProduct.Published || existingProduct.IsShipEnabled != shipped)
                     {
+                        var changes = new List<string>();
+                        if (!existingProduct.Published)
+                            changes.Add("published again: it is on an active Odoo store");
+                        if (existingProduct.IsShipEnabled != shipped)
+                            changes.Add(shipped ? "marked as shipped" : "marked as not shipped: it is a service in Odoo");
+
                         existingProduct.Published = true;
+                        existingProduct.IsShipEnabled = shipped;
                         await _productService.UpdateProductAsync(existingProduct);
-                        await _odooLog.InformationAsync($"Product SKU {odooSku} unchanged ({currentMarker}), published again: it is on an active Odoo store.",
+                        await _odooLog.InformationAsync($"Product SKU {odooSku} unchanged ({currentMarker}), {string.Join("; ", changes)}.",
                             logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: existingProduct.Id);
                         return SyncOutcome.Updated;
                     }
@@ -795,7 +812,7 @@ public class ProductSyncService : IProductSyncService
             Gtin = !string.IsNullOrWhiteSpace(odooProduct.Barcode) ? odooProduct.Barcode : string.Empty,
             ManufacturerPartNumber = OdooLink(odooProduct.Id),
             AllowCustomerReviews = true,
-            IsShipEnabled = odooProduct.Weight > 0,
+            IsShipEnabled = IsShipped(odooProduct.Type),
             OrderMinimumQuantity = 1,
             OrderMaximumQuantity = 10000,
             MarkAsNew = true,
@@ -834,6 +851,7 @@ public class ProductSyncService : IProductSyncService
         product.DisableBuyButton = !odooProduct.SaleOk;
         product.DisableWishlistButton = !odooProduct.SaleOk;
         product.Weight = (decimal)odooProduct.Weight;
+        product.IsShipEnabled = IsShipped(odooProduct.Type);
         product.UpdatedOnUtc = ParseOdooDateTime(odooProduct.WriteDate);
 
         await _productService.UpdateProductAsync(product);

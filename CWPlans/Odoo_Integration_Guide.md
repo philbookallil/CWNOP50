@@ -214,6 +214,7 @@ The same name on two stores gives two nop departments. Departments are upserted 
 |---|---|
 | `product.template.id` | `Product.ManufacturerPartNumber = ODOO_{id}` |
 | `name`, `default_code`, `list_price`, `description_sale`, `weight`, `barcode`, `categ_id` | name, SKU, price, description, weight, GTIN, category |
+| `type` (`consu`, `service`, `combo`) | *Shipping enabled*: on unless the product is a `service` (decided 2026-12-03). The weight no longer decides it |
 | `estore_ids` (stores) | store mappings. **On at least one active store = published; on none = unpublished** (decided 2026-11-25) |
 | `estore_department_ids` | department ACL: none = the whole store sees it; some = only those department roles |
 | attribute lines that create variants | nop attributes + combinations, each `ODOO_{product.product id}` |
@@ -226,11 +227,16 @@ The same name on two stores gives two nop departments. Departments are upserted 
 | `standard_price` (cost) | **no longer copied** |
 
 A product is skipped when its `estore_sync_revision` and `write_date` both match its marker (generic attribute
-`Odoo.ProductSyncMarker`).
+`Odoo.ProductSyncMarker`). Even then it is published again, and its *Shipping enabled* set back, when either differs
+from what Odoo says, so an admin's change to either does not last (plugin reference §4.7).
+
+**Shipped products and returns.** An order of a shipped product can be returned only once a nop shipment holds its
+units, and nothing yet makes nop shipments from Odoo's deliveries: until the status work (plugin reference §7 P21)
+does, an admin adds the shipment on the order page before a return.
 
 **Compare:** in Odoo open the product (Sales › Products) and its *Variants* smart button; in nop open the product by
-SKU, look at *Product attributes › Attribute combinations* (each combination's MPN is `ODOO_{variant id}`) and *Stores* /
-*Access control*.
+SKU, look at *Product attributes › Attribute combinations* (each combination's MPN is `ODOO_{variant id}`), *Stores* /
+*Access control* and *Shipping › Shipping enabled* (off only for a product whose *Product Type* in Odoo is *Service*).
 
 **Try it:** change a product's sales price in Odoo, run *Sync Products*: the Sync Log shows that product updated and
 the others skipped. Untag it from its store (`estore_ids`), sync: it is unpublished. Re-tag, sync: published.

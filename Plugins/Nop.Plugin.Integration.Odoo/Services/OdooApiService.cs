@@ -809,9 +809,9 @@ public class OdooApiService : IOdooApiService
     /// The product.template fields the product sync reads that come from Odoo's own apps. Odoo refuses the whole
     /// request when one of them does not exist (the Website / eCommerce ones need that app).
     /// </summary>
-    private static readonly string[] CoreProductFields =
+    internal static readonly string[] CoreProductFields =
     {
-        "id", "name", "display_name", "default_code", "is_published", "active", "sale_ok",
+        "id", "name", "display_name", "default_code", "is_published", "active", "sale_ok", "type",
         "categ_id", "weight", "barcode", "create_date", "write_date",
         "description_sale", "description", "description_ecommerce", "website_description", "website_published",
         "list_price", "compare_list_price", "image_1920",
