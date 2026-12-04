@@ -1,0 +1,29 @@
+@model DashboardReportModel
+@{
+    var filters = new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period };
+}
+
+@* What the scripts need, as attributes rather than Razor inside a script (CLAUDE.md §9.14): the reports a chart
+   element or a grid row opens, with the page's filters, and nop's order page (none for a user who may not open it) *@
+<div class="cw-dashboard-config" style="display: none;"
+     data-orders-report-url="@Url.Action(DashboardReportNames.Orders, DashboardDefaults.ReportController, filters)"
+     data-sites-report-url="@Url.Action(DashboardReportNames.Sites, DashboardDefaults.ReportController, filters)"
+     data-categories-report-url="@Url.Action(DashboardReportNames.Categories, DashboardDefaults.ReportController, filters)"
+     data-openorders-report-url="@Url.Action(DashboardReportNames.OpenOrders, DashboardDefaults.ReportController, filters)"
+     data-order-url="@(Model.CanViewOrders ? Url.Action("Edit", "Order", new { id = 0 }) : null)"></div>
+@* The token nop's grid adds to its posts *@
+@Html.AntiForgeryToken()
+
+<div class="row cw-dashboard-report-header">
+    @foreach (var header in Model.Headers)
+    {
+        <div class="@header.ColumnClass">
+            <div class="card card-default cw-dashboard-section" data-section="@header.SystemName">
+                <div class="card-header"><h3 class="card-title">@header.Title</h3></div>
+                <div class="card-body">
+                    @await Html.PartialAsync(header.ViewPath, header.Model)
+                </div>
+            </div>
+        </div>
+    }
+</div>

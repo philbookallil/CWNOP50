@@ -1,0 +1,139 @@
+@model DashboardReportModel
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = Model.Title;
+    NopHtml.SetActiveMenuItemSystemName(DashboardDefaults.DashboardMenuSystemName);
+    NopHtml.AddCssFileParts(DashboardDefaults.ContentPath + "/dashboard.css");
+    // Add* appends: Chart.js, then the dashboard's chart drawing, then the reports' own script (grid renderers)
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/lib_npm/chart.js/chart.umd.min.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard-reports.js");
+
+    var filters = new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period };
+    var filterParameters = new List<FilterParameter>
+    {
+        new FilterParameter(nameof(DashboardReportSearchModel.StoreId)),
+        new FilterParameter(nameof(DashboardReportSearchModel.BranchId)),
+        new FilterParameter(nameof(DashboardReportSearchModel.Period))
+    };
+}
+
+@await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportHeader.cshtml", Model)
+
+<section class="content cw-dashboard cw-dashboard-report">
+    <div class="container-fluid">
+        @if (!Model.HasStore)
+        {
+            <div class="callout callout-warning">@T("Plugins.CW.Dashboard.NoStore")</div>
+        }
+        else
+        {
+            @await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportTop.cshtml", Model)
+
+            <div class="card card-default">
+                <div class="card-header">
+                    @if (Model.CategoryId.HasValue)
+                    {
+                        <h3 class="card-title">@T("Plugins.CW.Dashboard.Reports.Categories.Products")</h3>
+                        <a class="badge badge-light cw-dashboard-chip ml-2"
+                           href="@Url.Action(Model.ReportAction, DashboardDefaults.ReportController, filters)"
+                           title="@T("Plugins.CW.Dashboard.Reports.Category.Clear")">
+                            @Model.CategoryLabel <i class="fas fa-times" aria-hidden="true"></i>
+                            <span class="sr-only">@T("Plugins.CW.Dashboard.Reports.Category.Clear")</span>
+                        </a>
+                    }
+                    else
+                    {
+                        <h3 class="card-title">@Model.Title</h3>
+                    }
+                </div>
+                <div class="card-body">
+                    @if (Model.CategoryId.HasValue)
+                    {
+                        <input type="hidden" id="CategoryId" value="@Model.CategoryId" />
+                        filterParameters.Add(new FilterParameter(nameof(DashboardReportSearchModel.CategoryId)));
+
+                        @await Html.PartialAsync("Table", new DataTablesModel
+                        {
+                            Name = "cw-products-report-grid",
+                            UrlRead = new DataUrl("CategoryProductsList", DashboardDefaults.ReportController, null),
+                            Length = Model.SearchModel.PageSize,
+                            LengthMenu = Model.SearchModel.AvailablePageSizes,
+                            Filters = filterParameters,
+                            ColumnCollection = new List<ColumnProperty>
+                            {
+                                new ColumnProperty(nameof(DashboardProductRowModel.Name)) { Title = T("Plugins.CW.Dashboard.Reports.Column.Product").Text },
+                                new ColumnProperty(nameof(DashboardProductRowModel.Sku))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Sku").Text,
+                                    ClassName = "cw-dash-nowrap"
+                                },
+                                new ColumnProperty(nameof(DashboardProductRowModel.Units))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Units").Text,
+                                    ClassName = "text-right"
+                                },
+                                new ColumnProperty(nameof(DashboardProductRowModel.Spend))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Spend").Text,
+                                    ClassName = "text-right cw-dash-nowrap"
+                                },
+                                new ColumnProperty(nameof(DashboardProductRowModel.Share))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.CategoryShare").Text,
+                                    ClassName = "text-right cw-dash-nowrap"
+                                }
+                            }
+                        })
+                    }
+                    else
+                    {
+                        @await Html.PartialAsync("Table", new DataTablesModel
+                        {
+                            Name = "cw-categories-report-grid",
+                            UrlRead = new DataUrl("CategoriesList", DashboardDefaults.ReportController, null),
+                            Length = Model.SearchModel.PageSize,
+                            LengthMenu = Model.SearchModel.AvailablePageSizes,
+                            Filters = filterParameters,
+                            ColumnCollection = new List<ColumnProperty>
+                            {
+                                new ColumnProperty(nameof(DashboardCategoryRowModel.Name))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Category").Text,
+                                    Render = new RenderCustom("CWDashboardReports.render.category")
+                                },
+                                new ColumnProperty(nameof(DashboardCategoryRowModel.Products))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Products").Text,
+                                    ClassName = "text-right"
+                                },
+                                new ColumnProperty(nameof(DashboardCategoryRowModel.Units))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Units").Text,
+                                    ClassName = "text-right"
+                                },
+                                new ColumnProperty(nameof(DashboardCategoryRowModel.Spend))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Spend").Text,
+                                    ClassName = "text-right cw-dash-nowrap"
+                                },
+                                new ColumnProperty(nameof(DashboardCategoryRowModel.Share))
+                                {
+                                    Title = T("Plugins.CW.Dashboard.Reports.Column.Share").Text,
+                                    ClassName = "text-right cw-dash-nowrap"
+                                }
+                            }
+                        })
+                    }
+                    <p class="text-muted small mb-0 mt-2">
+                        @if (!Model.CategoryId.HasValue)
+                        {
+                            @T("Plugins.CW.Dashboard.Reports.Categories.Note")
+                        }
+                        @string.Format(T("Plugins.CW.Dashboard.Reports.HeaderNote").Text, DashboardDefaults.FigureCacheMinutes)
+                    </p>
+                </div>
+            </div>
+        }
+    </div>
+</section>

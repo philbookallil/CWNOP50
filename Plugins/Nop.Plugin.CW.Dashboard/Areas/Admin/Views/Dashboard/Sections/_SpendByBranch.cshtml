@@ -1,0 +1,32 @@
+@model Nop.Plugin.CW.Dashboard.Areas.Admin.Models.Sections.DashboardShareChartModel
+@using System.Globalization
+
+@if (!Model.HasData)
+{
+    <p class="text-muted mb-0">@T("Plugins.CW.Dashboard.Chart.Empty")</p>
+}
+else
+{
+    @* One measure, so one colour: the bars differ by length, and each carries its name and value as text.
+       A site's bar opens the Orders report for that site, "Other" the Spend by site report; the script gives each
+       link its address from the page's config div (dashboard.js, linkShares) *@
+    <ul class="cw-dash-bars">
+        @foreach (var item in Model.Items)
+        {
+            <li class="cw-dash-bars-row" title="@item.Name: @item.FormattedAmount (@item.Percent%)">
+                <a class="cw-dash-share-link"
+                   data-report="@(item.Id.HasValue ? "orders" : "sites")"
+                   data-param="branchId" data-id="@item.Id">
+                    <span class="cw-dash-bars-label">
+                        <span class="cw-dash-bars-name">@item.Name</span>
+                        <span class="cw-dash-bars-value">@item.FormattedAmount</span>
+                    </span>
+                    <span class="cw-dash-bars-track" aria-hidden="true">
+                        <span class="cw-dash-bars-fill @(item.IsOther ? "cw-dash-bars-other" : null)"
+                              style="width: @item.BarPercent.ToString(CultureInfo.InvariantCulture)%"></span>
+                    </span>
+                </a>
+            </li>
+        }
+    </ul>
+}

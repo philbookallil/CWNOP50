@@ -1,0 +1,84 @@
+@model DashboardReportModel
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = Model.Title;
+    NopHtml.SetActiveMenuItemSystemName(DashboardDefaults.DashboardMenuSystemName);
+    NopHtml.AddCssFileParts(DashboardDefaults.ContentPath + "/dashboard.css");
+    // Add* appends: Chart.js, then the dashboard's chart drawing, then the reports' own script (grid renderers)
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/lib_npm/chart.js/chart.umd.min.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard-reports.js");
+}
+
+@await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportHeader.cshtml", Model)
+
+<section class="content cw-dashboard cw-dashboard-report">
+    <div class="container-fluid">
+        @if (!Model.HasStore)
+        {
+            <div class="callout callout-warning">@T("Plugins.CW.Dashboard.NoStore")</div>
+        }
+        else
+        {
+            @await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportTop.cshtml", Model)
+
+            <div class="card card-default">
+                <div class="card-header">
+                    <h3 class="card-title">@Model.Title</h3>
+                </div>
+                <div class="card-body">
+                    @await Html.PartialAsync("Table", new DataTablesModel
+                    {
+                        Name = "cw-sites-report-grid",
+                        UrlRead = new DataUrl("SitesList", DashboardDefaults.ReportController, null),
+                        Length = Model.SearchModel.PageSize,
+                        LengthMenu = Model.SearchModel.AvailablePageSizes,
+                        Filters = new List<FilterParameter>
+                        {
+                            new FilterParameter(nameof(DashboardReportSearchModel.StoreId)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.BranchId)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.Period))
+                        },
+                        ColumnCollection = new List<ColumnProperty>
+                        {
+                            new ColumnProperty(nameof(DashboardSiteRowModel.Name))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Site").Text,
+                                Render = new RenderCustom("CWDashboardReports.render.site")
+                            },
+                            new ColumnProperty(nameof(DashboardSiteRowModel.Orders))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Orders").Text,
+                                ClassName = "text-right"
+                            },
+                            new ColumnProperty(nameof(DashboardSiteRowModel.Units))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Units").Text,
+                                ClassName = "text-right"
+                            },
+                            new ColumnProperty(nameof(DashboardSiteRowModel.Spend))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Spend").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardSiteRowModel.Share))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Share").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardSiteRowModel.AverageOrder))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.AverageOrder").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            }
+                        }
+                    })
+                    <p class="text-muted small mb-0 mt-2">
+                        @T("Plugins.CW.Dashboard.Reports.Sites.Note")
+                        @string.Format(T("Plugins.CW.Dashboard.Reports.HeaderNote").Text, DashboardDefaults.FigureCacheMinutes)
+                    </p>
+                </div>
+            </div>
+        }
+    </div>
+</section>

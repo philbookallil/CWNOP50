@@ -1,0 +1,45 @@
+@model Nop.Plugin.CW.Dashboard.Areas.Admin.Models.Sections.DashboardLatestOrdersModel
+
+@if (Model.Rows.Count == 0)
+{
+    <p class="text-muted mb-0">@T("Plugins.CW.Dashboard.Latest.None")</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0 cw-dash-orders">
+            <thead>
+                <tr>
+                    <th scope="col">@T("Plugins.CW.Dashboard.Latest.Order")</th>
+                    <th scope="col">@T("Plugins.CW.Dashboard.Latest.For")</th>
+                    <th scope="col">@T("Plugins.CW.Dashboard.Latest.Site")</th>
+                    <th scope="col" class="text-right">@T("Plugins.CW.Dashboard.Latest.Total")</th>
+                    <th scope="col">@T("Plugins.CW.Dashboard.Latest.Status")</th>
+                    <th scope="col">@T("Plugins.CW.Dashboard.Latest.CreatedOn")</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>
+                        <td class="cw-dash-nowrap">
+                            @if (Model.CanViewOrders)
+                            {
+                                <a href="@Url.Action("Edit", "Order", new { id = row.OrderId })">@row.OrderNumber</a>
+                            }
+                            else
+                            {
+                                @row.OrderNumber
+                            }
+                        </td>
+                        <td>@row.For</td>
+                        <td>@row.Site</td>
+                        <td class="text-right cw-dash-nowrap">@row.Total</td>
+                        <td class="cw-dash-nowrap"><span class="badge badge-@row.StatusClass">@row.Status</span></td>
+                        <td class="cw-dash-nowrap">@row.CreatedOn</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

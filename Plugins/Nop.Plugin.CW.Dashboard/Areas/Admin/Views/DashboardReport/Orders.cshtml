@@ -1,0 +1,96 @@
+@model DashboardReportModel
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = Model.Title;
+    NopHtml.SetActiveMenuItemSystemName(DashboardDefaults.DashboardMenuSystemName);
+    NopHtml.AddCssFileParts(DashboardDefaults.ContentPath + "/dashboard.css");
+    // Add* appends: Chart.js, then the dashboard's chart drawing, then the reports' own script (grid renderers)
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/lib_npm/chart.js/chart.umd.min.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard-reports.js");
+
+    var filters = new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period };
+}
+
+@await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportHeader.cshtml", Model)
+
+<section class="content cw-dashboard cw-dashboard-report">
+    <div class="container-fluid">
+        @if (!Model.HasStore)
+        {
+            <div class="callout callout-warning">@T("Plugins.CW.Dashboard.NoStore")</div>
+        }
+        else
+        {
+            @await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportTop.cshtml", Model)
+            <input type="hidden" id="Month" value="@Model.Month" />
+
+            <div class="card card-default">
+                <div class="card-header">
+                    <h3 class="card-title">@Model.Title</h3>
+                    @if (Model.MonthLabel != null)
+                    {
+                        <a class="badge badge-light cw-dashboard-chip ml-2"
+                           href="@Url.Action(Model.ReportAction, DashboardDefaults.ReportController, filters)"
+                           title="@T("Plugins.CW.Dashboard.Reports.Month.Clear")">
+                            @Model.MonthLabel <i class="fas fa-times" aria-hidden="true"></i>
+                            <span class="sr-only">@T("Plugins.CW.Dashboard.Reports.Month.Clear")</span>
+                        </a>
+                    }
+                </div>
+                <div class="card-body">
+                    @await Html.PartialAsync("Table", new DataTablesModel
+                    {
+                        Name = "cw-orders-report-grid",
+                        UrlRead = new DataUrl("OrdersList", DashboardDefaults.ReportController, null),
+                        Length = Model.SearchModel.PageSize,
+                        LengthMenu = Model.SearchModel.AvailablePageSizes,
+                        Filters = new List<FilterParameter>
+                        {
+                            new FilterParameter(nameof(DashboardReportSearchModel.StoreId)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.BranchId)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.Period)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.Month))
+                        },
+                        ColumnCollection = new List<ColumnProperty>
+                        {
+                            new ColumnProperty(nameof(DashboardOrderRowModel.OrderNumber))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.OrderNumber").Text,
+                                Render = new RenderCustom("CWDashboardReports.render.orderNumber"),
+                                ClassName = "cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardOrderRowModel.PlacedOn))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.PlacedOn").Text,
+                                ClassName = "cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardOrderRowModel.For)) { Title = T("Plugins.CW.Dashboard.Reports.Column.For").Text },
+                            new ColumnProperty(nameof(DashboardOrderRowModel.Site)) { Title = T("Plugins.CW.Dashboard.Reports.Column.Site").Text },
+                            new ColumnProperty(nameof(DashboardOrderRowModel.Status))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Status").Text,
+                                Render = new RenderCustom("CWDashboardReports.render.status"),
+                                ClassName = "cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardOrderRowModel.PaymentStatus)) { Title = T("Plugins.CW.Dashboard.Reports.Column.Payment").Text },
+                            new ColumnProperty(nameof(DashboardOrderRowModel.Lines))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Lines").Text,
+                                ClassName = "text-right"
+                            },
+                            new ColumnProperty(nameof(DashboardOrderRowModel.Spend))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Spend").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            }
+                        }
+                    })
+                    <p class="text-muted small mb-0 mt-2">
+                        @string.Format(T("Plugins.CW.Dashboard.Reports.HeaderNote").Text, DashboardDefaults.FigureCacheMinutes)
+                    </p>
+                </div>
+            </div>
+        }
+    </div>
+</section>

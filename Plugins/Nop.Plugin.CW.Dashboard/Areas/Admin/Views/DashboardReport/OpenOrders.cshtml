@@ -1,0 +1,106 @@
+@model DashboardReportModel
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = Model.Title;
+    NopHtml.SetActiveMenuItemSystemName(DashboardDefaults.DashboardMenuSystemName);
+    NopHtml.AddCssFileParts(DashboardDefaults.ContentPath + "/dashboard.css");
+    // Add* appends: Chart.js, then the dashboard's chart drawing (the attention bar's link), then the grid renderers
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/lib_npm/chart.js/chart.umd.min.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard-reports.js");
+
+    var allOpen = new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period };
+    var lateOnly = new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period, lateOnly = true };
+}
+
+@await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportHeader.cshtml", Model)
+
+<section class="content cw-dashboard cw-dashboard-report">
+    <div class="container-fluid">
+        @if (!Model.HasStore)
+        {
+            <div class="callout callout-warning">@T("Plugins.CW.Dashboard.NoStore")</div>
+        }
+        else
+        {
+            @await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportTop.cshtml", Model)
+            <input type="hidden" id="LateOnly" value="@(Model.LateOnly ? "true" : "false")" />
+
+            <div class="card card-default">
+                <div class="card-header">
+                    <h3 class="card-title">@Model.Title</h3>
+                    <div class="card-tools">
+                        <div class="btn-group btn-group-sm cw-dashboard-toggle" role="group" aria-label="@T("Plugins.CW.Dashboard.Reports.OpenOrders.Show")">
+                            <a class="btn btn-outline-primary @(Model.LateOnly ? null : "active")" aria-current="@(Model.LateOnly ? null : "page")"
+                               href="@Url.Action(Model.ReportAction, DashboardDefaults.ReportController, allOpen)">
+                                @T("Plugins.CW.Dashboard.Reports.OpenOrders.All")
+                            </a>
+                            <a class="btn btn-outline-primary @(Model.LateOnly ? "active" : null)" aria-current="@(Model.LateOnly ? "page" : null)"
+                               href="@Url.Action(Model.ReportAction, DashboardDefaults.ReportController, lateOnly)">
+                                @T("Plugins.CW.Dashboard.Reports.OpenOrders.LateOnly")
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    @await Html.PartialAsync("Table", new DataTablesModel
+                    {
+                        Name = "cw-open-orders-report-grid",
+                        UrlRead = new DataUrl("OpenOrdersList", DashboardDefaults.ReportController, null),
+                        Length = Model.SearchModel.PageSize,
+                        LengthMenu = Model.SearchModel.AvailablePageSizes,
+                        Filters = new List<FilterParameter>
+                        {
+                            new FilterParameter(nameof(DashboardReportSearchModel.StoreId)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.BranchId)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.LateOnly))
+                        },
+                        ColumnCollection = new List<ColumnProperty>
+                        {
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.OrderNumber))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.OrderNumber").Text,
+                                Render = new RenderCustom("CWDashboardReports.render.orderNumber"),
+                                ClassName = "cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.PlacedOn))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.PlacedOn").Text,
+                                ClassName = "cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.DaysWaiting))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.DaysWaiting").Text,
+                                ClassName = "text-right"
+                            },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.For)) { Title = T("Plugins.CW.Dashboard.Reports.Column.For").Text },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.Site)) { Title = T("Plugins.CW.Dashboard.Reports.Column.Site").Text },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.Status))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Status").Text,
+                                Render = new RenderCustom("CWDashboardReports.render.status"),
+                                ClassName = "cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.ShippingStatus)) { Title = T("Plugins.CW.Dashboard.Reports.Column.Shipping").Text },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.Spend))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Spend").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardOpenOrderRowModel.Late))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Late").Text,
+                                Render = new RenderCustom("CWDashboardReports.render.late"),
+                                ClassName = "cw-dash-nowrap"
+                            }
+                        }
+                    })
+                    <p class="text-muted small mb-0 mt-2">
+                        @T("Plugins.CW.Dashboard.Reports.OpenOrders.Note")
+                        @string.Format(T("Plugins.CW.Dashboard.Reports.HeaderNote").Text, DashboardDefaults.FigureCacheMinutes)
+                    </p>
+                </div>
+            </div>
+        }
+    </div>
+</section>

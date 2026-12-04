@@ -1,0 +1,34 @@
+@model DashboardFilterModel
+@{
+    // The page the filters reload: the dashboard or a report (ViewData from the calling view)
+    var filterController = (string)ViewData["FilterController"];
+    var filterAction = (string)ViewData["FilterAction"];
+    // Query values the page keeps across a change of filter (a report's category), as hidden fields
+    var keep = ViewData["FilterKeep"] as IDictionary<string, string> ?? new Dictionary<string, string>();
+    // A report that reads no period keeps it, as a hidden field, only to return to the dashboard with it
+    var hidePeriod = ViewData["FilterHidePeriod"] is true;
+}
+
+<form asp-controller="@filterController" asp-action="@filterAction" method="get" class="float-right form-inline cw-dashboard-filters">
+    @foreach (var (name, value) in keep)
+    {
+        <input type="hidden" name="@name" value="@value" />
+    }
+    @if (Model.CanPickStore)
+    {
+        <label class="sr-only" asp-for="StoreId">@T("Plugins.CW.Dashboard.Filter.Store")</label>
+        <select asp-for="StoreId" asp-items="Model.AvailableStores" class="form-control form-control-sm mr-2"></select>
+    }
+    <label class="sr-only" asp-for="BranchId">@T("Plugins.CW.Dashboard.Filter.Branch")</label>
+    <select asp-for="BranchId" asp-items="Model.AvailableBranches" class="form-control form-control-sm mr-2"></select>
+    @if (hidePeriod)
+    {
+        <input type="hidden" asp-for="Period" />
+    }
+    else
+    {
+        <label class="sr-only" asp-for="Period">@T("Plugins.CW.Dashboard.Filter.Period")</label>
+        <select asp-for="Period" asp-items="Model.AvailablePeriods" class="form-control form-control-sm"></select>
+    }
+    <noscript><button type="submit" class="btn btn-sm btn-default ml-2">@T("Admin.Common.Search")</button></noscript>
+</form>

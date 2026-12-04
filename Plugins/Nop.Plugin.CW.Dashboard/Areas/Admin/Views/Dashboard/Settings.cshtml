@@ -1,0 +1,130 @@
+@model DashboardSettingsModel
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = T("Plugins.CW.Dashboard.Settings.Title").Text;
+    NopHtml.SetActiveMenuItemSystemName(DashboardDefaults.SettingsMenuSystemName);
+    NopHtml.AddCssFileParts(DashboardDefaults.ContentPath + "/dashboard.css");
+}
+
+<form asp-controller="CWDashboard" asp-action="Settings" method="post">
+    <input type="hidden" asp-for="ActiveStoreScopeConfiguration" />
+    <div class="content-header clearfix">
+        <h1 class="float-left">@T("Plugins.CW.Dashboard.Settings.Title")</h1>
+        <div class="float-right">
+            <button type="submit" name="save" class="btn btn-primary">
+                <i class="far fa-floppy-disk"></i>
+                @T("Admin.Common.Save")
+            </button>
+            <button type="button" class="btn btn-default" data-toggle="modal" data-target="#cw-dashboard-restore">
+                <i class="fas fa-rotate-left"></i>
+                @T("Plugins.CW.Dashboard.Settings.RestoreDefaults")
+            </button>
+        </div>
+    </div>
+
+    <section class="content">
+        <div class="container-fluid">
+            <div class="form-horizontal">
+                @await Component.InvokeAsync(typeof(StoreScopeConfigurationViewComponent))
+                <div asp-validation-summary="All"></div>
+
+                <div class="row">
+                    <div class="col-lg-7">
+                        <div class="card card-default">
+                            <div class="card-header">
+                                <h3 class="card-title">@T("Plugins.CW.Dashboard.Settings.Sections")</h3>
+                            </div>
+                            <div class="card-body">
+                                <p class="text-muted">@T("Plugins.CW.Dashboard.Settings.Sections.Hint")</p>
+                                <div class="form-group row">
+                                    <div class="col-md-12">
+                                        <nop-override-store-checkbox asp-for="Sections_OverrideForStore" asp-parent-container="cw-dashboard-sections" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                                        <nop-label asp-for="Sections" />
+                                    </div>
+                                </div>
+                                <div id="cw-dashboard-sections">
+                                    <table class="table table-sm cw-dashboard-settings-table">
+                                        <thead>
+                                            <tr>
+                                                <th>@T("Plugins.CW.Dashboard.Settings.Sections.Section")</th>
+                                                <th class="text-center">@T("Plugins.CW.Dashboard.Settings.Sections.Enabled")</th>
+                                                <th>@T("Plugins.CW.Dashboard.Settings.Sections.DefaultState")</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @for (var i = 0; i < Model.Sections.Count; i++)
+                                            {
+                                                <tr>
+                                                    <td>
+                                                        <input type="hidden" asp-for="Sections[i].SystemName" />
+                                                        <label for="@Html.IdFor(m => m.Sections[i].Enabled)" class="mb-0 font-weight-normal">@Model.Sections[i].Title</label>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <input type="checkbox" asp-for="Sections[i].Enabled" />
+                                                    </td>
+                                                    <td>
+                                                        <select asp-for="Sections[i].DefaultState" class="form-control form-control-sm" asp-items="Model.AvailableStates"></select>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-5">
+                        <div class="card card-default">
+                            <div class="card-header">
+                                <h3 class="card-title">@T("Plugins.CW.Dashboard.Settings.Thresholds")</h3>
+                            </div>
+                            <div class="card-body">
+                                <p class="text-muted">@T("Plugins.CW.Dashboard.Settings.Thresholds.Hint")</p>
+                                <div class="form-group row">
+                                    <div class="col-md-6">
+                                        <nop-override-store-checkbox asp-for="FinancialYearStartMonth_OverrideForStore" asp-input="FinancialYearStartMonth" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                                        <nop-label asp-for="FinancialYearStartMonth" />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <nop-select asp-for="FinancialYearStartMonth" asp-items="Model.AvailableMonths" />
+                                        <span asp-validation-for="FinancialYearStartMonth"></span>
+                                    </div>
+                                </div>
+                                <div class="form-group row">
+                                    <div class="col-md-6">
+                                        <nop-override-store-checkbox asp-for="DelayedOrderDays_OverrideForStore" asp-input="DelayedOrderDays" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                                        <nop-label asp-for="DelayedOrderDays" />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <nop-editor asp-for="DelayedOrderDays" />
+                                        <span asp-validation-for="DelayedOrderDays"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</form>
+
+@* Restore to defaults: its own form, so the settings form's fields are not posted with it *@
+<div id="cw-dashboard-restore" class="modal fade" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <form asp-controller="CWDashboard" asp-action="RestoreDefaults" method="post">
+                <div class="modal-header">
+                    <h4 class="modal-title">@T("Plugins.CW.Dashboard.Settings.RestoreDefaults")</h4>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body">@T("Plugins.CW.Dashboard.Settings.RestoreDefaults.Confirm")</div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">@T("Admin.Common.Cancel")</button>
+                    <button type="submit" class="btn btn-danger">@T("Plugins.CW.Dashboard.Settings.RestoreDefaults")</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

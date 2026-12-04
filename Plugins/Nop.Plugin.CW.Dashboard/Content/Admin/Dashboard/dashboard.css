@@ -1,0 +1,381 @@
+/* CW Dashboard — admin page and its settings page */
+
+/* Chart palette (the data-viz reference palette, light mode; the admin area has no dark mode). The categorical
+   slots are used in this order and never cycled; the script reads them from here. */
+.cw-dashboard {
+    --cw-dash-surface: #ffffff;
+    --cw-dash-ink: #0b0b0b;
+    --cw-dash-ink-muted: #6c6b66;
+    --cw-dash-grid: #e1e0d9;
+    --cw-dash-series-1: #2a78d6;
+    --cw-dash-series-1-fill: rgba(42, 120, 214, 0.14);
+    --cw-dash-cat-1: #2a78d6;
+    --cw-dash-cat-2: #eb6834;
+    --cw-dash-cat-3: #1baf7a;
+    --cw-dash-cat-4: #eda100;
+    --cw-dash-cat-5: #e87ba4;
+    --cw-dash-cat-other: #b4b2aa;
+    --cw-dash-good: #0f7b3e;
+    --cw-dash-warning: #a35a00;
+}
+
+.cw-dashboard-subtitle {
+    display: block;
+    font-size: 0.85rem;
+    margin-top: 0.25rem;
+}
+
+.cw-dashboard-filters {
+    margin-top: 0.5rem;
+}
+
+.cw-dashboard-section .card-title {
+    font-weight: 600;
+}
+
+.cw-dashboard-section {
+    height: calc(100% - 1rem);
+}
+
+/* Tiles */
+
+.cw-dash-tile {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.cw-dash-tile-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 3rem;
+    height: 3rem;
+    border-radius: 0.5rem;
+    font-size: 1.25rem;
+    color: var(--cw-dash-series-1);
+    background: rgba(42, 120, 214, 0.1);
+}
+
+.cw-dash-accent-info {
+    color: #0b7a8f;
+    background: rgba(11, 122, 143, 0.1);
+}
+
+.cw-dash-accent-success {
+    color: var(--cw-dash-good);
+    background: rgba(15, 123, 62, 0.1);
+}
+
+.cw-dash-tile-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--cw-dash-ink);
+}
+
+.cw-dash-tile-caption {
+    color: var(--cw-dash-ink-muted);
+    font-size: 0.875rem;
+}
+
+/* Charts */
+
+.cw-dash-chart {
+    position: relative;
+}
+
+.cw-dash-chart-line {
+    height: 240px;
+}
+
+.cw-dash-chart-doughnut {
+    height: 180px;
+    width: 180px;
+    flex: 0 0 180px;
+}
+
+/* The legend sits under the doughnut: the card is a quarter of the row, too narrow for both side by side */
+.cw-dash-doughnut {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+}
+
+.cw-dash-doughnut-centre {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+}
+
+.cw-dash-doughnut-centre strong {
+    font-size: 1rem;
+    color: var(--cw-dash-ink);
+}
+
+.cw-dash-doughnut-centre span {
+    font-size: 0.75rem;
+    color: var(--cw-dash-ink-muted);
+}
+
+.cw-dash-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-width: 0;
+}
+
+.cw-dash-legend li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.2rem 0;
+    font-size: 0.875rem;
+}
+
+.cw-dash-legend-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cw-dash-legend-value {
+    color: var(--cw-dash-ink);
+    white-space: nowrap;
+}
+
+.cw-dash-legend-percent {
+    color: var(--cw-dash-ink-muted);
+    width: 2.75rem;
+    text-align: right;
+}
+
+.cw-dash-swatch {
+    flex: 0 0 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+}
+
+.cw-dash-cat-1 { background: var(--cw-dash-cat-1); }
+.cw-dash-cat-2 { background: var(--cw-dash-cat-2); }
+.cw-dash-cat-3 { background: var(--cw-dash-cat-3); }
+.cw-dash-cat-4 { background: var(--cw-dash-cat-4); }
+.cw-dash-cat-5 { background: var(--cw-dash-cat-5); }
+.cw-dash-cat-other { background: var(--cw-dash-cat-other); }
+
+/* Site bars: one measure, one colour; each bar carries its name and value as text */
+
+.cw-dash-bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* Name and value on one line, the bar full width beneath: the card is narrow, and a bar squeezed between two
+   labels has no room left to show its length */
+.cw-dash-bars-row {
+    display: block;
+    padding: 0.3rem 0;
+    font-size: 0.875rem;
+}
+
+.cw-dash-bars-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.2rem;
+}
+
+.cw-dash-bars-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cw-dash-bars-track {
+    display: block;
+    height: 0.75rem;
+}
+
+/* A bar or legend entry that opens a report keeps the chart's own colours; its name underlines on hover and focus.
+   Without its address (none set yet) it is plain text */
+a.cw-dash-share-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+}
+
+.cw-dash-legend a.cw-dash-share-link {
+    display: inline;
+}
+
+a.cw-dash-share-link[href]:hover .cw-dash-bars-name,
+a.cw-dash-share-link[href]:focus .cw-dash-bars-name,
+.cw-dash-legend a.cw-dash-share-link[href]:hover,
+.cw-dash-legend a.cw-dash-share-link[href]:focus {
+    text-decoration: underline;
+}
+
+a.cw-dash-share-link[href]:hover .cw-dash-bars-fill {
+    filter: brightness(0.9);
+}
+
+.cw-dash-bars-fill {
+    display: block;
+    height: 100%;
+    min-width: 2px;
+    border-radius: 0 4px 4px 0;
+    background: var(--cw-dash-series-1);
+}
+
+.cw-dash-bars-other {
+    background: var(--cw-dash-cat-other);
+}
+
+.cw-dash-bars-value {
+    white-space: nowrap;
+    color: var(--cw-dash-ink);
+}
+
+/* Attention bar: status colour always with an icon and words */
+
+.cw-dash-attention {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.cw-dash-attention-warning i {
+    color: var(--cw-dash-warning);
+}
+
+.cw-dash-attention-ok i {
+    color: var(--cw-dash-good);
+}
+
+/* The bar's link to the late orders stays on one line; the message beside it wraps */
+.cw-dash-attention a {
+    white-space: nowrap;
+}
+
+/* Subsidy */
+
+.cw-dash-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    margin-bottom: 1rem;
+}
+
+.cw-dash-figures dt {
+    font-weight: 400;
+    font-size: 0.8rem;
+    color: var(--cw-dash-ink-muted);
+}
+
+.cw-dash-figures dd {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--cw-dash-ink);
+}
+
+.cw-dash-meter {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.cw-dash-meter .progress {
+    flex: 1 1 auto;
+    height: 0.75rem;
+    border-radius: 4px;
+}
+
+.cw-dash-meter-fill {
+    background: var(--cw-dash-series-1);
+}
+
+.cw-dash-meter-label {
+    white-space: nowrap;
+    font-size: 0.875rem;
+}
+
+/* Latest orders */
+
+.cw-dash-orders td,
+.cw-dash-orders th {
+    vertical-align: middle;
+}
+
+/* Names may wrap; amounts, statuses and dates stay on one line */
+.cw-dash-orders th,
+.cw-dash-orders .cw-dash-nowrap {
+    white-space: nowrap;
+}
+
+/* Report pages */
+
+/* Report grids: order numbers, dates, statuses and amounts stay on one line */
+table.dataTable td.cw-dash-nowrap {
+    white-space: nowrap;
+}
+
+.cw-dashboard-report-actions .cw-dashboard-filters {
+    margin-top: 0.5rem;
+}
+
+.cw-dashboard-export {
+    margin-top: 0.5rem;
+}
+
+.cw-dashboard-chip {
+    font-size: 0.8rem;
+    font-weight: 400;
+    border: 1px solid var(--cw-dash-grid);
+    vertical-align: middle;
+}
+
+.cw-dashboard-report-link {
+    font-size: 0.8rem;
+}
+
+/* Settings page */
+
+.cw-dashboard-settings-table td {
+    vertical-align: middle;
+}
+
+.cw-dashboard-settings-table td:nth-child(2) {
+    width: 5rem;
+}
+
+.cw-dashboard-settings-table td:nth-child(3) {
+    width: 14rem;
+}
+
+@media (max-width: 767.98px) {
+    .cw-dashboard-filters {
+        float: none !important;
+        clear: both;
+    }
+
+    .cw-dashboard-filters select {
+        margin-bottom: 0.5rem;
+    }
+
+    .cw-dash-chart-line {
+        height: 200px;
+    }
+}

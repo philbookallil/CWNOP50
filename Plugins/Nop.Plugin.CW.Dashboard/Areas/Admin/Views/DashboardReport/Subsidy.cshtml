@@ -1,0 +1,80 @@
+@model DashboardReportModel
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = Model.Title;
+    NopHtml.SetActiveMenuItemSystemName(DashboardDefaults.DashboardMenuSystemName);
+    NopHtml.AddCssFileParts(DashboardDefaults.ContentPath + "/dashboard.css");
+    // Add* appends: the dashboard's script, then the reports' own (grid renderers). The header has no chart
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard-reports.js");
+}
+
+@await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportHeader.cshtml", Model)
+
+<section class="content cw-dashboard cw-dashboard-report">
+    <div class="container-fluid">
+        @if (!Model.HasStore)
+        {
+            <div class="callout callout-warning">@T("Plugins.CW.Dashboard.NoStore")</div>
+        }
+        else
+        {
+            @await Html.PartialAsync($"{DashboardDefaults.ReportViewsPath}/_ReportTop.cshtml", Model)
+
+            <div class="card card-default">
+                <div class="card-header">
+                    <h3 class="card-title">@Model.Title</h3>
+                </div>
+                <div class="card-body">
+                    @await Html.PartialAsync("Table", new DataTablesModel
+                    {
+                        Name = "cw-subsidy-report-grid",
+                        UrlRead = new DataUrl("SubsidyList", DashboardDefaults.ReportController, null),
+                        Length = Model.SearchModel.PageSize,
+                        LengthMenu = Model.SearchModel.AvailablePageSizes,
+                        Filters = new List<FilterParameter>
+                        {
+                            new FilterParameter(nameof(DashboardReportSearchModel.StoreId)),
+                            new FilterParameter(nameof(DashboardReportSearchModel.BranchId))
+                        },
+                        ColumnCollection = new List<ColumnProperty>
+                        {
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.PackName)) { Title = T("Plugins.CW.Dashboard.Reports.Column.PackName").Text },
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.Site)) { Title = T("Plugins.CW.Dashboard.Reports.Column.Site").Text },
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.Subsidy)) { Title = T("Plugins.CW.Dashboard.Reports.Column.Subsidy").Text },
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.Period))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Period").Text,
+                                ClassName = "cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.Allocated))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Allocated").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.Used))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Used").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.Remaining))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.Remaining").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            },
+                            new ColumnProperty(nameof(DashboardSubsidyRowModel.PercentUsed))
+                            {
+                                Title = T("Plugins.CW.Dashboard.Reports.Column.PercentUsed").Text,
+                                ClassName = "text-right cw-dash-nowrap"
+                            }
+                        }
+                    })
+                    <p class="text-muted small mb-0 mt-2">
+                        @T("Plugins.CW.Dashboard.Reports.Subsidy.Note")
+                        @string.Format(T("Plugins.CW.Dashboard.Reports.HeaderNote").Text, DashboardDefaults.FigureCacheMinutes)
+                    </p>
+                </div>
+            </div>
+        }
+    </div>
+</section>

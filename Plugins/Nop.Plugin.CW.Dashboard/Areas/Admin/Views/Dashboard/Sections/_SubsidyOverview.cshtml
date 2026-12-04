@@ -1,0 +1,27 @@
+@model Nop.Plugin.CW.Dashboard.Areas.Admin.Models.Sections.DashboardSubsidyModel
+
+@if (!Model.HasData)
+{
+    <p class="text-muted mb-0">@T("Plugins.CW.Dashboard.Subsidy.None")</p>
+}
+else
+{
+    <div class="cw-dash-subsidy">
+        <dl class="cw-dash-figures">
+            <div><dt>@T("Plugins.CW.Dashboard.Subsidy.Allocated")</dt><dd>@Model.Allocated</dd></div>
+            <div><dt>@T("Plugins.CW.Dashboard.Subsidy.Used")</dt><dd>@Model.Used</dd></div>
+            <div><dt>@T("Plugins.CW.Dashboard.Subsidy.Remaining")</dt><dd>@Model.Remaining</dd></div>
+        </dl>
+        <div class="cw-dash-meter">
+            <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Model.PercentUsed"
+                 aria-label="@string.Format(T("Plugins.CW.Dashboard.Subsidy.PercentUsed").Text, Model.PercentUsed)">
+                <div class="progress-bar cw-dash-meter-fill" style="width: @Model.PercentUsed%"></div>
+            </div>
+            <span class="cw-dash-meter-label">@string.Format(T("Plugins.CW.Dashboard.Subsidy.PercentUsed").Text, Model.PercentUsed)</span>
+        </div>
+        <p class="text-muted mb-0">
+            <i class="fas fa-users" aria-hidden="true"></i>
+            @string.Format(T("Plugins.CW.Dashboard.Subsidy.PackNames").Text, Model.PackNames)
+        </p>
+    </div>
+}

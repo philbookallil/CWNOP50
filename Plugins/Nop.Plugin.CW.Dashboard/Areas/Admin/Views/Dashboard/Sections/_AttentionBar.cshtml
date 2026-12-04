@@ -1,0 +1,19 @@
+@model Nop.Plugin.CW.Dashboard.Areas.Admin.Models.Sections.DashboardAttentionModel
+
+@if (Model.DelayedOrders > 0)
+{
+    <div class="cw-dash-attention cw-dash-attention-warning">
+        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+        <span>@string.Format(T("Plugins.CW.Dashboard.Attention.Delayed").Text, Model.DelayedOrders, Model.DelayedOrderDays)</span>
+        @* The Open orders report at its late orders, for everyone who sees the bar: the script gives the link its
+           address, with the page's filters (the section is drawn without them) *@
+        <a class="ml-auto" data-report="openorders" data-param="lateOnly" data-id="true">@T("Plugins.CW.Dashboard.Attention.View") <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+    </div>
+}
+else
+{
+    <div class="cw-dash-attention cw-dash-attention-ok">
+        <i class="fas fa-circle-check" aria-hidden="true"></i>
+        <span>@string.Format(T("Plugins.CW.Dashboard.Attention.None").Text, Model.DelayedOrderDays)</span>
+    </div>
+}

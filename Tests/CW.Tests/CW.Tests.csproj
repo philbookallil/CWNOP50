@@ -34,6 +34,7 @@
     <ProjectReference Include="..\..\Plugins\Nop.Plugin.ExternalAuth.SSO\Nop.Plugin.ExternalAuth.SSO.csproj" />
     <ProjectReference Include="..\..\Plugins\Nop.Plugin.Integration.Odoo\Nop.Plugin.Integration.Odoo.csproj" />
     <ProjectReference Include="..\..\Plugins\Nop.Plugin.Payments.NABGateway\Nop.Plugin.Payments.NABGateway.csproj" />
+	<ProjectReference Include="..\..\Plugins\Nop.Plugin.CW.Dashboard\Nop.Plugin.CW.Dashboard.csproj" />
   </ItemGroup>
 
 </Project>

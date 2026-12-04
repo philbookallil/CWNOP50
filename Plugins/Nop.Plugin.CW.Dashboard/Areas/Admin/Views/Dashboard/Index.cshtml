@@ -1,0 +1,114 @@
+@model DashboardModel
+@{
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = T("Plugins.CW.Dashboard.Title").Text;
+    NopHtml.SetActiveMenuItemSystemName(DashboardDefaults.DashboardMenuSystemName);
+    NopHtml.AddCssFileParts(DashboardDefaults.ContentPath + "/dashboard.css");
+    // Add* appends: Chart.js (shipped with nop for its own dashboard) loads before the script that uses it
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/lib_npm/chart.js/chart.umd.min.js");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, DashboardDefaults.ContentPath + "/dashboard.js");
+
+    // Each section's width on a large screen; the tiles share a row, the charts share the next
+    var columns = new Dictionary<string, string>
+    {
+        [DashboardSectionNames.InvoicedSpend] = "col-lg-4",
+        [DashboardSectionNames.OpenOrders] = "col-lg-4",
+        [DashboardSectionNames.Employees] = "col-lg-4",
+        [DashboardSectionNames.MonthlySpend] = "col-lg-6",
+        [DashboardSectionNames.SpendByBranch] = "col-lg-3",
+        [DashboardSectionNames.SpendByCategory] = "col-lg-3",
+        [DashboardSectionNames.AttentionBar] = "col-12",
+        [DashboardSectionNames.SubsidyOverview] = "col-lg-5",
+        [DashboardSectionNames.LatestOrders] = "col-lg-7",
+    };
+}
+
+<div class="content-header clearfix">
+    <h1 class="float-left">
+        @T("Plugins.CW.Dashboard.Title")
+        <small class="text-muted cw-dashboard-subtitle">@T("Plugins.CW.Dashboard.Subtitle")</small>
+    </h1>
+    @if (Model.HasStore)
+    {
+        @await Html.PartialAsync($"{DashboardDefaults.ViewsPath}/_Filters.cshtml", (DashboardFilterModel)Model,
+            new ViewDataDictionary(ViewData) { ["FilterController"] = DashboardDefaults.AdminController, ["FilterAction"] = "Index" })
+    }
+</div>
+
+<section class="content cw-dashboard">
+    <div class="container-fluid">
+        @if (!Model.HasStore)
+        {
+            <div class="callout callout-warning">@T("Plugins.CW.Dashboard.NoStore")</div>
+        }
+        else
+        {
+            @* What the script needs, as attributes rather than Razor inside a script (CLAUDE.md §9.14) *@
+            <div class="cw-dashboard-config" style="display: none;"
+                 data-section-url="@Url.Action("Section", "CWDashboard")"
+                 data-store-id="@Model.StoreId"
+                 data-branch-id="@Model.BranchId"
+                 data-period="@Model.Period"
+                 data-error-text="@T("Plugins.CW.Dashboard.Section.Error")"
+                 data-save-state-url="@Url.Action("SaveSectionState", "CWDashboard")"
+                 data-orders-report-url="@Url.Action(DashboardReportNames.Orders, DashboardDefaults.ReportController, new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period })"
+                 data-sites-report-url="@Url.Action(DashboardReportNames.Sites, DashboardDefaults.ReportController, new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period })"
+                 data-categories-report-url="@Url.Action(DashboardReportNames.Categories, DashboardDefaults.ReportController, new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period })"
+                 data-openorders-report-url="@Url.Action(DashboardReportNames.OpenOrders, DashboardDefaults.ReportController, new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period })"></div>
+            @* The token nop's addAntiForgeryToken() reads for the state saves *@
+            @Html.AntiForgeryToken()
+            @if (Model.HiddenSectionCount > 0)
+            {
+                <form asp-controller="CWDashboard" asp-action="ShowHiddenSections" method="post" class="mb-3 cw-dashboard-hidden">
+                    <input type="hidden" name="storeId" value="@Model.StoreId" />
+                    <input type="hidden" name="branchId" value="@Model.BranchId" />
+                    <input type="hidden" name="period" value="@Model.Period" />
+                    <button type="submit" class="btn btn-sm btn-default">
+                        <i class="far fa-eye" aria-hidden="true"></i>
+                        @string.Format(T("Plugins.CW.Dashboard.Section.ShowHidden").Text, Model.HiddenSectionCount)
+                    </button>
+                </form>
+            }
+            <div class="row">
+                @foreach (var item in Model.Sections)
+                {
+                    var collapsed = item.Collapsed;
+                    <div class="@(columns.TryGetValue(item.SystemName, out var column) ? column : "col-12")">
+                        <div class="card card-default cw-dashboard-section @(collapsed ? "collapsed-card" : null)" data-section="@item.SystemName">
+                            <div class="card-header">
+                                <h3 class="card-title">@item.Title</h3>
+                                @if (item.CanCollapse || item.ReportAction != null)
+                                {
+                                    <div class="card-tools">
+                                        @if (item.ReportAction != null)
+                                        {
+                                            <a class="btn btn-tool cw-dashboard-report-link"
+                                               href="@Url.Action(item.ReportAction, DashboardDefaults.ReportController, new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period })">
+                                                @T("Plugins.CW.Dashboard.Reports.ViewReport") <i class="fas fa-arrow-right" aria-hidden="true"></i>
+                                            </a>
+                                        }
+                                        @if (item.CanCollapse)
+                                        {
+                                            <button type="button" class="btn btn-tool" data-card-widget="collapse" title="@T(collapsed ? "Plugins.CW.Dashboard.Section.Expand" : "Plugins.CW.Dashboard.Section.Collapse")">
+                                                <i class="fas @(collapsed ? "fa-plus" : "fa-minus")"></i>
+                                            </button>
+                                        }
+                                        @if (item.CanHide)
+                                        {
+                                            <button type="button" class="btn btn-tool" data-card-widget="remove" title="@T("Plugins.CW.Dashboard.Section.Hide")">
+                                                <i class="fas fa-times"></i>
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                            <div class="card-body cw-dashboard-section-body" aria-busy="true">
+                                <p class="text-muted mb-0"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> @T("Plugins.CW.Dashboard.Section.Loading")</p>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</section>

@@ -1,0 +1,109 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Copyright>Copyright © Cityweb</Copyright>
+		<Company>CW Cityweb</Company>
+		<Authors>CW Cityweb</Authors>
+		<RepositoryType>Git</RepositoryType>
+		<OutputPath>$(SolutionDir)\Presentation\Nop.Web\Plugins\CW.Dashboard</OutputPath>
+		<OutDir>$(OutputPath)</OutDir>
+		<CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+		<ImplicitUsings>enable</ImplicitUsings>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Unit tests of internal helpers (section settings serialisation, period maths) — Tests/CW.Tests. -->
+		<InternalsVisibleTo Include="CW.Tests" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="$(SolutionDir)\Presentation\Nop.Web\Nop.Web.csproj" />
+		<!-- CW.Core by its built DLL, not a project reference (CLAUDE.md §10.2 Pattern C): build CW.Core first.
+		     NopCommerce.sln records the build order as a solution dependency. -->
+		<Reference Include="Nop.Plugin.CW.Core">
+			<HintPath>..\..\Presentation\Nop.Web\Plugins\CW.Core\Nop.Plugin.CW.Core.dll</HintPath>
+			<Private>false</Private>
+			<ExcludeAssets>runtime</ExcludeAssets>
+		</Reference>
+		<ClearPluginAssemblies Include="$(SolutionDir)\Build\ClearPluginAssemblies.proj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Update="plugin.json">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="logo.png">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\_ViewImports.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Index.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Settings.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Sections\_Tile.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Sections\_MonthlySpend.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Sections\_SpendByBranch.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Sections\_SpendByCategory.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Sections\_AttentionBar.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Sections\_SubsidyOverview.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\Sections\_LatestOrders.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Content\Admin\Dashboard\dashboard.css">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Content\Admin\Dashboard\dashboard.js">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Content\Admin\Dashboard\dashboard-reports.js">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\Dashboard\_Filters.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\DashboardReport\_ReportHeader.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\DashboardReport\Orders.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\DashboardReport\_ReportTop.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\DashboardReport\Sites.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\DashboardReport\Categories.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\DashboardReport\OpenOrders.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Areas\Admin\Views\DashboardReport\Subsidy.cshtml">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+	<!-- This target execute after "Build" target -->
+	<Target Name="NopTarget" AfterTargets="Build">
+		<MSBuild Projects="@(ClearPluginAssemblies)" Properties="PluginPath=$(OutDir)" Targets="NopClear" />
+	</Target>
+
+</Project>

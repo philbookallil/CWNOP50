@@ -1,0 +1,28 @@
+@model Nop.Plugin.CW.Dashboard.Areas.Admin.Models.Sections.DashboardMonthlySpendModel
+@using System.Globalization
+@using System.Text.Json
+
+@if (!Model.HasData)
+{
+    <p class="text-muted mb-0">@T("Plugins.CW.Dashboard.Chart.Empty")</p>
+}
+else
+{
+    @* The script draws the chart from these attributes (CLAUDE.md §9.14); the table is the same data for a screen reader *@
+    <div class="cw-dash-chart cw-dash-chart-line">
+        <canvas class="cw-dash-line" role="img" aria-label="@T("Plugins.CW.Dashboard.Section.MonthlySpend")"
+                data-labels="@JsonSerializer.Serialize(Model.Labels)"
+                data-values="@JsonSerializer.Serialize(Model.Values.Select(value => value.ToString(CultureInfo.InvariantCulture)))"
+                data-formatted="@JsonSerializer.Serialize(Model.FormattedValues)"
+                data-months="@JsonSerializer.Serialize(Model.MonthKeys)"></canvas>
+    </div>
+    <table class="sr-only">
+        <thead><tr><th>@T("Plugins.CW.Dashboard.Chart.Month")</th><th>@T("Plugins.CW.Dashboard.Chart.Spend")</th></tr></thead>
+        <tbody>
+            @for (var i = 0; i < Model.Labels.Count; i++)
+            {
+                <tr><td>@Model.Labels[i]</td><td>@Model.FormattedValues[i]</td></tr>
+            }
+        </tbody>
+    </table>
+}

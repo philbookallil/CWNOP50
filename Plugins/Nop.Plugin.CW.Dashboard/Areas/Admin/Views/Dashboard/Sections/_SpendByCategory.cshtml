@@ -1,0 +1,42 @@
+@model Nop.Plugin.CW.Dashboard.Areas.Admin.Models.Sections.DashboardShareChartModel
+@using System.Globalization
+@using System.Text.Json
+
+@if (!Model.HasData)
+{
+    <p class="text-muted mb-0">@T("Plugins.CW.Dashboard.Chart.Empty")</p>
+}
+else
+{
+    @* Slice colours come from the stylesheet (--cw-dash-cat-1 … 5, --cw-dash-cat-other), in the fixed categorical
+       order; the legend beside the doughnut names every slice with its amount and share, so colour is never the only key *@
+    <div class="cw-dash-doughnut">
+        <div class="cw-dash-chart cw-dash-chart-doughnut">
+            <canvas class="cw-dash-donut" role="img" aria-label="@T("Plugins.CW.Dashboard.Section.SpendByCategory")"
+                    data-labels="@JsonSerializer.Serialize(Model.Items.Select(item => item.Name))"
+                    data-values="@JsonSerializer.Serialize(Model.Items.Select(item => item.Amount.ToString(CultureInfo.InvariantCulture)))"
+                    data-formatted="@JsonSerializer.Serialize(Model.Items.Select(item => $"{item.FormattedAmount} ({item.Percent}%)"))"
+                    data-other="@JsonSerializer.Serialize(Model.Items.Select(item => item.IsOther))"
+                    data-ids="@JsonSerializer.Serialize(Model.Items.Select(item => item.Id))"></canvas>
+            <div class="cw-dash-doughnut-centre" aria-hidden="true">
+                <strong>@Model.FormattedTotal</strong>
+                <span>@T("Plugins.CW.Dashboard.Chart.Total")</span>
+            </div>
+        </div>
+        <ul class="cw-dash-legend">
+            @{ var slot = 0; }
+            @foreach (var item in Model.Items)
+            {
+                var swatch = item.IsOther ? "other" : (++slot).ToString();
+                <li>
+                    <span class="cw-dash-swatch cw-dash-cat-@swatch" aria-hidden="true"></span>
+                    @* A category lists its products in the Spend by category report; "Other" opens the report itself *@
+                    <a class="cw-dash-legend-name cw-dash-share-link" title="@item.Name"
+                       data-report="categories" data-param="categoryId" data-id="@item.Id">@item.Name</a>
+                    <span class="cw-dash-legend-value">@item.FormattedAmount</span>
+                    <span class="cw-dash-legend-percent">@item.Percent%</span>
+                </li>
+            }
+        </ul>
+    </div>
+}

@@ -1,0 +1,12 @@
+{
+  "Group": "CW",
+  "FriendlyName": "CW Dashboard",
+  "SystemName": "CW.Dashboard",
+  "Version": "2026_12_02_DATA_0.10",
+  "SupportedVersions": [ "5.00" ],
+  "Author": "Total Image Group",
+  "DisplayOrder": 20,
+  "DependsOnSystemNames": [ "CW.Core" ],
+  "FileName": "Nop.Plugin.CW.Dashboard.dll",
+  "Description": "Statistics dashboard in the admin area: spend, orders, packnames and subsidies of a store. Store managers see their own store; administrators pick a store and configure the dashboard per store."
+}

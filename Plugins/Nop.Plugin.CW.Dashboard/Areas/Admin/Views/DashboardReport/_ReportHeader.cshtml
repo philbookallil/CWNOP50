@@ -1,0 +1,38 @@
+@model DashboardReportModel
+@{
+    var filters = new { storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period };
+    // The export takes whatever narrows the table: the month (Orders), the category (Spend by category)
+    var exportFilters = new
+    {
+        storeId = Model.StoreId, branchId = Model.BranchId, period = Model.Period, month = Model.Month, categoryId = Model.CategoryId,
+        lateOnly = Model.LateOnly ? true : (bool?)null
+    };
+    // A change of site or period keeps the category the table lists the products of, and the late orders filter
+    var keep = new Dictionary<string, string>();
+    if (Model.CategoryId.HasValue)
+        keep["categoryId"] = Model.CategoryId.Value.ToString();
+    if (Model.LateOnly)
+        keep["lateOnly"] = "true";
+}
+
+<div class="content-header clearfix">
+    <h1 class="float-left">
+        @Model.Title
+        <small class="cw-dashboard-subtitle">
+            <a href="@Url.Action("Index", DashboardDefaults.AdminController, filters)">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i> @T("Plugins.CW.Dashboard.Reports.Back")
+            </a>
+        </small>
+    </h1>
+    @if (Model.HasStore)
+    {
+        <div class="float-right cw-dashboard-report-actions">
+            @await Html.PartialAsync($"{DashboardDefaults.ViewsPath}/_Filters.cshtml", (DashboardFilterModel)Model,
+                new ViewDataDictionary(ViewData) { ["FilterController"] = DashboardDefaults.ReportController, ["FilterAction"] = Model.ReportAction, ["FilterKeep"] = keep, ["FilterHidePeriod"] = !Model.UsesPeriod })
+            <a class="btn btn-sm btn-success float-right ml-2 cw-dashboard-export"
+               href="@Url.Action(Model.ReportAction + "Export", DashboardDefaults.ReportController, exportFilters)">
+                <i class="far fa-file-excel" aria-hidden="true"></i> @T("Plugins.CW.Dashboard.Reports.Export")
+            </a>
+        </div>
+    }
+</div>
