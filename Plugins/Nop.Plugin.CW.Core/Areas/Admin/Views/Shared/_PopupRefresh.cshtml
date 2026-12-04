@@ -1,0 +1,18 @@
+@model PopupRefreshModel
+
+@*Closes a CW admin popup once its save has succeeded and refreshes the page that opened it. The ids and names come
+  from the link that opened the popup: they reach admin.popup.refresh.js as data attributes and are never written into
+  a script. A null value renders as an empty attribute, which the script treats as absent*@
+@{
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/Plugins/CW.Core/Content/Admin/Common/admin.popup.refresh.js");
+}
+
+<div class="cw-popup-refresh"
+     data-form-id="@Model.FormId"
+     data-button-name="@Model.ButtonName"
+     data-button-id="@Model.ButtonId"
+     data-name-element-id="@Model.NameElementId"
+     data-name="@Model.Name"
+     data-value-element-id="@Model.ValueElementId"
+     data-value="@Model.Value"
+     style="display: none;"></div>

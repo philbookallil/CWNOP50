@@ -25,6 +25,7 @@
     <None Remove="Content\Admin\Approvals\admin.approval.rule.js" />
     <None Remove="Content\Admin\Approvals\admin.approver.picker.js" />
     <None Remove="Content\Admin\Approvals\admin.order.approval.js" />
+    <None Remove="Content\Admin\Common\admin.popup.refresh.js" />
     <None Remove="Content\Admin\MultiStore\admin.packname.bulk.js" />
     <None Remove="Content\Admin\MultiStore\admin.store.navigation.js" />
     <None Remove="Content\Admin\Orders\admin.order.badges.js" />
@@ -45,6 +46,9 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
     <Content Include="Content\Admin\Approvals\admin.order.approval.js">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Content\Admin\Common\admin.popup.refresh.js">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
     <Content Include="Content\Admin\MultiStore\admin.packname.bulk.js">
@@ -307,6 +311,9 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
     <None Update="Areas\Admin\Views\Shared\_ApprovalRule.cshtml">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="Areas\Admin\Views\Shared\_PopupRefresh.cshtml">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
     <None Update="Areas\Admin\Views\Shared\Components\AclDepartments\Default.cshtml">

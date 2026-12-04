@@ -180,7 +180,7 @@ sources live (§3.1), the local database and dev-site address, and personal work
 
 | Property | Value |
 |---|---|
-| **Product** | nopCommerce **5.00** customized for CW (rebranded from Total Image Group / TIG). Fix release **5.00.1** applied 2026-11-11 (§10.6) |
+| **Product** | nopCommerce **5.00** customized for CW (rebranded from Total Image Group / TIG). Fix releases **5.00.1** applied 2026-11-11 and **5.00.2** applied 2026-12-03 (§10.6) |
 | **Runtime** | .NET **10.0** (`Directory.Build.props`) |
 | **Database** | SQL Server (`appsettings.json` → `DataProvider: "sqlserver"`); each developer's local database is in `CLAUDE.local.md` |
 | **Solution file** | `NopCommerce.sln` at repo root |
@@ -1091,6 +1091,13 @@ its own namespace, declared once however many times the view renders —
 `window.CW = window.CW || {}; CW.Thing = CW.Thing || (function () { ... })();` — with its labels on the
 config div, and delegate its handlers from its own container with `.off('.ns')` first.
 
+**A CW admin popup refreshes the page that opened it** through `Areas/Admin/Views/Shared/_PopupRefresh.cshtml`
+(`PopupRefreshModel`): the popup's `@if (ViewBag.RefreshPage == true)` renders the partial, which writes the link's
+`formId` / `btnId` (or a button id, a name and a field) as `data-` attributes, and `Content/Admin/Common/admin.popup.refresh.js`
+uses them only to look elements up. It clicks only a hidden button, sets only a hidden input and shows a name with
+`textContent`. No popup writes a query or ViewBag value into a script: `PopupRefreshViewsTests` scans every CW view.
+Keep nop's `[ValidateQueryParams]` on the popup's GET action as a second layer (`AdminPopupQueryParamsTests`).
+
 ### 9.15 One Script Block Per Partial, and It Is an IIFE
 
 A partial gets at most one `<script>`, and its whole body is `(function () { ... })()`. Nothing it
@@ -1174,7 +1181,10 @@ Most decoupled, but reflection-heavy and brittle to renames.
 > three nop originals that changed (`SaveOrderDetailsAsync`, `PlaceOrderAsync`, `AddToCartAsync`), `SearchProductsAsync`
 > and the two PDF methods were brought up to 5.00; the rest are unchanged in 5.00. The SSO plugin copies no nop method
 > bodies. **Re-checked against 5.00.1** (2026-11-11): none of the nop files in the table below changed
-> (`CWPlans/Nop_5.00.1_Upgrade_Record.md`).
+> (`CWPlans/Nop_5.00.1_Upgrade_Record.md`). **Re-checked against 5.00.2** (2026-12-03): of the nop files below only
+> the admin `CustomerController` changed, and `ExtendedCustomerController` was re-diffed (nop's two administrator
+> checks on `Edit` POST and `RemoveBindMFA`, and `int.TryParse` in the attribute parser). The two attribute-parser
+> copies 5.00.2 found are now in the table (`CWPlans/Nop_5.00.2_Upgrade_Record.md`).
 
 Overriding a nop service normally means calling `base` and adjusting. In the places below that was impossible
 because nop builds the thing **inline with no hook**, so the method body was copied and one part changed.
@@ -1197,8 +1207,10 @@ the override simply goes on doing what the old version did.
 | `CW.Core/Services/Catalog/ProductOverrideService.GetProductsMarkedAsNewAsync` | `ProductService.GetProductsMarkedAsNewAsync` | the restricted packname's visible products (upgrade note in code) |
 | `CW.Core/Services/Subsidies/SubsidyCatalogCartService.SearchProductsAsync` | `ProductService.SearchProductsAsync` (a cut-down copy) | the subsidy catalogue's product query by product ids |
 | `CW.Core/Services/Customers/CustomerOverrideService.GetAllCustomersDataAsync` | `CustomerService.GetAllCustomersAsync` | the admin customer list's CW filters |
-| `CW.Core/Areas/Admin/Controllers/ExtendedCustomerController` (re-diffed against 5.00 in CW.Core part 4b) | `Nop.Web/Areas/Admin/Controllers/CustomerController.cs`: `Create` / `Edit` (GET and POST), `List`, `CustomerList`, `Delete`, `ChangePassword`, `GdprDelete`, the VAT, affiliate, MFA, impersonate and message actions, and the helpers | takes nop's `admin/customer/list`, `create` and `edit/{id}` routes (`RouteProvider`); `Create` and `Edit` save the customer's branch and provision the packname; CW's model and view paths; `PlaceOrder` (impersonation landing) is CW's own |
+| `CW.Core/Areas/Admin/Controllers/ExtendedCustomerController` (re-diffed against 5.00 in CW.Core part 4b, and against 5.00.2) | `Nop.Web/Areas/Admin/Controllers/CustomerController.cs`: `Create` / `Edit` (GET and POST), `List`, `CustomerList`, `Delete`, `ChangePassword`, `GdprDelete`, the VAT, affiliate, MFA, impersonate and message actions, and the helpers | takes nop's `admin/customer/list`, `create` and `edit/{id}` routes (`RouteProvider`); `Create` and `Edit` save the customer's branch and provision the packname; CW's model and view paths; `PlaceOrder` (impersonation landing) is CW's own |
 | `CW.Core/Areas/Admin/Factories/CustomerOverrideModelFactory.PrepareCustomerListModelAsync`, `.PrepareExtendedCustomerModelAsync` (re-diffed in part 4b) | `Nop.Web/Areas/Admin/Factories/CustomerModelFactory.PrepareCustomerListModelAsync`, `.PrepareCustomerModelAsync` | the branch column and store filter; the branch, packname and credit-notes data of the edit page |
+| `CW.Core/Controllers/PackNameController.ParseCustomCustomerAttributesAsync` | `Nop.Web/Controllers/CustomerController.ParseCustomCustomerAttributesAsync` | the storefront *Add packname* form's customer attributes; the body is nop's (`int.TryParse` since 5.00.2) |
+| `CW.Core/Controllers/PackNameCheckoutController.ParseAndSaveCheckoutAttributesAsync` | `Nop.Web/Controllers/ShoppingCartController.ParseAndSaveCheckoutAttributesAsync` | the packname checkout's checkout attributes; the body is nop's (`int.TryParse` since 5.00.2) |
 | `CW.Core/Services/Orders/OrderReportOverrideService.ProfitReportAsync` | `Nop.Services/Orders/OrderReportService.cs` (the order filter, ~90 lines) | the filtered orders are joined to their settlement rows (`CORE_PN_OrderSettlement`) and the subsidy (goods + shipping) is added back onto nop's profit; store credit is not (it is customer money the store already holds) |
 | `CW.Core/Areas/Admin/Views/Reminder/Index.cshtml` (a view, not a method) | `Nop.Web/Areas/Admin/Views/Reminder/Index.cshtml` (the whole page) | one widget zone added inside nop's form, after its three cards: `CWWidgetsZones.ADMIN_REMINDERS_BOTTOM` (`cw_admin_reminders_bottom`), where the subsidy expiry card draws so nop's Save posts it (`subsidy-system.md` §15). A nop change to the page is silently lost until the copy is re-diffed |
 | `CW.Core/Areas/Admin/Views/Order/Edit.cshtml` and `_CWOrderDetails.BillingAddress`, `.Info`, `.Payments`, `.BillingShipping.cshtml` (views, not methods) | `Nop.Web/Areas/Admin/Views/Order/Edit.cshtml` and its `_OrderDetails.*` partials | the order page picks CW's billing/shipping card for a packname order (shipping destinations, no products card) and adds the subsidy, store credit and return blocks; the info and payments partials carry the subsidy and store-credit rows. A nop change to these views is silently lost until the copies are re-diffed (`PackName_Order_Shipments.md` §3.1) |
@@ -1286,7 +1298,8 @@ what the port changed in the plugin's reference doc (`References/`).
 ### 10.6 Applying a nopCommerce fix release (5.00.x)
 
 A fix release changes `NopVersion.MINOR_VERSION` only; `CURRENT_VERSION` stays "5.00", so every plugin's
-`SupportedVersions: ["5.00"]` still loads. Checked for 5.00.1 on 2026-11-11 (`CWPlans/Nop_5.00.1_Upgrade_Record.md`).
+`SupportedVersions: ["5.00"]` still loads. Checked for 5.00.1 on 2026-11-11 (`CWPlans/Nop_5.00.1_Upgrade_Record.md`)
+and for 5.00.2 on 2026-12-03 (`CWPlans/Nop_5.00.2_Upgrade_Record.md`).
 
 1. **Diff the release against the last commit, ignoring line endings.** The release ships different line endings,
    so `git diff` lists almost every file. Extract the committed nop folders (`git archive HEAD Libraries Presentation
@@ -1294,6 +1307,9 @@ A fix release changes `NopVersion.MINOR_VERSION` only; `CURRENT_VERSION` stays "
    Compare the working tree with the release the same way to confirm it was copied in completely.
 2. Look up every changed file in §10.3 (copied method bodies), §10.4 (CW.Core's forked views) and the `CW.Standard`
    theme's views, and check whether a CW class derives from, replaces or calls it.
+   **2b.** For every nop action that gains a filter attribute or a guard, look for CW actions or copies of the same
+   kind: CW has them without the fix. 5.00.2's `[ValidateQueryParams]` on nop's admin popups pointed at sixteen CW
+   popups that wrote the same query values into script.
 3. Compare package references added to nop's `.csproj` files with the CW plugins' packages (lessons #11).
 4. A change to a nop `IPermissionConfigManager` default reaches new databases only: `InsertPermissionsAsync` adds
    missing permission records at start-up and never changes existing mappings.

@@ -851,6 +851,7 @@ public class ReturnsController : ReturnRequestController
     }
 
     [CheckPermission(StandardPermission.Configuration.MANAGE_SETTINGS)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> ReturnRequestReasonCreatePopup()
     {
         //prepare model
@@ -886,6 +887,7 @@ public class ReturnsController : ReturnRequestController
     }
 
     [CheckPermission(StandardPermission.Configuration.MANAGE_SETTINGS)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> ReturnRequestActionCreatePopup()
     {
         //prepare model

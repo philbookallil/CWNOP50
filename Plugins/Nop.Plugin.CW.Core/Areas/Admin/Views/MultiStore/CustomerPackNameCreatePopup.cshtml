@@ -12,11 +12,8 @@
 
 @if (ViewBag.RefreshPage == true)
 {
-    <script>
-        try { window.opener.document.getElementById('@(Context.Request.Query["btnId"])').click(); }
-        catch (e) { }
-        window.close();
-    </script>
+    var refresh = new PopupRefreshModel { ButtonId = Context.Request.Query["btnId"] };
+    @await Html.PartialAsync("~/Plugins/CW.Core/Areas/Admin/Views/Shared/_PopupRefresh.cshtml", refresh)
 }
 
 <form asp-controller="MultiStore" asp-action="CustomerPackNameCreatePopup"

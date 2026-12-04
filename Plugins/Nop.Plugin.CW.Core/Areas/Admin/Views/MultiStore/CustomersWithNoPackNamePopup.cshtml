@@ -97,7 +97,8 @@
                             <script>
                                 function renderColumnCustomer(data, type, row, meta) {
                                     var link = '@Url.Content("~/Admin/ExtendedCustomer/Edit/")' + row.Id;
-                                    return `<a href="#" onclick="redirectAndClose('${link}'); return false;">${data}</a>`;
+                                    var textRenderer = $.fn.dataTable.render.text().display;
+                                    return `<a href="#" onclick="redirectAndClose('${link}'); return false;">${textRenderer(data)}</a>`;
                                 }
 
                                 function redirectAndClose(url) {

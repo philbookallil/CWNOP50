@@ -9,14 +9,14 @@
 
 @if (ViewBag.RefreshPage == true)
 {
-    <script>
-        try {
-            window.opener.document.getElementById('@(Context.Request.Query["customerNameInput"])').innerHTML = '@(ViewBag.customerName)';
-            window.opener.$('#@(Context.Request.Query["customerIdInput"])').val('@(ViewBag.customerId)').trigger('change');
-        }
-        catch (e) { }
-        window.close();
-    </script>
+    var refresh = new PopupRefreshModel
+    {
+        NameElementId = Context.Request.Query["customerNameInput"],
+        Name = (string)ViewBag.customerName,
+        ValueElementId = Context.Request.Query["customerIdInput"],
+        Value = ViewBag.customerId.ToString()
+    };
+    @await Html.PartialAsync("~/Plugins/CW.Core/Areas/Admin/Views/Shared/_PopupRefresh.cshtml", refresh)
 }
 
 <form asp-controller="MultiStore" asp-action="AssociateCustomerToPackNamePopup"

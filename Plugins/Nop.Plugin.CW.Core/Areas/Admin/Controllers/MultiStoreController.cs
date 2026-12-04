@@ -816,6 +816,7 @@ public class MultiStoreController : BaseAdminController
     }
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> BranchAddressPopup(int branchId, int? addressId)
     {
         //try to get a branch with the specified id
@@ -1227,6 +1228,7 @@ public class MultiStoreController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.PackName, StoreSource = CWFeatureStoreSource.PackNameList, ParameterName = "packNameListId")]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> ManagerAddPopup(int packNameListId)
     {
         //try to get a packaging name list with the specified id
@@ -1678,6 +1680,7 @@ public class MultiStoreController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.PackName, StoreSource = CWFeatureStoreSource.Branch)]
+    [ValidateQueryParams("customerIdInput", "customerNameInput")]
     public virtual async Task<IActionResult> AssociateCustomerToPackNamePopup(int branchId, int currentCustomerId)
     {
         //prepare model
@@ -1852,6 +1855,7 @@ public class MultiStoreController : BaseAdminController
     }
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> CustomerPackNameCreatePopup(int customerId)
     {
         var customer = await _customerService.GetCustomerByIdAsync(customerId);
@@ -2119,6 +2123,7 @@ public class MultiStoreController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.PackName, StoreSource = CWFeatureStoreSource.PackName)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> PackNameAddressPopup(int packNameId, int? addressId)
     {
         //try to get a packaging name with the specified id
@@ -2480,6 +2485,7 @@ public class MultiStoreController : BaseAdminController
     }
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> CostCenterAddressPopup(int costCenterId, int? addressId)
     {
         //try to get a packaging name with the specified id
@@ -2795,6 +2801,7 @@ public class MultiStoreController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.PackName, StoreSource = CWFeatureStoreSource.Department)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> DepartmentManagerAddPopup(int departmentId)
     {
         //try to get a department with the specified id

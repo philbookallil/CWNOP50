@@ -27,11 +27,8 @@
 
         @if (ViewBag.RefreshPage == true)
         {
-            <script>
-                try { window.opener.document.getElementById('@(Context.Request.Query["btnRefreshId"])').click(); }
-                catch (e) { }
-                window.close();
-            </script>
+            var refresh = new PopupRefreshModel { ButtonId = Context.Request.Query["btnRefreshId"] };
+            @await Html.PartialAsync("~/Plugins/CW.Core/Areas/Admin/Views/Shared/_PopupRefresh.cshtml", refresh)
         }
 
         <section class="content">

@@ -202,6 +202,7 @@ public class SubsidyController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.Subsidy, StoreSource = CWFeatureStoreSource.ProductGroup)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> ProductGroupProductPopup(int productGroupId)
     {
         //prepare model
@@ -438,6 +439,7 @@ public class SubsidyController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.Subsidy, StoreSource = CWFeatureStoreSource.Subsidy)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> SubsidyPackNamePopup(int subsidyId)
     {
         //prepare model
@@ -550,6 +552,7 @@ public class SubsidyController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.Subsidy, StoreSource = CWFeatureStoreSource.SubsidyPackName)]
+    [ValidateQueryParams("btnRefreshId")]
     public virtual async Task<IActionResult> SubsidyVariationEditPopup(int subsidyPackNameId)
     {
         //try to get a variation with the specified id
@@ -734,6 +737,7 @@ public class SubsidyController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.Subsidy, StoreSource = CWFeatureStoreSource.Subsidy)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> SubsidyProductGroupPopup(int subsidyId)
     {
         //prepare model
@@ -830,6 +834,7 @@ public class SubsidyController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.Subsidy, StoreSource = CWFeatureStoreSource.SubsidyPackName)]
+    [ValidateQueryParams("btnRefreshId")]
     public virtual async Task<IActionResult> SubsidyTopupEditPopup(int subsidyPackNameId)
     {
         //Kept as the existence check even though the result is no longer read: an unknown
@@ -883,6 +888,7 @@ public class SubsidyController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_MULTISTORE)]
     [CheckCWFeature(CWFeature.Subsidy, StoreSource = CWFeatureStoreSource.SubsidyPackName)]
+    [ValidateQueryParams("btnRefreshId")]
     public virtual async Task<IActionResult> ProductGroupTopupEditPopup(int subsidyPackNameId, int productGroupId)
     {
         var subsidy = await _subsidyService.GetSubsidyBySubsidyPackNameIdAsync(subsidyPackNameId) ?? throw new ArgumentException("Subsidy not found");

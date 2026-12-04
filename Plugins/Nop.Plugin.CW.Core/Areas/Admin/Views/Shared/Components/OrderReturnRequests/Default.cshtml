@@ -95,18 +95,19 @@
             var $cfg = $('#order-return-requests-config');
             var deletedLabel = $('<span>').text($cfg.data('itemDeleted')).html();
             var editLabel = $('<span>').text($cfg.data('editLabel')).html();
+            var textRenderer = $.fn.dataTable.render.text().display;
 
             window.renderOrderReturnProduct = function (data, type, row) {
                 if (!row.ProductId || row.ProductId <= 0)
                     return '<em class="text-muted">' + deletedLabel + '</em>';
-                var html = '<a href="' + productEditBase + row.ProductId + '">' + data + '</a>';
+                var html = '<a href="' + productEditBase + row.ProductId + '">' + textRenderer(data) + '</a>';
                 if (row.AttributeInfo)
                     html += '<div class="text-muted small mt-1">' + row.AttributeInfo + '</div>';
                 return html;
             };
 
             window.renderOrderReturnCustomer = function (data, type, row) {
-                return '<a href="' + customerEditBase + row.CustomerId + '">' + data + '</a>';
+                return '<a href="' + customerEditBase + row.CustomerId + '">' + textRenderer(data) + '</a>';
             };
 
             window.renderOrderReturnEditButton = function (data, type, row) {

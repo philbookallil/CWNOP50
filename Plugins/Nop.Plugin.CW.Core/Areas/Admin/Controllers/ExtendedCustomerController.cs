@@ -198,8 +198,7 @@ public partial class ExtendedCustomerController : BaseAdminController
                     ctrlAttributes = form[controlId];
                     if (!StringValues.IsNullOrEmpty(ctrlAttributes))
                     {
-                        var selectedAttributeId = int.Parse(ctrlAttributes);
-                        if (selectedAttributeId > 0)
+                        if (int.TryParse(ctrlAttributes, out var selectedAttributeId) && selectedAttributeId > 0)
                         {
                             attributesXml = _customerAttributeParser.AddAttribute(attributesXml,
                                 attribute, selectedAttributeId.ToString());
@@ -214,8 +213,7 @@ public partial class ExtendedCustomerController : BaseAdminController
                         foreach (var item in cblAttributes.ToString()
                                      .Split(_separator, StringSplitOptions.RemoveEmptyEntries))
                         {
-                            var selectedAttributeId = int.Parse(item);
-                            if (selectedAttributeId > 0)
+                            if (int.TryParse(item, out var selectedAttributeId) && selectedAttributeId > 0)
                             {
                                 attributesXml = _customerAttributeParser.AddAttribute(attributesXml,
                                     attribute, selectedAttributeId.ToString());
@@ -604,6 +602,13 @@ public partial class ExtendedCustomerController : BaseAdminController
         if (customer == null || customer.Deleted)
             return RedirectToAction("List");
 
+        //ensure that the current customer cannot change data of "Administrators" if he's not an admin himself
+        if (await _customerService.IsAdminAsync(customer) && !await _customerService.IsAdminAsync(await _workContext.GetCurrentCustomerAsync()))
+        {
+            _notificationService.ErrorNotification("You're not allowed to edit administrators. Only administrators can do it.");
+            return RedirectToAction("Edit", new { id = customer.Id });
+        }
+
         //validate customer roles
         var allCustomerRoles = await _customerService.GetAllCustomerRolesAsync(true);
         var newCustomerRoles = new List<CustomerRole>();
@@ -975,6 +980,13 @@ public partial class ExtendedCustomerController : BaseAdminController
         var customer = await _customerService.GetCustomerByIdAsync(id);
         if (customer == null)
             return RedirectToAction("List");
+
+        //ensure that the current customer cannot change data of "Administrators" if he's not an admin himself
+        if (await _customerService.IsAdminAsync(customer) && !await _customerService.IsAdminAsync(await _workContext.GetCurrentCustomerAsync()))
+        {
+            _notificationService.ErrorNotification("You're not allowed to edit administrators. Only administrators can do it.");
+            return RedirectToAction("Edit", new { id = customer.Id });
+        }
 
         await _genericAttributeService.SaveAttributeAsync(customer, NopCustomerDefaults.SelectedMultiFactorAuthenticationProviderAttribute, string.Empty);
 

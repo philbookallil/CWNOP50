@@ -444,6 +444,7 @@ public class ExchangesConfigController : BaseAdminController
 
     [CheckPermission(CWPermissionConfigManager.ADMIN_ACCESS_EXCHANGES)]
     [CheckCWFeature(CWFeature.Exchanges, StoreSource = CWFeatureStoreSource.Parameter)]
+    [ValidateQueryParams]
     public virtual async Task<IActionResult> AddLinkedActionsPopup(int id, int storeId)
     {
         //prepare model
