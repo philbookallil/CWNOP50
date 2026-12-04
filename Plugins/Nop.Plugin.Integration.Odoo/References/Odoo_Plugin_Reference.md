@@ -1,7 +1,7 @@
 # Integration.Odoo — plugin reference
 
 What the plugin is and how it works, for a developer meeting it cold. The 5.00 port is recorded in
-`CWPlans/Odoo_Port_Spec.md`; the 4.9 design with its per-phase test plans is in the 4.90 source's
+`CWPlans/Deprecated/Odoo_Port_Spec.md`; the 4.9 design with its per-phase test plans is in the 4.90 source's
 `CWPlans/Odoo_Store_Department_Product_Sync_Spec.md` (`CLAUDE.md` §3.1).
 
 ## 1. What it does
@@ -330,7 +330,7 @@ the dev-site run of 2026-12-03.
 | O10 | `SaveAclDepartmentAsync` also drops a department whose store the product is not mapped to, and the sync still marks the product synced without logging it (as in 4.9). |
 | P1 | `OdooSettings.ApiKey` is stored in plain text in `Setting`. |
 | P2 | **Closed 2026-11-02.** The plugin list showed CW.Core's logo for Odoo. The cause was stale files in `Plugins/Integration.Odoo/` (CW.Core's `Areas/`, `Content/`, DLLs and `logo.png`, left by an earlier build); the current build writes only the plugin's own files plus `refs/Nop.Plugin.CW.Core.dll`, which Razor runtime compilation needs. The plugin now ships its own `logo.png` (CW style, "ODOO"), copied by a `.csproj` entry. A checkout whose output still holds the old files needs that folder emptied and rebuilt. |
-| P3 | **Run 2026-10-28** against the client's Odoo test instance (Odoo 20.0+e; address in `CLAUDE.local.md`): all four syncs, a no-change second run and a change run pass (`CWPlans/Odoo_Port_Spec.md` §5.1). |
+| P3 | **Run 2026-10-28** against the client's Odoo test instance (Odoo 20.0+e; address in `CLAUDE.local.md`): all four syncs, a no-change second run and a change run pass (`CWPlans/Deprecated/Odoo_Port_Spec.md` §5.1). |
 | P4 | **Closed 2026-10-28.** The Store and Department fetches requested `x_studio_external_id`, which nothing read; an Odoo without it refused the whole request. Removed from both requests and response classes. A field the plugin requests must exist in every Odoo it syncs from: Odoo fails the whole `search_read` on one unknown field. |
 | P5 | An Odoo image nop cannot decode (an SVG, such as Odoo's default *Expenses* icon) is logged as a warning and the product syncs without a picture. |
 | P6 | **Closed 2026-12-02: the order send** (§8). One import per nop order with its destinations and their kind, the status read back, a scheduled task; the marker decides kind A over the branch's default address. What it leaves open is P17–P25. |
