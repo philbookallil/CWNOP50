@@ -1,0 +1,55 @@
+{
+  "order_number": "NOP-5056",
+  "found": true,
+  "branches": [
+    {
+      "branch_id": 27,
+      "branch": "Summit Schools, Junior Campus",
+      "destination": "D5162",
+      "kind": "C",
+      "sale_order": "S00148",
+      "state": "sale",
+      "delivery_status": "pending",
+      "address_to_check": "no country",
+      "lines": [
+        {
+          "line_id": "5104",
+          "product_id": 151,
+          "product": "[SUMMITSUMMITJA-NAVY-XXL] Summit Jacket (XXL)",
+          "packname": "Odoo Test C",
+          "po_number": false,
+          "cost_centre": false,
+          "ordered": 1.0,
+          "shipped": 0.0,
+          "to_come": 1.0
+        }
+      ],
+      "deliveries": [
+        {
+          "reference": "WH/OUT/00151",
+          "state": "waiting",
+          "scheduled_date": "2026-12-02 23:40:15",
+          "date_done": false,
+          "backorder_of": false,
+          "address": {
+            "name": "Odoo TestC",
+            "company": false,
+            "street": "14 Hill St",
+            "street2": false,
+            "city": "Springfield",
+            "zip": "4000",
+            "state": false,
+            "country": false
+          },
+          "carrier": false,
+          "tracking": false,
+          "con_notes": [],
+          "weight": 0.7,
+          "boxes": [],
+          "items": []
+        }
+      ]
+    }
+  ],
+  "invoices": []
+}

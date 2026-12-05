@@ -1,19 +1,24 @@
+using Nop.Core.Domain.Cms;
 using Nop.Core.Domain.ScheduleTasks;
+using Nop.Plugin.Integration.Odoo.Components;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Infrastructure;
 using Nop.Plugin.Integration.Odoo.Services;
+using Nop.Services.Cms;
 using Nop.Services.Configuration;
 using Nop.Services.Helpers;
 using Nop.Services.Localization;
 using Nop.Services.Plugins;
 using Nop.Services.ScheduleTasks;
+using Nop.Web.Framework.Infrastructure;
 
 namespace Nop.Plugin.Integration.Odoo;
 
 /// <summary>
-/// Entry point for the Odoo Integration plugin.
+/// Entry point for the Odoo Integration plugin. Also a widget plugin, hidden from the widget list: it draws the Odoo
+/// card of the admin and storefront order pages and the Odoo badges of the admin order lists.
 /// </summary>
-public class OdooIntegrationPlugin : BasePlugin
+public class OdooIntegrationPlugin : BasePlugin, IWidgetPlugin
 {
     #region Fields
 
@@ -39,6 +44,7 @@ public class OdooIntegrationPlugin : BasePlugin
     protected readonly ILocalizationService _localizationService;
     protected readonly IScheduleTaskService _scheduleTaskService;
     protected readonly IWebHelper _webHelper;
+    protected readonly WidgetSettings _widgetSettings;
 
     #endregion
 
@@ -48,17 +54,31 @@ public class OdooIntegrationPlugin : BasePlugin
         ISettingService settingService,
         ILocalizationService localizationService,
         IScheduleTaskService scheduleTaskService,
-        IWebHelper webHelper)
+        IWebHelper webHelper,
+        WidgetSettings widgetSettings)
     {
         _settingService = settingService;
         _localizationService = localizationService;
         _scheduleTaskService = scheduleTaskService;
         _webHelper = webHelper;
+        _widgetSettings = widgetSettings;
     }
 
     #endregion
 
     #region Utilities
+
+    /// <summary>
+    /// Makes the plugin an active widget, unless it is one: without it nop draws none of the Odoo cards and badges.
+    /// </summary>
+    protected async Task ActivateWidgetAsync()
+    {
+        if (_widgetSettings.ActiveWidgetSystemNames.Contains(OdooConstants.SystemName))
+            return;
+
+        _widgetSettings.ActiveWidgetSystemNames.Add(OdooConstants.SystemName);
+        await _settingService.SaveSettingAsync(_widgetSettings);
+    }
 
     /// <summary>
     /// Adds the scheduled order send, unless it is there.
@@ -84,6 +104,33 @@ public class OdooIntegrationPlugin : BasePlugin
     #region Methods
 
     /// <inheritdoc />
+    public bool HideInWidgetList => true;
+
+    /// <inheritdoc />
+    public Task<IList<string>> GetWidgetZonesAsync() => Task.FromResult<IList<string>>(new List<string>
+    {
+        AdminWidgetZones.OrderDetailsBlock,
+        PublicWidgetZones.OrderDetailsPageBeforeproducts,
+        AdminWidgetZones.OrderListButtons,
+        AdminWidgetZones.CustomerDetailsButtons
+    });
+
+    /// <inheritdoc />
+    public Type GetWidgetViewComponent(string widgetZone)
+    {
+        if (widgetZone == AdminWidgetZones.OrderDetailsBlock)
+            return typeof(OdooOrderStatusAdminViewComponent);
+
+        if (widgetZone == PublicWidgetZones.OrderDetailsPageBeforeproducts)
+            return typeof(OdooOrderStatusViewComponent);
+
+        if (widgetZone == AdminWidgetZones.OrderListButtons || widgetZone == AdminWidgetZones.CustomerDetailsButtons)
+            return typeof(OdooOrderListBadgesViewComponent);
+
+        return null;
+    }
+
+    /// <inheritdoc />
     public override string GetConfigurationPageUrl()
         => $"{_webHelper.GetStoreLocation()}Admin/{OdooConstants.AdminController}/Configure";
 
@@ -96,6 +143,7 @@ public class OdooIntegrationPlugin : BasePlugin
         await _localizationService.AddOrUpdateLocaleResourceAsync(OdooLocaleResources.All);
 
         await InstallScheduleTaskAsync();
+        await ActivateWidgetAsync();
 
         await base.InstallAsync();
     }
@@ -118,9 +166,15 @@ public class OdooIntegrationPlugin : BasePlugin
             foreach (var name in RemovedSettings)
                 if (await _settingService.GetSettingAsync(name) is { } setting)
                     await _settingService.DeleteSettingAsync(setting);
+
+            // A site installed before the courier table has no row for it; a missing row reads as empty all the same
+            var emptyCourierTable = new OdooSettings { CourierTrackingUrls = string.Empty };
+            if (!await _settingService.SettingExistsAsync(emptyCourierTable, s => s.CourierTrackingUrls))
+                await _settingService.SaveSettingAsync(emptyCourierTable, s => s.CourierTrackingUrls);
         }
 
         await InstallScheduleTaskAsync();
+        await ActivateWidgetAsync();
 
         await base.UpdateAsync(currentVersion, targetVersion);
     }
@@ -129,6 +183,9 @@ public class OdooIntegrationPlugin : BasePlugin
     public override async Task UninstallAsync()
     {
         await _settingService.DeleteSettingAsync<OdooSettings>();
+
+        if (_widgetSettings.ActiveWidgetSystemNames.Remove(OdooConstants.SystemName))
+            await _settingService.SaveSettingAsync(_widgetSettings);
 
         await _localizationService.DeleteLocaleResourcesAsync(OdooLocaleResources.Prefix);
 

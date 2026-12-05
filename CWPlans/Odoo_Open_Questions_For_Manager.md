@@ -22,6 +22,10 @@
 > product sync now ships every product unless Odoo's product type is *Service* (P20, closed). What remains to ask is
 > narrower: is a service, such as a fee or a charge sold on its own, ever sold through the eStore? Only then does an
 > ordinary order of services alone need a rule. It is held today for having no delivery address.
+>
+> **4 December:** the eStore now shows Odoo's deliveries, tracking and invoices on the order, for the customer and the
+> admin, and records each delivery Odoo has finished as an eStore shipment. That goes further than Q9's "show only",
+> so Q18 tells you what changed. Q19 is a gap it leaves for returns. Q20 and Q21 are for the Odoo team.
 
 ## For you or the client
 
@@ -72,6 +76,31 @@ The eStore will show Odoo's deliveries, tracking links and invoices on the order
 *Our recommendation:* show them only, for now. The eStore order itself (shipped, paid) is not changed by Odoo. Tell us
 if you want more later, for example a delivered order marked complete.
 *Odoo's answer:* agreed for now. **Settled.**
+*4 December:* changed for shipments, so that delivered goods can be returned in the eStore. See Q18.
+
+**Q18. The eStore now marks orders shipped from Odoo's deliveries.**
+In the eStore, an item can only be returned once an eStore shipment holds it, and until now nothing made those
+shipments for orders Odoo delivers. Since 4 December, each delivery Odoo marks as done becomes one eStore shipment of
+the same items, dated when Odoo finished it, and is marked shipped and delivered at once. So the eStore order shows
+*Shipped* or *Delivered*, the customer gets the eStore's usual "shipped" (or "ready for pickup") and "delivered" e-mails
+(both together, since Odoo reports the two as one event), and the items can be returned. A card-paid order also
+becomes *Complete* once all of it is delivered, as it does when an admin ships it by hand. The eStore never changes or deletes a shipment someone entered by hand, never
+counts an item twice, and the invoice still changes nothing in the eStore.
+This is more than Q9's "show only", which is why we tell you.
+*Our recommendation:* keep it. Without it no order Odoo delivers can be returned. If two e-mails per delivery feel
+like too many, the "delivered" one can be switched off with a one-line change.
+**For you:** is this all right, and should both e-mails go?
+
+**Q19. Returns of orders paid on account.**
+The eStore offers returns only for orders that are *Complete* while its setting *Return requests for completed orders
+only* is on (it is on in our test store). An order is *Complete* only when it is shipped **and** paid. An order on
+account is never marked paid in the eStore (the company pays Odoo's invoice), so it never becomes *Complete*, and its
+items cannot be returned even after Q18 marks them delivered. On the test system, order NOP-5055 was *Delivered* and
+offered nothing to return until the setting was switched off.
+*Our recommendation:* switch the setting off on the packname stores. The eStore's own return rules already offer only
+items that have been shipped, and only once. The alternative is to mark an on-account order paid when Odoo's invoice
+is paid: by hand, or by the eStore reading Odoo's "paid" (new work, since Q9 said the invoice changes nothing).
+**For you:** switch the setting off, or mark these orders paid?
 
 **Q13. Customers without a branch.**
 Every order line goes to Odoo under a branch (a site of the client, synced from Odoo). A customer gets a branch when an
@@ -168,6 +197,21 @@ document lists them another way.
 *Our recommendation:* ask them to confirm the two give the same branches.
 *Checked on the test system (30 November):* both ways give exactly the same branches on all three test stores, so
 nothing changes on our side. The question to the Odoo team is only whether that holds on the live system too.
+
+**Q20. Can a return appear among an order's deliveries?** (added 4 December)
+The eStore turns each finished delivery in Odoo's order status into an eStore shipment (Q18). The status does not say
+which way a transfer goes, so if goods coming back (a return in Odoo) were listed there too, the eStore would count
+them as shipped.
+*Our recommendation:* ask the Odoo team to confirm that the status lists outgoing deliveries only. If returns can
+appear, ask them to add the transfer's direction to each delivery, and the eStore will record outgoing ones only.
+Until then the harm is small: the eStore never records more of an item than the order has left to ship.
+
+**Q21. The currency of invoices on the test system.** (added 4 December)
+On the test system Odoo's invoice for NOP-5055 is in USD, while the eStore order is in AUD. The eStore shows each
+invoice amount with Odoo's own currency code and never converts it, so on the test system an admin and a customer see
+USD amounts beside an AUD order.
+*Our recommendation:* ask the Odoo team to confirm the live company and its eStore pricelists invoice in AUD. If the
+test system's USD is only a setup leftover, nothing changes on our side.
 
 **Changes to the order format we will ask for**, once the answers above are in:
 

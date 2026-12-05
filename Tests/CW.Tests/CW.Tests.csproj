@@ -37,4 +37,9 @@
 	<ProjectReference Include="..\..\Plugins\Nop.Plugin.CW.Dashboard\Nop.Plugin.CW.Dashboard.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Real Odoo status answers read from the staging instance: Integration.Odoo/Fixtures/OdooStatus/README.md -->
+    <EmbeddedResource Include="Integration.Odoo\Fixtures\OdooStatus\*.json" LogicalName="OdooStatus.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

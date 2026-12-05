@@ -64,6 +64,14 @@ public interface IOrderSyncService
     Task<string> RefreshStatusAsync(int orderId);
 
     /// <summary>
+    /// The send row an order's Odoo card draws; when asked, first reads the status again if it is stale (sent, not
+    /// done, last tried over 15 minutes ago), the connection is set up, the order is not deleted or cancelled, and no
+    /// other request is reading it.
+    /// </summary>
+    /// <returns>The send row; null when the order was never sent.</returns>
+    Task<OdooOrderSend> GetStatusCardAsync(int orderId, bool readIfStale);
+
+    /// <summary>
     /// The scheduled run: sends the orders that may go (when the automatic send is on) and reads the statuses that are
     /// due. Writes a sync log event only when there is something to do.
     /// </summary>

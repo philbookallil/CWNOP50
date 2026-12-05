@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Nop.Core;
+using Nop.Core.Caching;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Common;
 using Nop.Core.Domain.Orders;
@@ -46,6 +47,16 @@ public class OrderSyncService : IOrderSyncService
     /// <summary>An order number no order has, to ask Odoo which contract version it answers by.</summary>
     protected const string ContractCheckOrderNumber = "NOP-CONTRACT-CHECK";
 
+    /// <summary>What a sent row says while its Odoo store is unknown.</summary>
+    protected const string UnmappedStoreMessage = "The order's store is not linked to an Odoo store, and the row does not say which Odoo store took the order; the status is read again in 6 hours.";
+
+    /// <summary>How long the read of one order's status holds its lock.</summary>
+    protected static readonly TimeSpan StatusReadLockTime = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long the recording of one order's deliveries holds its lock (each delivery's transaction may take
+    /// up to a minute).</summary>
+    protected static readonly TimeSpan ShipmentRecordLockTime = TimeSpan.FromMinutes(10);
+
     protected static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     protected readonly IAddressService _addressService;
@@ -57,7 +68,9 @@ public class OrderSyncService : IOrderSyncService
     protected readonly IGenericAttributeService _genericAttributeService;
     protected readonly IOdooApiService _odooApiService;
     protected readonly IOdooLogService _odooLog;
+    protected readonly IOdooShipmentService _odooShipmentService;
     protected readonly IOdooStoreMapService _storeMapService;
+    protected readonly ILocker _locker;
     protected readonly IOrderApprovalService _orderApprovalService;
     protected readonly IOrderService _orderService;
     protected readonly IProductAttributeParser _productAttributeParser;
@@ -81,7 +94,9 @@ public class OrderSyncService : IOrderSyncService
         IGenericAttributeService genericAttributeService,
         IOdooApiService odooApiService,
         IOdooLogService odooLog,
+        IOdooShipmentService odooShipmentService,
         IOdooStoreMapService storeMapService,
+        ILocker locker,
         IOrderApprovalService orderApprovalService,
         IOrderService orderService,
         IProductAttributeParser productAttributeParser,
@@ -100,7 +115,9 @@ public class OrderSyncService : IOrderSyncService
         _genericAttributeService = genericAttributeService;
         _odooApiService = odooApiService;
         _odooLog = odooLog;
+        _odooShipmentService = odooShipmentService;
         _storeMapService = storeMapService;
+        _locker = locker;
         _orderApprovalService = orderApprovalService;
         _orderService = orderService;
         _productAttributeParser = productAttributeParser;
@@ -664,13 +681,14 @@ public class OrderSyncService : IOrderSyncService
     /// Keeps a status answer, or, when it cannot be read, keeps the JSON and reads it again later: an answer Odoo gave
     /// is never taken for a failed send.
     /// </summary>
-    /// <returns>Whether the answer could be read.</returns>
-    protected async Task<bool> TryApplyStatusAsync(int? logEventId, OdooOrderSend send, string json, DateTime nowUtc)
+    /// <returns>The answer; null when it could not be read.</returns>
+    protected async Task<OdooOrderStatusResponse> TryApplyStatusAsync(int? logEventId, OdooOrderSend send, string json, DateTime nowUtc)
     {
         try
         {
-            ApplyStatus(send, JsonSerializer.Deserialize<OdooOrderStatusResponse>(json, JsonOptions), json, nowUtc);
-            return true;
+            var status = OdooOrderStatusResponse.Parse(json) ?? throw new JsonException("The answer is empty.");
+            ApplyStatus(send, status, json, nowUtc);
+            return status;
         }
         catch (JsonException ex)
         {
@@ -682,7 +700,7 @@ public class OrderSyncService : IOrderSyncService
                 await _odooLog.WarningAsync($"Order {send.NopOrderId}: Odoo's status answer could not be read: {ex.Message}",
                     eventId, fullMessage: json, entityType: "Order", nopEntityId: send.NopOrderId);
 
-            return false;
+            return null;
         }
     }
 
@@ -829,7 +847,14 @@ public class OrderSyncService : IOrderSyncService
         send.Message = null;
         send.NextAttemptOnUtc = null;
         send.SentOnUtc ??= now;
-        await TryApplyStatusAsync(logEventId, send, json, now);
+        send.OdooStoreId = built.Payload.StoreId;
+        var status = await TryApplyStatusAsync(logEventId, send, json, now);
+
+        // A send runs in the background queue, with no request for nop's shipment e-mails and consumers: an order
+        // Odoo already delivered is recorded by the next scheduled read instead
+        if (OdooOrderShipmentRules.HasDoneDelivery(status))
+            send.NextStatusReadOnUtc = now;
+
         await SaveSendAsync(send);
 
         await _odooLog.InformationAsync($"Order {order.CustomOrderNumber} → Odoo {send.OdooOrderNames}.",
@@ -842,50 +867,127 @@ public class OrderSyncService : IOrderSyncService
     /// Reads one sent order's status and keeps it. An order Odoo no longer has is not sent again on its own: it is
     /// refused, for an admin to send again from the Orders page if it should be there.
     /// </summary>
-    /// <returns>Whether the status was read, and what happened.</returns>
-    protected async Task<(bool Read, string Message)> ReadStatusAsync(SendRun run, int? logEventId, OdooOrderSend send)
+    /// <returns>Whether the status was read, what happened, and whether a scheduled run should log it (an order whose
+    /// store is still not linked is logged only the first time).</returns>
+    protected async Task<(bool Read, string Message, bool Log)> ReadStatusAsync(SendRun run, int? logEventId, OdooOrderSend send)
     {
         var now = DateTime.UtcNow;
         var order = await _orderService.GetOrderByIdAsync(send.NopOrderId);
 
-        if (order == null || !run.OdooStoreByNopStore.TryGetValue(order.StoreId, out var odooStoreId))
+        if (order == null)
         {
             send.NextStatusReadOnUtc = null;
             await SaveSendAsync(send);
-            return (false, "The order no longer exists, or its store is not linked to an Odoo store; its status is no longer read.");
+            return (false, "The order no longer exists; its status is no longer read.", true);
         }
+
+        // The Odoo store that took the order; rows sent before it was kept read through today's mapping
+        int? odooStoreId = send.OdooStoreId
+            ?? (run.OdooStoreByNopStore.TryGetValue(order.StoreId, out var mapped) ? mapped : null);
+
+        // Stamped before Odoo is called, so a read that fails, times out or has no store to read through still counts
+        // as a try (and opening the order does not read it again at once)
+        send.StatusTriedOnUtc = now;
+
+        if (odooStoreId is not int storeId)
+        {
+            var known = send.Message == UnmappedStoreMessage;
+            send.Message = UnmappedStoreMessage;
+            send.NextStatusReadOnUtc = now.Add(OdooOrderPayloadRules.UnmappedStoreRetry);
+            await SaveSendAsync(send);
+            return (false, UnmappedStoreMessage, !known);
+        }
+
+        await SaveSendAsync(send);
 
         string json;
         try
         {
-            json = await _odooApiService.GetOrderStatusAsync(odooStoreId, order.CustomOrderNumber);
+            json = await _odooApiService.GetOrderStatusAsync(storeId, order.CustomOrderNumber);
         }
         catch (Exception ex)
         {
             send.NextStatusReadOnUtc = now.AddMinutes(30);
             await SaveSendAsync(send);
-            return (false, $"The status could not be read: {ex.Message}");
+            return (false, $"The status could not be read: {ex.Message}", true);
         }
 
-        if (!await TryApplyStatusAsync(logEventId, send, json, now))
+        var status = await TryApplyStatusAsync(logEventId, send, json, now);
+        if (status == null)
         {
             await SaveSendAsync(send);
-            return (false, "Odoo's status answer could not be read; it is read again later.");
+            return (false, "Odoo's status answer could not be read; it is read again later.", true);
         }
 
-        if (JsonSerializer.Deserialize<OdooOrderStatusResponse>(json, JsonOptions)?.Found != true)
+        if (!status.Found)
         {
-            // Cancelled and deleted in Odoo on purpose, or the store now points at another Odoo store
+            // Cancelled and deleted in Odoo on purpose; for a row sent before its store was kept, possibly the store
+            // now pointing at another Odoo store
             send.State = OdooOrderSendState.Refused;
-            send.Message = "Odoo no longer has the order (deleted there, or the store is now linked to another Odoo store). Send it again from the Orders page if it should be in Odoo.";
+            send.Message = send.OdooStoreId != null
+                ? "Odoo no longer has the order (deleted there). Send it again from the Orders page if it should be in Odoo."
+                : "Odoo no longer has the order (deleted there, or the store is now linked to another Odoo store). Send it again from the Orders page if it should be in Odoo.";
             send.NextAttemptOnUtc = null;
             send.NextStatusReadOnUtc = null;
             await SaveSendAsync(send);
-            return (false, send.Message);
+            return (false, send.Message, true);
         }
 
+        send.OdooStoreId ??= storeId;
+        send.Message = null;
         await SaveSendAsync(send);
-        return (true, $"Status read: {send.Progress} ({send.OdooOrderNames}).");
+
+        await RecordDeliveriesAsync(logEventId, order, status);
+
+        return (true, $"Status read: {send.Progress} ({send.OdooOrderNames}).", true);
+    }
+
+    /// <summary>
+    /// Records the status's done deliveries as nop shipments, and logs what happened once the recording's
+    /// transactions are over. A read from an admin page has no log event: one is made only when there is something
+    /// to log.
+    /// </summary>
+    protected async Task RecordDeliveriesAsync(int? logEventId, Order order, OdooOrderStatusResponse status)
+    {
+        OdooShipmentRecordResult result = null;
+        try
+        {
+            // One recorder per order at a time, whoever reads (task, Refresh, card): what nop can still add is read
+            // before the shipment is written, and on a database that reads committed snapshots two recorders would both
+            // see the same units free. A reader that finds the lock taken records nothing; the holder records the same
+            // deliveries and logs them
+            if (!await _locker.PerformActionWithLockAsync($"Odoo.OrderShipments.{order.Id}", ShipmentRecordLockTime,
+                    async () => result = await _odooShipmentService.RecordDeliveriesAsync(order, status)))
+                return;
+        }
+        catch (Exception ex)
+        {
+            result = new OdooShipmentRecordResult();
+            result.Errors.Add($"Order {order.CustomOrderNumber}: Odoo's deliveries could not be recorded; they are tried again at the next read: {ex.Message}");
+        }
+
+        if (!result.HasAnythingToLog)
+            return;
+
+        var ownEvent = logEventId == null;
+        var eventId = logEventId ?? (await _odooLog.CreateLogEventAsync("Order status (admin)", SyncEventType.OrderSend)).Id;
+
+        try
+        {
+            foreach (var message in result.Messages)
+                await _odooLog.InformationAsync(message, eventId, entityType: "Order", nopEntityId: order.Id);
+            foreach (var warning in result.Warnings)
+                await _odooLog.WarningAsync(warning, eventId, entityType: "Order", nopEntityId: order.Id);
+            foreach (var error in result.Errors)
+                await _odooLog.ErrorAsync(error, eventId, entityType: "Order", nopEntityId: order.Id);
+        }
+        finally
+        {
+            if (ownEvent)
+                await _odooLog.CompleteLogEventAsync(eventId, totalCreated: result.ShipmentsMade,
+                    totalSkipped: result.RecordedWithoutShipment,
+                    totalProcessed: result.ShipmentsMade + result.RecordedWithoutShipment + result.Errors.Count);
+        }
     }
 
     /// <summary>
@@ -1081,6 +1183,30 @@ public class OrderSyncService : IOrderSyncService
     }
 
     /// <inheritdoc />
+    public async Task<OdooOrderSend> GetStatusCardAsync(int orderId, bool readIfStale)
+    {
+        var send = await _sendRepository.Table.FirstOrDefaultAsync(row => row.NopOrderId == orderId);
+        if (!readIfStale || send == null
+            || string.IsNullOrWhiteSpace(_settings.OdooUrl) || string.IsNullOrWhiteSpace(_settings.ApiKey)
+            || !OdooOrderPayloadRules.IsStatusStale(send.State, send.Progress, send.StatusTriedOnUtc, DateTime.UtcNow))
+            return send;
+
+        var order = await _orderService.GetOrderByIdAsync(orderId);
+        if (order == null || order.Deleted || order.OrderStatus == OrderStatus.Cancelled)
+            return send;
+
+        // Pages opened together make one call: a request that finds the lock taken draws what is kept
+        await _locker.PerformActionWithLockAsync($"Odoo.OrderStatus.{orderId}", StatusReadLockTime, async () =>
+        {
+            var fresh = await _sendRepository.Table.FirstOrDefaultAsync(row => row.NopOrderId == orderId);
+            if (fresh != null && OdooOrderPayloadRules.IsStatusStale(fresh.State, fresh.Progress, fresh.StatusTriedOnUtc, DateTime.UtcNow))
+                await ReadStatusAsync(await StartRunAsync(scheduled: false), null, fresh);
+        });
+
+        return await _sendRepository.Table.FirstOrDefaultAsync(row => row.NopOrderId == orderId);
+    }
+
+    /// <inheritdoc />
     public async Task RunScheduledAsync()
     {
         if (string.IsNullOrWhiteSpace(_settings.OdooUrl) || string.IsNullOrWhiteSpace(_settings.ApiKey))
@@ -1117,13 +1243,14 @@ public class OrderSyncService : IOrderSyncService
                 if (DateTime.UtcNow >= stopAt)
                     break;
 
-                var (ok, message) = await ReadStatusAsync(run, logEvent.Id, send);
+                var (ok, message, log) = await ReadStatusAsync(run, logEvent.Id, send);
                 if (ok)
                     read++;
                 else
                 {
                     notRead++;
-                    await _odooLog.WarningAsync($"Order {send.NopOrderId}: {message}", logEvent.Id, entityType: "Order", nopEntityId: send.NopOrderId);
+                    if (log)
+                        await _odooLog.WarningAsync($"Order {send.NopOrderId}: {message}", logEvent.Id, entityType: "Order", nopEntityId: send.NopOrderId);
                 }
             }
         }

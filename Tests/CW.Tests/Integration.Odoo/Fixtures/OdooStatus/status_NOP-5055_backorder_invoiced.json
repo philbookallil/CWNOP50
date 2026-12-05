@@ -1,0 +1,190 @@
+{
+  "order_number": "NOP-5055",
+  "found": true,
+  "branches": [
+    {
+      "branch_id": 27,
+      "branch": "Summit Schools, Junior Campus",
+      "destination": "D5160-2",
+      "kind": "A",
+      "sale_order": "S00146",
+      "state": "sale",
+      "delivery_status": "full",
+      "address_to_check": false,
+      "lines": [
+        {
+          "line_id": "5101",
+          "product_id": 148,
+          "product": "[SUMMITSUMMITJA-NAVY-M] Summit Jacket (M)",
+          "packname": "Odoo Test C",
+          "po_number": false,
+          "cost_centre": false,
+          "ordered": 1.0,
+          "shipped": 1.0,
+          "to_come": 0.0
+        }
+      ],
+      "deliveries": [
+        {
+          "reference": "WH/OUT/00149",
+          "state": "done",
+          "scheduled_date": "2026-12-02 23:39:50",
+          "date_done": "2026-12-04 21:21:52",
+          "backorder_of": false,
+          "address": {
+            "name": "Junior Campus",
+            "company": false,
+            "street": "10 Junior Campus Road",
+            "street2": false,
+            "city": "Sydney",
+            "zip": false,
+            "state": false,
+            "country": false
+          },
+          "carrier": "Standard delivery",
+          "tracking": "TESTCN149",
+          "con_notes": [
+            {
+              "number": "TESTCN149",
+              "url": false,
+              "boxes": []
+            }
+          ],
+          "weight": 0.7,
+          "boxes": [],
+          "items": [
+            {
+              "line_id": "5101",
+              "product_id": 148,
+              "product": "[SUMMITSUMMITJA-NAVY-M] Summit Jacket (M)",
+              "quantity": 1.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "branch_id": 27,
+      "branch": "Summit Schools, Junior Campus",
+      "destination": "D5160-1",
+      "kind": "A",
+      "sale_order": "S00147",
+      "state": "sale",
+      "delivery_status": "full",
+      "address_to_check": false,
+      "lines": [
+        {
+          "line_id": "5102",
+          "product_id": 149,
+          "product": "[SUMMITSUMMITJA-NAVY-L] Summit Jacket (L)",
+          "packname": "Odoo Test A",
+          "po_number": "PO-ODOO-A",
+          "cost_centre": false,
+          "ordered": 1.0,
+          "shipped": 1.0,
+          "to_come": 0.0
+        },
+        {
+          "line_id": "5103",
+          "product_id": 150,
+          "product": "[SUMMITSUMMITJA-NAVY-XL] Summit Jacket (XL)",
+          "packname": "Odoo Test B",
+          "po_number": "PO-ODOO-B",
+          "cost_centre": false,
+          "ordered": 1.0,
+          "shipped": 1.0,
+          "to_come": 0.0
+        }
+      ],
+      "deliveries": [
+        {
+          "reference": "WH/OUT/00150",
+          "state": "done",
+          "scheduled_date": "2026-12-02 23:39:50",
+          "date_done": "2026-12-04 22:01:22",
+          "backorder_of": false,
+          "address": {
+            "name": "Junior Campus",
+            "company": false,
+            "street": "10 Junior Campus Road",
+            "street2": false,
+            "city": "Sydney",
+            "zip": false,
+            "state": false,
+            "country": false
+          },
+          "carrier": "Standard delivery",
+          "tracking": "TESTCN150A",
+          "con_notes": [
+            {
+              "number": "TESTCN150A",
+              "url": false,
+              "boxes": []
+            }
+          ],
+          "weight": 0.7,
+          "boxes": [],
+          "items": [
+            {
+              "line_id": "5102",
+              "product_id": 149,
+              "product": "[SUMMITSUMMITJA-NAVY-L] Summit Jacket (L)",
+              "quantity": 1.0
+            }
+          ]
+        },
+        {
+          "reference": "WH/OUT/00153",
+          "state": "done",
+          "scheduled_date": "2026-12-02 23:39:50",
+          "date_done": "2026-12-05 00:06:17",
+          "backorder_of": "WH/OUT/00150",
+          "address": {
+            "name": "Junior Campus",
+            "company": false,
+            "street": "10 Junior Campus Road",
+            "street2": false,
+            "city": "Sydney",
+            "zip": false,
+            "state": false,
+            "country": false
+          },
+          "carrier": "Standard delivery",
+          "tracking": "TESTCN150B",
+          "con_notes": [
+            {
+              "number": "TESTCN150B",
+              "url": false,
+              "boxes": []
+            }
+          ],
+          "weight": 0.7,
+          "boxes": [],
+          "items": [
+            {
+              "line_id": "5103",
+              "product_id": 150,
+              "product": "[SUMMITSUMMITJA-NAVY-XL] Summit Jacket (XL)",
+              "quantity": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "invoices": [
+    {
+      "number": "INV/2026/00001",
+      "type": "invoice",
+      "state": "posted",
+      "payment_state": "not_paid",
+      "amount_total": 309.46,
+      "currency": "USD",
+      "date": "2026-12-04",
+      "branch_orders": [
+        "S00147",
+        "S00146"
+      ]
+    }
+  ]
+}

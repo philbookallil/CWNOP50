@@ -3,6 +3,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Moq;
 using Nop.Core;
+using Nop.Core.Caching;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Common;
 using Nop.Core.Domain.Directory;
@@ -18,6 +19,7 @@ using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.Integration.Odoo;
 using Nop.Plugin.Integration.Odoo.Domain;
+using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Plugin.Integration.Odoo.Services;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
@@ -58,6 +60,13 @@ public class OrderSyncServiceTests
     private string _statusAnswer = null!;
     private Exception? _importError;
     private OrderSyncService _service = null!;
+    private Mock<IOdooShipmentService> _shipments = null!;
+    private OdooShipmentRecordResult _recordResult = null!;
+    private Mock<IOdooStoreMapService> _storeMap = null!;
+    private Dictionary<int, int> _storeLookup = null!;
+    private Mock<ILocker> _locker = null!;
+    private bool _lockFree;
+    private HashSet<string> _takenLocks = null!;
 
     private static string Answer(int? contractVersion = null, bool found = true) => JsonSerializer.Serialize(new
     {
@@ -141,8 +150,9 @@ public class OrderSyncServiceTests
 
         _approvals = new Mock<IOrderApprovalService>();
 
-        var storeMap = new Mock<IOdooStoreMapService>();
-        storeMap.Setup(service => service.GetNopStoreIdLookupAsync()).ReturnsAsync(new Dictionary<int, int> { [2] = 5 });
+        _storeMap = new Mock<IOdooStoreMapService>();
+        _storeMap.Setup(service => service.GetNopStoreIdLookupAsync()).ReturnsAsync(() => _storeLookup);
+        _storeLookup = new Dictionary<int, int> { [2] = 5 };
 
         _odoo = new Mock<IOdooApiService>();
         _odoo.Setup(api => api.GetOrderStatusAsync(2, It.IsAny<string>())).ReturnsAsync(() => _statusAnswer);
@@ -153,9 +163,31 @@ public class OrderSyncServiceTests
                 return _importError != null ? Task.FromException<string>(_importError) : Task.FromResult(Answer());
             });
 
+        _shipments = new Mock<IOdooShipmentService>();
+        _shipments.Setup(service => service.RecordDeliveriesAsync(It.IsAny<Order>(), It.IsAny<OdooOrderStatusResponse>()))
+            .ReturnsAsync(() => _recordResult);
+        _recordResult = new OdooShipmentRecordResult();
+
+        _log = new Mock<IOdooLogService>();
+        _log.Setup(log => log.CreateLogEventAsync(It.IsAny<string>(), It.IsAny<SyncEventType>()))
+            .ReturnsAsync(new OdooLogEvent { Id = 77 });
+
+        _lockFree = true;
+        _takenLocks = new HashSet<string>();
+        _locker = new Mock<ILocker>();
+        _locker.Setup(locker => locker.PerformActionWithLockAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<Func<Task>>()))
+            .Returns(async (string key, TimeSpan _, Func<Task> action) =>
+            {
+                if (!_lockFree || _takenLocks.Contains(key))
+                    return false;
+
+                await action();
+                return true;
+            });
+
         _service = new OrderSyncService(addresses.Object, branches.Object, countries.Object, new Mock<ICustomerService>().Object,
-            _cwOrders.Object, _exchanges.Object, genericAttributes.Object, _odoo.Object, (_log = new Mock<IOdooLogService>()).Object,
-            storeMap.Object, _approvals.Object, orders.Object, new Mock<IProductAttributeParser>().Object, products.Object,
+            _cwOrders.Object, _exchanges.Object, genericAttributes.Object, _odoo.Object, _log.Object, _shipments.Object,
+            _storeMap.Object, _locker.Object, _approvals.Object, orders.Object, new Mock<IProductAttributeParser>().Object, products.Object,
             sendRepository.Object, orderRepository.Object, new Mock<IStateProvinceService>().Object, _settings);
     }
 
@@ -455,12 +487,12 @@ public class OrderSyncServiceTests
     public async Task An_answer_that_cannot_be_read_still_counts_as_sent()
     {
         _odoo.Setup(api => api.ImportOrderAsync(It.IsAny<OdooImportPayload>()))
-            .ReturnsAsync("{\"found\":true,\"branches\":[{\"sale_order\":12}],\"invoices\":false}");
+            .ReturnsAsync("Odoo took it <html>");
 
         var send = await SendAsync();
 
         send.State.Should().Be(OdooOrderSendState.Sent, "Odoo took the order; sending it again would change nothing");
-        send.StatusJson.Should().Contain("sale_order");
+        send.StatusJson.Should().Be("Odoo took it <html>");
         send.NextStatusReadOnUtc.Should().NotBeNull();
     }
 
@@ -571,5 +603,200 @@ public class OrderSyncServiceTests
         send.StatusJson.Should().Be(_statusAnswer);
         send.Progress.Should().Be(OdooOrderProgress.InProgress);
         send.StatusReadOnUtc.Should().NotBeNull();
+    }
+
+    [Test]
+    public async Task A_send_keeps_the_Odoo_store_that_took_the_order_and_never_records_deliveries()
+    {
+        var send = await SendAsync();
+
+        send.OdooStoreId.Should().Be(2);
+        send.NextStatusReadOnUtc.Should().BeAfter(DateTime.UtcNow.AddMinutes(20), "nothing in the answer was delivered");
+        _shipments.Verify(service => service.RecordDeliveriesAsync(It.IsAny<Order>(), It.IsAny<OdooOrderStatusResponse>()), Times.Never);
+    }
+
+    [Test]
+    public async Task A_send_whose_answer_holds_a_done_delivery_reads_again_at_once_to_record_it()
+    {
+        _odoo.Setup(api => api.ImportOrderAsync(It.IsAny<OdooImportPayload>())).ReturnsAsync(OdooStatusFixtures.Delivered5054);
+
+        var send = await SendAsync();
+
+        send.NextStatusReadOnUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1),
+            "a send runs in the background queue, so the next scheduled read records the delivery");
+        _shipments.Verify(service => service.RecordDeliveriesAsync(It.IsAny<Order>(), It.IsAny<OdooOrderStatusResponse>()), Times.Never);
+    }
+
+    [Test]
+    public async Task A_status_read_counts_as_tried_before_Odoo_is_called_also_when_the_call_fails()
+    {
+        var send = await SendAsync();
+        send.StatusTriedOnUtc = null;
+        DateTime? triedWhenCalled = null;
+        _odoo.Setup(api => api.GetOrderStatusAsync(2, It.IsAny<string>()))
+            .Returns(() =>
+            {
+                triedWhenCalled = send.StatusTriedOnUtc;
+                return Task.FromException<string>(new HttpRequestException("timed out"));
+            });
+
+        var message = await _service.RefreshStatusAsync(OrderId);
+
+        triedWhenCalled.Should().NotBeNull("a read that times out must not turn every page open into a call");
+        send.StatusTriedOnUtc.Should().NotBeNull();
+        message.Should().Contain("could not be read");
+        _shipments.Verify(service => service.RecordDeliveriesAsync(It.IsAny<Order>(), It.IsAny<OdooOrderStatusResponse>()), Times.Never);
+    }
+
+    [Test]
+    public async Task A_status_read_asks_the_Odoo_store_that_took_the_order_whatever_the_store_is_linked_to_now()
+    {
+        await SendAsync();
+        _storeLookup = new Dictionary<int, int> { [3] = 5 };
+        _odoo.Setup(api => api.GetOrderStatusAsync(It.IsAny<int>(), It.IsAny<string>())).ReturnsAsync(() => Answer());
+
+        await _service.RefreshStatusAsync(OrderId);
+
+        _odoo.Verify(api => api.GetOrderStatusAsync(2, "1042"), Times.Once);
+        _odoo.Verify(api => api.GetOrderStatusAsync(3, It.IsAny<string>()), Times.Never);
+    }
+
+    [Test]
+    public async Task A_row_sent_before_its_store_was_kept_reads_through_the_link_and_then_keeps_the_store()
+    {
+        var send = await SendAsync();
+        send.OdooStoreId = null;
+        _statusAnswer = Answer();
+
+        await _service.RefreshStatusAsync(OrderId);
+
+        send.OdooStoreId.Should().Be(2);
+    }
+
+    [Test]
+    public async Task With_no_Odoo_store_the_read_waits_six_hours_never_stops_and_a_scheduled_run_warns_once()
+    {
+        var send = await SendAsync();
+        send.OdooStoreId = null;
+        send.NextStatusReadOnUtc = DateTime.UtcNow.AddMinutes(-1);
+        _storeLookup = new Dictionary<int, int>();
+
+        await _service.RunScheduledAsync();
+
+        send.State.Should().Be(OdooOrderSendState.Sent);
+        send.NextStatusReadOnUtc.Should().BeCloseTo(DateTime.UtcNow.AddHours(6), TimeSpan.FromMinutes(1));
+        send.StatusTriedOnUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1),
+            "a try with no store still counts, so opening the order does not read it again at once");
+
+        send.NextStatusReadOnUtc = DateTime.UtcNow.AddMinutes(-1);
+        await _service.RunScheduledAsync();
+
+        send.NextStatusReadOnUtc.Should().NotBeNull("linking the store later must bring the reads back");
+        _log.Verify(log => log.WarningAsync(It.Is<string>(message => message.Contains("not linked to an Odoo store")), 77, null, "Order", null, OrderId),
+            Times.Once);
+        _odoo.Verify(api => api.GetOrderStatusAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Test]
+    public async Task A_found_status_records_the_deliveries_and_an_unreadable_one_does_not()
+    {
+        await SendAsync();
+        _statusAnswer = Answer();
+
+        await _service.RefreshStatusAsync(OrderId);
+        _statusAnswer = "not JSON";
+        await _service.RefreshStatusAsync(OrderId);
+
+        _shipments.Verify(service => service.RecordDeliveriesAsync(_order, It.IsAny<OdooOrderStatusResponse>()), Times.Once);
+    }
+
+    [Test]
+    public async Task A_read_that_finds_another_read_recording_the_order_leaves_the_recording_to_it()
+    {
+        await SendAsync();
+        _statusAnswer = Answer();
+        _recordResult.Warnings.Add("Line 9 is not an item of this order; left out.");
+        _takenLocks.Add($"Odoo.OrderShipments.{OrderId}");
+
+        var message = await _service.RefreshStatusAsync(OrderId);
+
+        message.Should().StartWith("Status read");
+        _sends.Single().StatusJson.Should().Be(_statusAnswer, "the status is kept whoever records");
+        _shipments.Verify(service => service.RecordDeliveriesAsync(It.IsAny<Order>(), It.IsAny<OdooOrderStatusResponse>()), Times.Never);
+        _log.Verify(log => log.CreateLogEventAsync(It.IsAny<string>(), It.IsAny<SyncEventType>()), Times.Never);
+    }
+
+    [Test]
+    public async Task An_admin_read_logs_in_an_event_of_its_own_only_when_the_recording_has_something_to_say()
+    {
+        await SendAsync();
+        _statusAnswer = Answer();
+
+        await _service.RefreshStatusAsync(OrderId);
+        _log.Verify(log => log.CreateLogEventAsync("Order status (admin)", It.IsAny<SyncEventType>()), Times.Never);
+
+        _recordResult.Warnings.Add("Line 9 is not an item of this order; left out.");
+        await _service.RefreshStatusAsync(OrderId);
+
+        _log.Verify(log => log.CreateLogEventAsync("Order status (admin)", It.IsAny<SyncEventType>()), Times.Once);
+        _log.Verify(log => log.WarningAsync("Line 9 is not an item of this order; left out.", 77, null, "Order", null, OrderId), Times.Once);
+        _log.Verify(log => log.CompleteLogEventAsync(77, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+    }
+
+    [Test]
+    public async Task A_recording_that_throws_is_logged_and_the_status_is_still_kept()
+    {
+        await SendAsync();
+        _statusAnswer = Answer();
+        _shipments.Setup(service => service.RecordDeliveriesAsync(It.IsAny<Order>(), It.IsAny<OdooOrderStatusResponse>()))
+            .ThrowsAsync(new InvalidOperationException("deadlock"));
+
+        var message = await _service.RefreshStatusAsync(OrderId);
+
+        message.Should().StartWith("Status read");
+        _sends.Single().StatusJson.Should().Be(_statusAnswer);
+        _log.Verify(log => log.ErrorAsync(It.Is<string>(error => error.Contains("deadlock")), 77, null, "Order", null, OrderId), Times.Once);
+    }
+
+    [Test]
+    public async Task The_order_card_reads_a_stale_status_once_and_draws_a_fresh_one_as_kept()
+    {
+        var send = await SendAsync();
+        _statusAnswer = Answer();
+
+        send.StatusTriedOnUtc = DateTime.UtcNow.AddMinutes(-5);
+        await _service.GetStatusCardAsync(OrderId, readIfStale: true);
+        _odoo.Verify(api => api.GetOrderStatusAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+
+        send.StatusTriedOnUtc = DateTime.UtcNow.AddMinutes(-20);
+        var card = await _service.GetStatusCardAsync(OrderId, readIfStale: true);
+        _odoo.Verify(api => api.GetOrderStatusAsync(2, "1042"), Times.Once);
+        card.Should().BeSameAs(send);
+        card.StatusTriedOnUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+    }
+
+    [Test]
+    public async Task The_order_card_never_reads_when_not_asked_unconfigured_for_a_cancelled_order_or_while_another_read_holds_the_lock()
+    {
+        var send = await SendAsync();
+        _statusAnswer = Answer();
+        var stale = DateTime.UtcNow.AddHours(-1);
+
+        send.StatusTriedOnUtc = stale;
+        await _service.GetStatusCardAsync(OrderId, readIfStale: false);
+
+        _settings.ApiKey = string.Empty;
+        await _service.GetStatusCardAsync(OrderId, readIfStale: true);
+        _settings.ApiKey = "key";
+
+        _order.OrderStatus = OrderStatus.Cancelled;
+        await _service.GetStatusCardAsync(OrderId, readIfStale: true);
+        _order.OrderStatus = OrderStatus.Processing;
+
+        _lockFree = false;
+        await _service.GetStatusCardAsync(OrderId, readIfStale: true);
+
+        _odoo.Verify(api => api.GetOrderStatusAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+        send.StatusTriedOnUtc.Should().Be(stale);
     }
 }

@@ -1,0 +1,24 @@
+@model Nop.Plugin.Integration.Odoo.Models.Orders.OdooOrderStatusModel
+@{
+    const string hideBlockAttributeName = "OrderPage.HideOdooBlock";
+    var hideBlock = await genericAttributeService.GetAttributeAsync<bool>(await workContext.GetCurrentCustomerAsync(), hideBlockAttributeName);
+
+    NopHtml.AddCssFileParts("~/Plugins/Integration.Odoo/Content/Admin/Odoo/odoo-order-status.css");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/Plugins/Integration.Odoo/Content/Admin/Odoo/odoo-order-status.js");
+}
+<nop-card asp-name="order-odoo" asp-icon="fas fa-truck" asp-title="@T("Integration.Odoo.Order.Title")" asp-hide-block-attribute-name="@hideBlockAttributeName" asp-hide="@hideBlock" asp-advanced="false">
+    <div id="odoo-order-status" class="card-body">
+        <div class="odoo-order-status-config"
+             data-order-id="@Model.OrderId"
+             data-read-on-open="@(Model.ReadOnOpen ? "true" : "false")"
+             data-card-url="@Url.Action("OrderStatusCard", OdooConstants.AdminController, new { area = AreaNames.ADMIN })"
+             data-refresh-url="@Url.Action("RefreshOrderStatus", OdooConstants.AdminController, new { area = AreaNames.ADMIN })"
+             data-send-url="@Url.Action("SendOrder", OdooConstants.AdminController, new { area = AreaNames.ADMIN })"
+             data-reading-text="@T("Integration.Odoo.Order.Reading")"
+             data-failed-text="@T("Integration.Odoo.Order.ReadFailed")"
+             style="display: none;"></div>
+        <div id="odoo-order-status-body">
+            @await Html.PartialAsync(OdooConstants.AdminOrderStatusView, Model)
+        </div>
+    </div>
+</nop-card>

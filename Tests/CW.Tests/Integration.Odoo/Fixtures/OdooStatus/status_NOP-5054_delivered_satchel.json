@@ -1,0 +1,88 @@
+{
+  "order_number": "NOP-5054",
+  "found": true,
+  "branches": [
+    {
+      "branch_id": 27,
+      "branch": "Summit Schools, Junior Campus",
+      "destination": "D5158",
+      "kind": "C",
+      "sale_order": "S00145",
+      "state": "sale",
+      "delivery_status": "full",
+      "address_to_check": false,
+      "lines": [
+        {
+          "line_id": "5100",
+          "product_id": 148,
+          "product": "[SUMMITSUMMITJA-NAVY-M] Summit Jacket (M)",
+          "packname": "Odoo Test C",
+          "po_number": false,
+          "cost_centre": false,
+          "ordered": 1.0,
+          "shipped": 1.0,
+          "to_come": 0.0
+        }
+      ],
+      "deliveries": [
+        {
+          "reference": "WH/OUT/00148",
+          "state": "done",
+          "scheduled_date": "2026-12-02 23:38:32",
+          "date_done": "2026-12-04 21:29:18",
+          "backorder_of": false,
+          "address": {
+            "name": "Odoo TestC",
+            "company": false,
+            "street": "14 Hill St",
+            "street2": false,
+            "city": "Springfield",
+            "zip": "4000",
+            "state": false,
+            "country": "AU"
+          },
+          "carrier": "Standard delivery",
+          "tracking": false,
+          "con_notes": [
+            {
+              "number": "TESTBOX148",
+              "url": false,
+              "boxes": [
+                "SAT000001"
+              ]
+            }
+          ],
+          "weight": 0.7,
+          "boxes": [
+            {
+              "name": "SAT000001",
+              "type": "Satchel",
+              "number": false,
+              "weight": 0.7,
+              "con_note": "TESTBOX148",
+              "con_note_url": false,
+              "satchels": [],
+              "items": [
+                {
+                  "line_id": "5100",
+                  "product_id": 148,
+                  "product": "[SUMMITSUMMITJA-NAVY-M] Summit Jacket (M)",
+                  "quantity": 1.0
+                }
+              ]
+            }
+          ],
+          "items": [
+            {
+              "line_id": "5100",
+              "product_id": 148,
+              "product": "[SUMMITSUMMITJA-NAVY-M] Summit Jacket (M)",
+              "quantity": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "invoices": []
+}

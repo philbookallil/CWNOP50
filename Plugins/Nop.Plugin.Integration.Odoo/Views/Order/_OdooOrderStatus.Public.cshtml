@@ -1,0 +1,113 @@
+@model Nop.Plugin.Integration.Odoo.Models.Orders.OdooOrderStatusModel
+@* The customer's view of Odoo's last status answer: what was shipped and what is still to come, the deliveries with
+   their tracking links, and the invoices. No send state, Odoo state, kind or address check: those are for the
+   warehouse and the admins. *@
+@{
+    NopHtml.AppendCssFileParts("~/Plugins/Integration.Odoo/Content/Odoo/odoo-order-status.css");
+}
+<div class="section odoo-order-status">
+    <h2 class="title">@T("Integration.Odoo.Order.Public.Title")</h2>
+    @if (Model.StatusReadOn != null)
+    {
+        <p class="odoo-status-read">@string.Format(T("Integration.Odoo.Order.StatusReadOn").Text, Model.StatusReadOn)</p>
+    }
+
+    @foreach (var branch in Model.BranchOrders)
+    {
+        <div class="odoo-branch-order">
+            <h3 class="odoo-branch-title">
+                @string.Format(T("Integration.Odoo.Order.Public.SaleOrder").Text, branch.SaleOrder)
+                <span class="odoo-delivery-status">@branch.DeliveryStatus</span>
+            </h3>
+
+            @if (branch.Lines.Count > 0)
+            {
+                <div class="table-wrapper">
+                    <table class="data-table odoo-lines">
+                        <thead>
+                            <tr>
+                                <th>@T("Integration.Odoo.Order.Line.Product")</th>
+                                <th>@T("Integration.Odoo.Order.Line.PackName")</th>
+                                <th>@T("Integration.Odoo.Order.Line.PoNumber")</th>
+                                <th>@T("Integration.Odoo.Order.Line.Ordered")</th>
+                                <th>@T("Integration.Odoo.Order.Line.Shipped")</th>
+                                <th>@T("Integration.Odoo.Order.Line.ToCome")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in branch.Lines)
+                            {
+                                <tr>
+                                    <td>@line.Product</td>
+                                    <td>@line.PackName</td>
+                                    <td>@line.PoNumber</td>
+                                    <td>@line.Ordered</td>
+                                    <td>@line.Shipped</td>
+                                    <td>@line.ToCome</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @foreach (var delivery in branch.Deliveries)
+            {
+                <div class="odoo-delivery">
+                    <div class="odoo-delivery-title">
+                        <strong>@delivery.StateText</strong>
+                    </div>
+                    <ul class="odoo-facts">
+                        @if (!string.IsNullOrWhiteSpace(delivery.Address))
+                        {
+                            <li><span class="label">@T("Integration.Odoo.Order.Delivery.Address"):</span> @delivery.Address</li>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(delivery.Carrier))
+                        {
+                            <li><span class="label">@T("Integration.Odoo.Order.Delivery.Carrier"):</span> @delivery.Carrier</li>
+                        }
+                        @if (delivery.ConNotes.Count > 0)
+                        {
+                            <li><span class="label">@T("Integration.Odoo.Order.Delivery.ConNotes"):</span> @await Html.PartialAsync(OdooConstants.TrackingLinksView, delivery.ConNotes)</li>
+                        }
+                        else if (delivery.Tracking != null)
+                        {
+                            <li><span class="label">@T("Integration.Odoo.Order.Delivery.Tracking"):</span> @await Html.PartialAsync(OdooConstants.TrackingLinksView, new List<Nop.Plugin.Integration.Odoo.Models.Orders.OdooLinkModel> { delivery.Tracking })</li>
+                        }
+                    </ul>
+                    @await Html.PartialAsync(OdooConstants.DeliveryContentsView, delivery)
+                </div>
+            }
+        </div>
+    }
+
+    @if (Model.Invoices.Count > 0)
+    {
+        <h3 class="odoo-invoices-title">@T("Integration.Odoo.Order.Invoices")</h3>
+        <div class="table-wrapper">
+            <table class="data-table odoo-invoices">
+                <thead>
+                    <tr>
+                        <th>@T("Integration.Odoo.Order.Invoice.Number")</th>
+                        <th>@T("Integration.Odoo.Order.Invoice.Type")</th>
+                        <th>@T("Integration.Odoo.Order.Invoice.Amount")</th>
+                        <th>@T("Integration.Odoo.Order.Invoice.PaymentState")</th>
+                        <th>@T("Integration.Odoo.Order.Invoice.Date")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var invoice in Model.Invoices)
+                    {
+                        <tr>
+                            <td>@invoice.Number</td>
+                            <td>@invoice.Type</td>
+                            <td>@invoice.Amount</td>
+                            <td>@invoice.PaymentState</td>
+                            <td>@invoice.Date</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

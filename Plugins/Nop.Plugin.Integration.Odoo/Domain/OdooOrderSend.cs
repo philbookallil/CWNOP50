@@ -81,6 +81,18 @@ public class OdooOrderSend : BaseEntity
     public DateTime? DoneOnUtc { get; set; }
 
     /// <summary>
+    /// Gets or sets the Odoo store Odoo took the order in; the status is read there, whatever the store mapping says
+    /// later. Null for rows sent before it was kept, which read through the mapping.
+    /// </summary>
+    public int? OdooStoreId { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the status was last asked for (UTC), whether or not an answer came: stamped before Odoo is
+    /// called, so a read that fails or times out still counts as a try.
+    /// </summary>
+    public DateTime? StatusTriedOnUtc { get; set; }
+
+    /// <summary>
     /// Gets or sets the date and time of creation (UTC).
     /// </summary>
     public DateTime CreatedOnUtc { get; set; }

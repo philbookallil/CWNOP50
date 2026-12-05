@@ -36,7 +36,7 @@ public class OdooOrderSyncSummaryTests
     }
 
     [TestCase(OdooOrderProgress.None, OdooOrderSyncSummary.Sent)]
-    [TestCase(OdooOrderProgress.InProgress, OdooOrderSyncSummary.Sent)]
+    [TestCase(OdooOrderProgress.InProgress, OdooOrderSyncSummary.InProgress)]
     [TestCase(OdooOrderProgress.Shipped, OdooOrderSyncSummary.Shipped)]
     [TestCase(OdooOrderProgress.Invoiced, OdooOrderSyncSummary.Invoiced)]
     [TestCase(OdooOrderProgress.Cancelled, OdooOrderSyncSummary.CancelledInOdoo)]

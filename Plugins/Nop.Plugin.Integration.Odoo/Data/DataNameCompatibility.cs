@@ -15,6 +15,7 @@ public class DataNameCompatibility : INameCompatibility
         { typeof(OdooLogEvent), "Odoo_LogEvent" },
         { typeof(OdooStoreMapping), "Odoo_StoreMapping" },
         { typeof(OdooOrderSend), "Odoo_OrderSend" },
+        { typeof(OdooOrderShipment), "Odoo_OrderShipment" },
     };
 
     /// <summary>

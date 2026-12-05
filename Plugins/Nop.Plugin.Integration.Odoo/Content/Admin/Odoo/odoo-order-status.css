@@ -1,0 +1,79 @@
+/* The Odoo card of the admin order page, and the Odoo badges of the admin order lists */
+
+span.grid-report-item.odoo-order-badge {
+    display: inline-block;
+    margin-top: .2em;
+    white-space: nowrap;
+}
+
+span.grid-report-item.grey {
+    background-color: #6c757d;
+    color: #fff;
+}
+
+#odoo-order-status .odoo-status-header {
+    margin-bottom: 1rem;
+}
+
+#odoo-order-status .odoo-status-read {
+    margin-left: .75rem;
+    color: #6c757d;
+}
+
+#odoo-order-status .odoo-status-actions {
+    margin-top: .5rem;
+}
+
+#odoo-order-status .odoo-status-result {
+    margin-top: .5rem;
+}
+
+#odoo-order-status .odoo-branch-order {
+    border-top: 1px solid #dee2e6;
+    padding-top: .75rem;
+    margin-bottom: 1rem;
+}
+
+#odoo-order-status .odoo-branch-order.odoo-cancelled {
+    opacity: .7;
+}
+
+#odoo-order-status .odoo-branch-title small {
+    margin-left: .5rem;
+    color: #6c757d;
+}
+
+#odoo-order-status .odoo-facts {
+    margin-bottom: .5rem;
+}
+
+#odoo-order-status .odoo-facts td.adminTitle {
+    padding-right: .75rem;
+    white-space: nowrap;
+    vertical-align: top;
+}
+
+#odoo-order-status .odoo-delivery {
+    margin: .5rem 0 .75rem 1rem;
+    padding-left: .75rem;
+    border-left: 3px solid #dee2e6;
+}
+
+#odoo-order-status .odoo-delivery-title > * {
+    margin-right: .5rem;
+}
+
+#odoo-order-status .odoo-boxes,
+#odoo-order-status .odoo-items {
+    margin-bottom: .25rem;
+    padding-left: 1.25rem;
+}
+
+#odoo-order-status .odoo-box-name,
+#odoo-order-status .odoo-satchel-name {
+    font-weight: 600;
+}
+
+#odoo-order-status .odoo-box-connote {
+    margin-left: .5rem;
+}

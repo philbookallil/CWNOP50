@@ -6,8 +6,8 @@ order brief (`CWPlans/OdooBriefs/nopcommerce-orders-prompt26Nov26.md`) changes.
 
 **Updated 2026-12-04.** The order send of sections 5 and 6 has since been rebuilt around the addon and tested on
 staging. Sections 1, 3 and 8.1 give the current state. Section 5 now describes only the old send, as history. The send
-as built is `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §8, and its open items are §7
-there.
+as built is `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §8, the status shown and the
+shipments recorded from Odoo are §9, and the open items are §7 there.
 
 The staging instance's address is in `CLAUDE.local.md`, not here: this repository is public (`CLAUDE.md` §0.9). In the
 examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings* page; it is never written into a file.
@@ -18,7 +18,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 2. Odoo in 15 minutes
 3. The plugin: architecture and admin pages
 4. The four catalogue syncs, and how to compare them
-5. The order send as built today
+5. The order send as built before the addon (history)
 6. The manager's brief: what has to change
 7. The CW business rules the order send has to respect
 8. Proposed next steps and the questions to ask first
@@ -32,16 +32,16 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 |---|---|
 | Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database) |
 | Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the tax basis of Odoo's prices |
-| Order send (nop → Odoo) | **Built 2026-12-02 on the addon** (version `2026_12_02_DATA_2.1`). Each nop order is one `estore.store/estore_import_order` call, with its destinations and their kind (A–E, P). Odoo splits the order by branch and destination. States are kept in `Odoo_OrderSend`: Held, Failed, Refused or Sent. Tested on staging: S00139–S00149. Reference §8 |
+| Order send (nop → Odoo) | **Built 2026-12-02 on the addon** (in `2026_12_02_DATA_2.1`). Each nop order is one `estore.store/estore_import_order` call, with its destinations and their kind (A–E, P). Odoo splits the order by branch and destination. States are kept in `Odoo_OrderSend`: Held, Failed, Refused or Sent. Tested on staging: S00139–S00149. Reference §8 |
 | Delivery details at placement (CW.Core) | **Built 2026-11-30.** Each packname destination records where its address came from (branch / packname / packname's account) and the id of the address chosen; each line keeps the packname's PO number. An exchange replacement now ships to the returned packname's own destination. The send decides each destination's kind from these (`PackName_Order_Shipments.md` §3.7) |
-| Order status (Odoo → nop) | **Read and stored, not shown.** The task reads `estore_order_status` on a schedule and keeps the answer and a progress value (In progress, Shipped, Invoiced, Cancelled). Showing it to customers and admins is open item **P21** (reference §7) |
+| Order status (Odoo → nop) | **Shown and recorded, built 2026-12-04** (version `2026_12_04_DATA_2.2`, P21 closed). The task reads `estore_order_status` on a schedule and keeps the answer and a progress value (In progress, Shipped, Invoiced, Cancelled). An Odoo card shows it on the admin and customer order pages, a badge on the admin order lists. Each delivery Odoo has done becomes a nop shipment, shipped and delivered, with nop's e-mails. Reference §9 |
 | Automatic send | **Built**: the scheduled task "Odoo: send orders and read their status" runs every 5 minutes. It sends only while *Send orders automatically* is on, which is off on the dev site. The buttons on *Odoo › Orders* send whatever the switch says (reference §8.4) |
-| Shipping (2026-12-03) | A synced product is shipped unless Odoo's `product.template.type` is `service` (reference §4.7, P20 closed). Returns of synced products wait for a nop shipment until P21 records shipments from Odoo's deliveries (option A) |
+| Shipping (2026-12-03) | A synced product is shipped unless Odoo's `product.template.type` is `service` (reference §4.7, P20 closed). Its returns open once Odoo's delivery is recorded as a nop shipment (reference §9.3), except on an on-account order while nop's *Return requests for completed orders only* is on (P26) |
 | Contract | The 3 December brief (`CWPlans/OdooBriefs/nopcommerce-orders-prompt_3Dec2026.md`). Staging reports no `contract_version`. The setting *Odoo takes delivery addresses* stands in for it (P17) |
 
-**In short:** the catalogue syncs and the order send both work against staging. The next piece of work is P21: show the
-status that is read back, and record nop shipments from Odoo's deliveries. The other open items (P17–P25) are in the
-reference's §7.
+**In short:** the catalogue syncs, the order send and the status back all work against staging. What is left waits mostly
+on answers from the manager, the accountant and the Odoo side: the open items in the reference's §7 (P17–P19 and P22–P27), and
+`Odoo_Open_Questions_For_Manager.md`.
 
 ---
 
@@ -69,8 +69,8 @@ model names you can find anything.
 | `res.partner` | **Any** contact: a company, a person, an address. `type` = `contact`, `invoice`, `delivery` or `other`; `parent_id` = the company it belongs to | Contacts | CW.Core `Branch`, `CardCode` = partner id |
 | `sale.order` | A sales order ("S00231") | Sales › Orders | nop `Order` |
 | `sale.order.line` | Its lines | inside the order | nop `OrderItem` |
-| `stock.picking` | A transfer; a **delivery** is a picking of type *Delivery Orders* ("WH/OUT/00412") | Inventory › Operations › Deliveries | nop `Shipment` (not linked today) |
-| `account.move` | An invoice or credit note ("INV/2026/00187") | Invoicing › Customers › Invoices | nothing today |
+| `stock.picking` | A transfer; a **delivery** is a picking of type *Delivery Orders* ("WH/OUT/00412") | Inventory › Operations › Deliveries | nop `Shipment`: each done delivery is recorded as one (`Odoo_OrderShipment`, reference §9.3) |
+| `account.move` | An invoice or credit note ("INV/2026/00187") | Invoicing › Customers › Invoices | shown on the Odoo card (number, state, payment state, amount); nop's payment status is not changed |
 
 **Product vs variant is the classic trap.** An order line is always on a `product.product` (the variant). The
 template id and the variant id are different numbers, even for a product without variants.
@@ -133,7 +133,7 @@ Section 9.2 has a small PowerShell helper so you can call the API yourself and l
 
 ### 3.1 Where it sits
 
-`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_02_DATA_2.1`. It is CW-owned
+`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_04_DATA_2.2`. It is CW-owned
 (`CLAUDE.md` §2) and compiles against the **built CW.Core DLL** (`CLAUDE.md` §10.2 Pattern C, `DependsOnSystemNames:
 CW.Core`). It may call CW.Core services directly: `IBranchService`, `IMultiStoreService`, `ICWOrderService`,
 `IExchangeService`, …. Never install it without CW.Core: the site would not start (lessons #22).
@@ -145,9 +145,10 @@ nop always calls Odoo. Odoo never calls nop. Everything runs from nop, either fr
 
 | Page | URL | What you do there | Permission |
 |---|---|---|---|
-| **Settings** | `/Admin/OdooAdmin/Configure` | URL, database, username, API key; the *Orders to Odoo* card (*Send orders automatically*, *Send orders placed from*, *On-account payment methods*, the exchange fee product code, *Odoo takes delivery addresses*); *Products from Odoo › Print name attribute* and *"Add a name" attribute* (6.3); **Test Connection** (database, user, product count); **Run Diagnostics** (what the API user may read, create and write; which requested fields exist; whether the product codes are found). Read-only checks | *Manage plugins* |
+| **Settings** | `/Admin/OdooAdmin/Configure` | URL, database, username, API key; the *Orders to Odoo* card (*Send orders automatically*, *Send orders placed from*, *On-account payment methods*, the exchange fee product code, *Odoo takes delivery addresses*); *Products from Odoo › Print name attribute* and *"Add a name" attribute* (6.3); *Courier tracking addresses* (reference §9.7); **Test Connection** (database, user, product count); **Run Diagnostics** (what the API user may read, create and write; which requested fields exist; whether the product codes are found). Read-only checks | *Manage plugins* |
 | **Sync Log** | `/Admin/OdooAdmin/SyncLogs` | Buttons **Sync Stores → Sync Departments → Sync Products → Sync Branches** (run them in that order). A grid of runs (one row per run, with counts), each with a child grid of traces (one line per record: created, updated, skipped, warning, error). *View* opens one trace in full | *Manage plugins* |
-| **Orders** | `/Admin/OdooAdmin/Orders` | Every nop order with its state: Not sent, Held, Failed, Refused, Sent, Shipped, Invoiced, Cancelled in Odoo. Buttons: *Send* on each row, *Send selected*, *Send all listed*, *Refresh status*. Filters: All, Not sent, Needs attention, Sent, To cancel in Odoo. The plugin has no cancel, because the integration user cannot write `sale.order` (P22). Reference §8.6 | *Send orders to Odoo* (`Integration.Odoo.SendOrders`) |
+| **Orders** | `/Admin/OdooAdmin/Orders` | Every nop order with its state: Not sent, Held, Failed, Refused, Sent (status not read yet), In progress, Shipped, Invoiced, Cancelled in Odoo. Buttons: *Send* on each row, *Send selected*, *Send all listed*, *Refresh status*. Filters: All, Not sent, Needs attention, Sent, To cancel in Odoo. The plugin has no cancel, because the integration user cannot write `sale.order` (P22). Reference §8.6 | *Send orders to Odoo* (`Integration.Odoo.SendOrders`) |
+| **Order pages** (nop's own) | *Sales › Orders › Edit*, *My account › Order details*, the order lists | The Odoo card on the admin and customer order pages; an "Odoo: {status}" badge in the order status cell on *Sales › Orders* and on the customer's *Orders* tab. Reference §9.4–§9.6 | *Orders › View* (admin); the order's own customer (storefront) |
 
 ### 3.3 How a run works inside
 
@@ -170,15 +171,17 @@ Two limits matter for the order work:
 | The syncs | `Services/StoreSyncService.cs`, `DepartmentSyncService.cs`, `ProductSyncService.cs`, `BranchSyncService.cs` |
 | Order send and status read | `Services/OrderSyncService.cs`, `Services/OdooOrderPayload.cs` (the payload records and `OdooOrderPayloadRules`, pure, unit-tested), `Services/SendOdooOrdersTask.cs` (the scheduled task), `Domain/OdooOrderSend.cs` |
 | Row text and buttons on *Orders* | `Services/OdooOrderSyncSummary.cs` |
+| Shipments from Odoo's deliveries | `Services/OdooShipmentService.cs` (one delivery per transaction), `Services/OdooOrderShipmentRules.cs` (which deliveries and which units; pure, unit-tested), `Services/OdooTransaction.cs`, `Domain/OdooOrderShipment.cs` |
+| Status shown on nop's order pages | `Components/` (admin card, customer card, list badges), `Factories/OdooOrderStatusModelFactory.cs`, `Services/OdooOrderBadge.cs`, `Services/OdooTrackingLinks.cs` (the courier table), `Views/Order/*.cshtml`, `Content/Admin/Odoo/odoo-order-status.js` / `odoo-order-badges.js` / `odoo-order-status.css` (admin), `Content/Odoo/odoo-order-status.css` (customer) |
 | Queue and background run | `Services/IProductSyncQueue.cs`, `Services/ProductSyncBackgroundService.cs`, `Domain/SyncEventType.cs` |
 | Admin controller, views, script | `Controllers/OdooAdminController.cs`, `Views/OdooAdmin/*.cshtml`, `Content/Admin/Odoo/odoo-admin.js` |
-| Tables | `Odoo_StoreMapping`, `Odoo_OrderSend`, `Odoo_LogEvent`, `Odoo_Log` (`Data/`). `Odoo_OrderMapping` was dropped with `2026_12_02_DATA_2.0` |
+| Tables | `Odoo_StoreMapping`, `Odoo_OrderSend`, `Odoo_OrderShipment` (each delivery recorded, since `2026_12_04_DATA_2.2`), `Odoo_LogEvent`, `Odoo_Log` (`Data/`). `Odoo_OrderMapping` was dropped with `2026_12_02_DATA_2.0` |
 | Settings | `Domain/OdooSettings.cs` (global, store 0). The API key is stored in plain text in `Setting` (open item P1) |
 | Locale | `Infrastructure/OdooLocaleResources.cs`, keys `Integration.Odoo.*`; a new key needs a DATA bump in `plugin.json` |
 | Tests | `Tests/CW.Tests/Integration.Odoo/`: `dotnet test Tests/CW.Tests -p:SolutionDir=<repo root> --filter "FullyQualifiedName~Odoo"` |
 
 Documents:
-- `References/Odoo_Plugin_Reference.md`: the one current reference. It covers the syncs, the print name, shipping, the order send (§8) and the open items (§7).
+- `References/Odoo_Plugin_Reference.md`: the one current reference. It covers the syncs, the print name, shipping, the order send (§8), the status and shipments from Odoo (§9) and the open items (§7).
 - `CWPlans/OdooBriefs/`: the manager's briefs. The 3 December one is the current contract.
 - The client's changeover document: `Plugins/Nop.Plugin.Integration.Odoo/NopCommerce_eStore_Odoo_Changeover.md`.
 
@@ -242,8 +245,9 @@ A product is skipped when its `estore_sync_revision` and `write_date` both match
 from what Odoo says, so an admin's change to either does not last (plugin reference §4.7).
 
 **Shipped products and returns.** An order of a shipped product can be returned only once a nop shipment holds its
-units, and nothing yet makes nop shipments from Odoo's deliveries: until the status work (plugin reference §7 P21)
-does, an admin adds the shipment on the order page before a return.
+units. Since 2026-12-04 each delivery Odoo has done is recorded as a nop shipment, shipped and delivered, at the next
+status read (plugin reference §9.3). An on-account order still cannot be returned while nop's *Return requests for
+completed orders only* is on: it is never paid in nop, so it never becomes Complete (§7 P26 there).
 
 **Compare:** in Odoo open the product (Sales › Products) and its *Variants* smart button; in nop open the product by
 SKU, look at *Product attributes › Attribute combinations* (each combination's MPN is `ODOO_{variant id}`), *Stores* /
@@ -379,9 +383,9 @@ means Odoo does not have the order: send it again.
 | Duplicate guard | `origin` search | `order_number` unique per store | simpler; `order_number` = nop's `CustomOrderNumber` |
 | When | by hand | automatically when paid (or placed, for pay-on-account) | event + durable pending list + scheduled task |
 | Cancel | `action_cancel` from the Orders page | **not in the brief**; the user "cannot change anything else" | **question** |
-| Status back | nothing | `estore_order_status` after sending, every 30 min until shipped and invoiced, then daily for 30 days, and when a page opens | new: stored JSON, a scheduled task, display |
-| Display | *Odoo › Orders* only | customer order page and admin order page per branch; an "Odoo" column on nop's admin order list | widgets (section 6.4) |
-| Courier links | — | a table of courier tracking addresses in the settings, used when `url` is `false` | new setting |
+| Status back | nothing | `estore_order_status` after sending, every 30 min until shipped and invoiced, then daily for 30 days, and when a page opens | new: stored JSON, a scheduled task, display. **Built**: read and stored 2026-12-02, read when the admin order page opens 2026-12-04 (reference §8.3, §9.4) |
+| Display | *Odoo › Orders* only | customer order page and admin order page per branch; an "Odoo" column on nop's admin order list | widgets (section 6.4). **Built 2026-12-04**; the list shows a badge in the status cell, since nop's grids offer no column seam (reference §9.4–§9.6) |
+| Courier links | — | a table of courier tracking addresses in the settings, used when `url` is `false` | new setting. **Built 2026-12-04** (reference §9.7) |
 | Errors | Odoo's message on the row | show to an admin, log it, retry later **only** for network errors and HTTP 5xx | retry policy: a 4xx is final until someone fixes the data and presses *Send again* |
 
 ### 6.3 Print Name, in detail
@@ -419,14 +423,18 @@ means Odoo does not have the order: send it again.
 
 ### 6.4 Where the status shows in nop
 
-| Place | Hook | Note |
-|---|---|---|
-| Customer *My account › Order details* | a public widget zone on the order details page (e.g. `PublicWidgetZones.OrderDetailsPageBottom`); CW.Core already draws its approval status in `OrderDetailsPageTop` | CW.Core forks `Views/Order/Details.cshtml` (`CLAUDE.md` §10.4): add to it through a widget zone, never by editing the fork from this plugin |
-| Admin order page | `AdminWidgetZones.OrderDetailsBlock` (CW.Core's packname card uses it too) | per branch: Odoo order, deliveries, con notes, boxes, invoices |
-| Admin order list, column "Odoo" | `AdminWidgetZones.OrderListButtons` + a script that adds to each row after each grid draw | exactly how CW.Core's E / R badges work (`OrderListBadgesViewComponent`, `admin.order.badges.js`); copy the pattern |
+**Built 2026-12-04** (version `2026_12_04_DATA_2.2`). The plugin is a widget plugin, hidden from nop's widget list;
+the update switches it on. The detail is the plugin reference §9.4–§9.6.
 
-The last answer is stored on the nop side (JSON) so a page never waits on Odoo; a page may ask for a refresh when the
-stored answer is old.
+| Place | Hook | What it shows |
+|---|---|---|
+| Customer *My account › Order details* | `PublicWidgetZones.OrderDetailsPageBeforeproducts`, in CW.Core's fork of the page (after the shipments, before the products). CW.Core draws its approval status in `OrderDetailsPageTop` | "Delivery progress": per branch order, its lines and deliveries (date, address, carrier, con notes as links, boxes), and the posted invoices. Nothing the warehouse alone needs (send state, Odoo state, address check) |
+| Admin order page | `AdminWidgetZones.OrderDetailsBlock` (beside CW.Core's packname card) | the Odoo card: where the order stands, per branch order its lines and deliveries, the nop shipment each delivery became, the invoices; *Refresh status* and *Send* with *Send orders to Odoo* |
+| Admin order lists | `AdminWidgetZones.OrderListButtons` (*Sales › Orders*) and `CustomerDetailsButtons` (a customer's *Orders* tab), with a script that runs after each grid draw | an "Odoo: {status}" badge in the order status cell, coloured by status, the sales orders or the message as its title. Built as CW.Core's E / R badges are |
+
+The last answer is stored on the nop side (`Odoo_OrderSend.StatusJson`), so a page never waits on Odoo. The admin
+order page asks for a fresh read after it has loaded, when the stored answer is more than 15 minutes old. The customer's
+page never calls Odoo.
 
 ---
 
@@ -581,7 +589,7 @@ paid or on account, store mapped).
 | 1 | **Ask the questions in 8.2** (manager / client) | you | answers recorded in the spec |
 | 2 | **Spec, part A: the send.** Payload builder; `estore_import_order` call; reshaped `Odoo_OrderMapping` (one row per nop order: state, message, attempts, sent, last status JSON, last read, next read); the print-name product sync (**built 2026-11-30**); held reasons (no store mapping, no branch, unlinked product, missing required print name); retry rule (5xx and network only); the *Orders* page reworked to the new states; remove the sale-order, partner and destination code | me (Tier 2: spec + independent review) | **Done 2026-12-02**: `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §8 |
 | 3 | **Spec, part B: when to send.** Event consumers mark orders pending (section 7.5); a scheduled task drains the pending list through the queue, sending only what may go (not held for approval, not cancelled, paid or on account, store mapped) | me | **Done 2026-12-02**, as a scheduled task that scans for the orders that may go (no event consumers): the same reference, §8.4 |
-| 4 | **Spec, part C: status back.** A scheduled task reads `estore_order_status` on the brief's schedule; storage; customer and admin widgets; the list column; the courier table on Configure | me | Reading and storing the status **done 2026-12-02** (the same reference, §8.3); showing it (the widgets, the list column, the courier table) is the next spec (§7 P21 there) |
+| 4 | **Spec, part C: status back.** A scheduled task reads `estore_order_status` on the brief's schedule; storage; customer and admin widgets; the list column; the courier table on Configure | me | Reading and storing the status **done 2026-12-02** (the same reference, §8.3); showing it (the widgets, the list badges, the courier table) and recording nop shipments from Odoo's deliveries **done 2026-12-04** (`2026_12_04_DATA_2.2`, the same reference, §9; P21 closed) |
 | 5 | Apply, build, unit tests (I write and run the tests), install the update on your site | you apply, I test | **Done 2026-12-02** for steps 2–3 (version `2026_12_02_DATA_2.0`) |
 | 6 | **Live test against staging**, the brief's five checks plus ours (packname orders, print name, approvals, exchanges) | together | **Done 2026-12-02** for steps 2–3: two dev-site runs, sales orders S00139–S00144; the print-name price is still to check (reference §7 P24) |
 | 7 | Fold everything into `References/Odoo_Plugin_Reference.md`; move the old specs to `CWPlans/Deprecated/` (`CLAUDE.md` §0.4) | me | **Done 2026-12-02** for steps 2–3 and the status read: the send's spec and its two fixes are in `CWPlans/Deprecated/` |
@@ -681,7 +689,7 @@ last section):
 | Q12 | **PO number and cost centre.** CW has a PO per packname (live, not snapshotted) and a cost centre per line; the brief has no field for either | Ask whether Odoo needs them. If yes: ask for `po` and `cost_centre` line fields, and snapshot the PO at placement in CW.Core |
 | Q7 | **Orders held for approval.** | Send only once approved: a held order is not "placed" for the warehouse. **Settled 2026-12-01** |
 | Q8 | **The order number.** nop's `CustomOrderNumber` is the order id unless the mask is set. Do they want a prefix such as `NOP-`? | Set nop's *Custom order number mask* (`OrderSettings.CustomOrderNumberMask`) per environment, and send `CustomOrderNumber` unchanged. **Settled 2026-12-01**: set it before the first real order; a later change breaks the resend match |
-| Q9 | **Write-back into nop.** Should Odoo's shipments update nop (create nop `Shipment` records, mark shipped / delivered), and should a posted, paid invoice mark a pay-on-account order paid? | Show only in this version, as the brief says; nop's order status untouched. Ask whether they want more later. **Settled 2026-12-01** (for now) |
+| Q9 | **Write-back into nop.** Should Odoo's shipments update nop (create nop `Shipment` records, mark shipped / delivered), and should a posted, paid invoice mark a pay-on-account order paid? | Show only in this version, as the brief says; nop's order status untouched. Ask whether they want more later. **Settled 2026-12-01** (for now). **Changed 2026-12-04:** nop now records a shipment for each done delivery (D2, option A, so the goods can be returned), which changes nop's shipping status; the invoice still changes nothing. Put to the manager as Q18 in `Odoo_Open_Questions_For_Manager.md` |
 | Q10 | **The production API user.** The brief says the integration user can read the catalogue and call the two order methods. Today's send needs create rights; the new one does not | Good news: the new design needs no write rights. Confirm the two methods are allowed for the integration group |
 | Q11 | **Branch list source.** The brief lists branches by `estore_inherited_id = store`; the branch sync reads the store's `partner_link_ids` and their delivery contacts | Keep the sync as it is. **Checked on staging 2026-11-30:** on all three stores the two give the same contacts (Acme 22, 23, 24; Summit 26–29; Coastal Council 30–32), archived ones included. Only the live system remains to confirm |
 | Q13 | **Customers without a branch.** Odoo's customer is always a branch: a packname line carries the packname's branch, a plain order the ordering customer's branch (`CORE_CustomerBranch` → `Branch.CardCode`). A customer gets a branch only from the admin customer page, a packname save or the storefront packname forms; one who signs up on nop's normal registration page has none, and the order is **held** ("The customer is in no branch"). Will any store let customers register themselves, and which branch should they get? | Ask. If no store allows self-registration, the held reason is enough. If one does, give the store a default branch for new customers (a store setting), rather than holding their orders. **Odoo agrees (2026-12-01)**: the default must be a real branch, never a delivery contact. Still open: does any store allow self-registration |
@@ -711,8 +719,10 @@ SELECT ProductId, Sku, ManufacturerPartNumber FROM ProductAttributeCombination W
 SELECT EntityId AS ProductId, [Key], Value FROM GenericAttribute
 WHERE KeyGroup = 'Product' AND [Key] IN ('Odoo.ProductVariantId', 'Odoo.ProductSyncMarker');
 
--- Order send state and the last runs
-SELECT * FROM Odoo_OrderMapping ORDER BY UpdatedOnUtc DESC;
+-- Order send state, the deliveries recorded as nop shipments, and the last runs
+SELECT NopOrderId, StateId, ProgressId, OdooOrderNames, Message, OdooStoreId, StatusReadOnUtc, NextStatusReadOnUtc
+FROM Odoo_OrderSend ORDER BY UpdatedOnUtc DESC;
+SELECT NopOrderId, DeliveryReference, SaleOrder, ShipmentId, Note, CreatedOnUtc FROM Odoo_OrderShipment ORDER BY Id DESC;
 SELECT TOP 20 * FROM Odoo_LogEvent ORDER BY Id DESC;
 
 -- What a packname order carries per line

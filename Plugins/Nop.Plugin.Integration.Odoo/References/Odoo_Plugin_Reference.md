@@ -8,7 +8,8 @@ What the plugin is and how it works, for a developer meeting it cold. The 5.00 p
 
 A sync from Odoo 19 to nopCommerce over Odoo's JSON-2 API (`POST {url}/json/2/{model}/{method}`,
 `Authorization: bearer {api key}`, `X-Odoo-Database`), and the order send the other way: nop's orders go to Odoo through
-the eStore addon's import method (§8). Nothing else is written to Odoo.
+the eStore addon's import method (§8). Nothing else is written to Odoo. What Odoo reports back is shown on nop's order
+pages and recorded as nop shipments (§9).
 
 | Sync | Odoo source | nop / CW.Core target |
 |---|---|---|
@@ -17,6 +18,7 @@ the eStore addon's import method (§8). Nothing else is written to Odoo.
 | Products | `product.template` / `product.product`, attributes, images | nop `Product`, attributes, combinations, pictures, categories, store mappings, department ACL, the print-name text box (§4.1) and the "add a name" checkbox that prices an optional print name (§4.6); shipped unless Odoo calls the product a service (§4.7) |
 | Branches | `x_store.x_studio_companies` (`res.partner`, type company) and their delivery addresses | CW.Core `Branch`: the company a top-level Head Office, each delivery address a branch under it, except the eStore's own delivery addresses (§4.2) |
 | Orders (nop → Odoo) | `estore.store/estore_import_order`, read back with `estore_order_status` | nop orders become Odoo sales orders, one per (branch, destination); the state and last status kept in `Odoo_OrderSend` (§8) |
+| Order status (Odoo → nop) | `estore_order_status`: branch orders, lines, deliveries, invoices | an Odoo card on the admin and customer order pages, a badge on the admin order lists, and a nop shipment for each delivery Odoo has done (`Odoo_OrderShipment`, §9) |
 
 **Run order: Stores → Departments → Products → Branches.** Each sync resolves its parents from the ones before it;
 a record whose parent is not mapped yet is logged and skipped. The Sync Log page shows the buttons in that order.
@@ -41,13 +43,15 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 
 | Part | Where |
 |---|---|
-| Admin pages | `Controllers/OdooAdminController` — Configure (settings, the *Products from Odoo* card, Test Connection, Run Diagnostics) and Sync Log (sync buttons, events grid with a child grid of traces, trace view). All actions `[CheckPermission(MANAGE_PLUGINS)]`. Views in `Views/OdooAdmin/`, script `Content/Admin/Odoo/odoo-admin.js` (server values through `.odoo-configure-config` / `.odoo-synclog-config`). |
+| Admin pages | `Controllers/OdooAdminController` — Configure (settings, the *Products from Odoo* card, Test Connection, Run Diagnostics) and Sync Log (sync buttons, events grid with a child grid of traces, trace view), `[CheckPermission(MANAGE_PLUGINS)]`. The Orders page and its sends need *Send orders to Odoo* (§8.6); `OrderStatusCard` and `OrderBadges`, which serve the order pages, need nop's *Orders › View* (§9). Views in `Views/OdooAdmin/`, script `Content/Admin/Odoo/odoo-admin.js` (server values through `.odoo-configure-config` / `.odoo-synclog-config`). |
+| Order status display | `OdooIntegrationPlugin` is also a widget plugin (hidden in the widget list): `Components/OdooOrderStatusAdminViewComponent`, `OdooOrderStatusViewComponent`, `OdooOrderListBadgesViewComponent`; `Factories/OdooOrderStatusModelFactory`; views in `Views/Order/`; scripts and styles in `Content/Admin/Odoo/` and `Content/Odoo/`. §9 |
+| Shipments from Odoo | `IOdooShipmentService` / `OdooShipmentService`, the pure rules in `OdooOrderShipmentRules` and `OdooTrackingLinks`, the transaction helper `OdooTransaction`; table `Odoo_OrderShipment`. §9.3 |
 | Background syncs | `IOdooSyncQueue` / `OdooSyncQueue` over a bounded channel; `OdooSyncBackgroundService` runs one request at a time, each in its own DI scope. A sync type is claimed when queued and released in a `finally` when done, so the same sync cannot be queued twice. |
 | Odoo API | `IOdooApiService` / `OdooApiService` (named `HttpClient`, 30 s timeout). Responses in `Models/Responses/`; Odoo's `false` for an empty field and its `[id, name]` many-to-ones are read by the converters in `StringOrFalseJsonConverter.cs` and `OdooMany2OneConverter.cs`. A record that cannot be read is reported in the page's errors, not thrown. |
 | Syncs | `StoreSyncService`, `DepartmentSyncService`, `ProductSyncService`, `BranchSyncService`; each counts every record once (`SyncTally`). |
 | Sync log | `Odoo_LogEvent` (one row per sync run with its totals) and `Odoo_Log` (its traces); `IOdooLogService`. |
 | Order send | `OrderSyncService`, `SendOdooOrdersTask` (scheduled, every 5 minutes), `Odoo_OrderSend`; the *Odoo › Orders* page (`OdooAdminController.Orders`, `Views/OdooAdmin/Orders.cshtml`). §8 |
-| Settings | `OdooSettings`, global (store 0): URL, database, username, API key, last sync, the order send's settings (automatic send, placed from, on-account payment methods, the exchange fee product code; §8.6), `PrintNameProductAttributeId` (§4.1) and `PrintNameChoiceProductAttributeId` (§4.6), both on the *Products from Odoo* card on Configure. |
+| Settings | `OdooSettings`, global (store 0): URL, database, username, API key, last sync, the order send's settings (automatic send, placed from, on-account payment methods, the exchange fee product code; §8.6), the courier tracking addresses (§9.7), `PrintNameProductAttributeId` (§4.1) and `PrintNameChoiceProductAttributeId` (§4.6), both on the *Products from Odoo* card on Configure. |
 | Locale | `Infrastructure/OdooLocaleResources.cs`, keys `Integration.Odoo.*` (`OdooLocaleResources.Prefix`), installed on install and on a DATA version update. Until 2026-11-17 the prefix was `Plugins.Integration.Odoo.*`; the update deletes what is left under it (`PreviousPrefix`). |
 
 **CW.Core coupling** (`CLAUDE.md` §10.2 Pattern C): the `.csproj` references the built
@@ -242,9 +246,10 @@ No plugin update: no resource, setting or migration. Tested on the dev site agai
   kind (§8.2). A plain order of services alone has none and is still held ("no shipping address", §7 P20).
 - **Returns wait for a nop shipment.** CW.Core offers a shipped product's units for return only once a nop shipment
   holds them (`ExchangeService.GetReturnableQuantitiesAsync`), and nop's *Return requests for completed orders only*
-  waits for *Complete*. Nothing records nop shipments from Odoo's deliveries yet, so an admin adds the shipment on the
-  order page before a return (option A, decided 2026-12-03; P21 will record them). The flag is read at the return, not
-  at the order, so orders placed before the sync changed it are affected too.
+  waits for *Complete*. Since 2026-12-04 the plugin records a nop shipment for each delivery Odoo has done (option A,
+  decided 2026-12-03; §9.3), so an admin no longer adds it by hand. An on-account order still never becomes *Complete*
+  (§7 P26). The flag is read at the return, not at the order, so orders placed before the sync changed it are affected
+  too.
 - **The dev-site run.** The 8 synced products (all `consu` on staging) were marked as shipped by the first sync and
   skipped by the second; an admin's untick was put back by the next. A plain order of the jacket to the Junior Campus
   branch address (NOP-5057) went as S00149, kind A, with "Shipping: Standard Delivery" at 9.95. Its return page offered
@@ -320,6 +325,32 @@ Odoo its version.
 in either case, is not) and that `CoreProductFields` asks for `type`. The three paths that write the flag are covered by
 the dev-site run of 2026-12-03.
 
+The status and shipments (§9), against the four real answers from staging in
+`Tests/CW.Tests/Integration.Odoo/Fixtures/OdooStatus/`, embedded in the test assembly and read through `OdooStatusFixtures`:
+- `OdooStatusParseTests`: the four answers parse (line ids, the satchel and its con note, the backorder link, the
+  invoice's branch orders, `false` addresses, a `waiting` delivery with no items, `found: false`), and an answer with
+  `null`, a number for text or `false` for a list parses with those fields empty.
+- `OdooStatusJsonConverterTests`: each lenient converter on every JSON token.
+- `OdooOrderShipmentRulesTests`: `SelectDeliveries` (done only, no cancelled branch order, nothing recorded twice, oldest
+  first with the backorder after its first) and `PlanShipment` (unknown line, another order's line, a product not
+  shipped, a fractional quantity, a line listed twice, a quantity cut to what nop can still add, nothing left).
+- `OdooTrackingLinksTests`: Odoo's http(s) link first, a `javascript:` one ignored, the courier match, the escaped number,
+  a stray `{` in an address, and the table's check.
+- `OdooShipmentServiceTests`, against fakes of nop's services that undo their writes when the transaction rolls back:
+  one shipment per done delivery, shipped and delivered with notify on and Odoo's dates; nothing on a second call; a
+  row with no shipment when hand shipments cover the delivery; a pickup; a deleted and a cancelled order; a failure
+  that leaves the order's later deliveries for the next read, also after nop has shipped; a commit that fails counts
+  nothing.
+- `OrderSyncServiceTests`: the try stamped before every call (an unmapped store included), the row's Odoo store over
+  the mapping, the 6-hour retry warned once, `found: false`, recording only after a found read, the admin log event
+  only when there is something to log, a send that never records, the card's read only when stale, configured, not
+  cancelled and unlocked, and a read that finds another one recording the order.
+- `OdooOrderStatusModelFactoryTests`: the customer card leaves out what Odoo cancelled and draws nothing when that is
+  everything; the admin card's shipment links. `OdooOrderBadgeTests` and `OdooOrderSyncSummaryTests`: the badge and
+  "In progress". `OdooOrderPayloadRulesTests`: `IsStatusStale`.
+
+The pages, the migration and nop's real shipment flow are covered by the dev-site run of 2026-12-04 (§9.10).
+
 ## 7. Open items
 
 | # | Item |
@@ -348,11 +379,13 @@ the dev-site run of 2026-12-03.
 | P18 | **Kind E is held** (a plain order shipped anywhere but its branch's maintained address) until Odoo confirms it takes it (§8.2). |
 | P19 | **Exchange fees.** Staging has no exchange-fee product, so a replacement with fees is held (seen on the dev site, orders 5043 and 2015). To confirm with Odoo: the fee line has no `line_id`. For the accountant (with Q5 and P14): the fee goes as `unit_price`, which the contract defines as tax excluded, while nop's fee is what the customer paid, tax included. |
 | P20 | **Closed 2026-12-03: synced products are shipped** unless Odoo calls them a service (§4.7). What stays open: a plain order of services alone has no shipping address and is held ("no shipping address"). Whether it should go to the customer's branch instead waits for a real service product on the eStore (manager question: is a service ever sold there?). |
-| P21 | **Showing the status is not built** (Part C): the customer's and admin's order pages, a column on the admin order list, the courier tracking table. It reads what the send stores (`StatusJson`, `ProgressId`); its own spec, designed against real status answers from staging. It also records nop shipments from Odoo's delivered status (`deliveries`), so returns of synced products open without an admin adding the shipment by hand (§4.7; option A, decided 2026-12-03). |
+| P21 | **Closed 2026-12-04: the status is shown and nop shipments are recorded** (§9). An Odoo card on the admin and customer order pages, a badge on the admin order lists, the courier tracking table, and one nop shipment per delivery Odoo has done (option A). Status reads no longer stop when a store loses its mapping. What it leaves open is P26 and P27. |
 | P22 | **No cancel in Odoo.** The integration user cannot write `sale.order` (manager question Q4, open), so the Orders page lists *To cancel in Odoo* and an admin cancels there by hand (§8.6). |
 | P23 | **Orders the old send made** (before `2026_12_02_DATA_2.0`) show as *Not sent*: their records went with `Odoo_OrderMapping`, and the import cannot match the plain sales orders the old send made. On a site the old send ran on, never use *Send all listed* without a *Placed from* date. |
 | P24 | **Still to check on staging:** that Odoo does not add the print-name `price_extra` on top of a line whose `unit_price` already includes it (§4.6); the names of `destinations`, `address`, `shipping` and `packnames` against the Odoo side's current contract document (asked for). A packname pickup is held (§8.2): does any packname store collect in store (manager question)? |
 | P25 | **An admin's edit of a packname order's shipping total does not reach Odoo.** nop's order page changes `Order.OrderShippingExclTax` but not the order's `CORE_PN_OrderShipping` rows, and the send reads a packname destination's charge from those rows, so a later send gives Odoo the charges from placement. |
+| P26 | **An on-account order never becomes *Complete*, so its returns stay closed** while nop's *Return requests for completed orders only* is on (it is on the dev site). The recorded shipments make its units returnable for CW.Core, but nop completes an order only when it is also *Paid*, and nothing marks an on-account order paid. Asked as Q19 in `CWPlans/Odoo_Open_Questions_For_Manager.md`: either untick the setting (CW.Core already limits returns to shipped units), or mark the order paid when Odoo's invoice is paid, by hand or by reading Odoo's `payment_state: paid` into nop (new work). Seen on the dev site: NOP-5055, *Delivered*, offered nothing to return until the setting was unticked (§9.10). |
+| P27 | **Can a return transfer appear in `deliveries`?** The status answer carries no transfer type, so nop would record a `done` return (goods coming back) as a shipment. The brief's "one per shipment to the branch" reads as outgoing only; to confirm with the Odoo side, and if returns can appear, to ask for `picking_type_code` so nop records only `outgoing`. Meanwhile the cap (§9.3) keeps the harm small: a return can only add units nop has not shipped yet. Asked as Q20 in `CWPlans/Odoo_Open_Questions_For_Manager.md`. |
 
 ## 8. The order send (2026-12-02)
 
@@ -444,7 +477,9 @@ A packname pickup and kind E still wait whatever it says.
 40), `Message` (why held, failed or refused; Odoo's message as given), `Attempts`, `LastAttemptOnUtc`,
 `NextAttemptOnUtc`, `SentOnUtc`, `StatusJson` (the last status answer as Odoo sent it), `StatusReadOnUtc` and
 `NextStatusReadOnUtc`, `ProgressId` (`None` 0, `InProgress` 10, `Shipped` 20, `Invoiced` 30, `Cancelled` 40),
-`OdooOrderNames` (the status's `sale_order` references), `DoneOnUtc`. The update dropped `Odoo_OrderMapping`.
+`OdooOrderNames` (the status's `sale_order` references), `DoneOnUtc`; since `2026_12_04_DATA_2.2` also `OdooStoreId`
+(the Odoo store that took the order) and `StatusTriedOnUtc` (the last status read tried, answered or not; §9.2). The
+update to `2026_12_02_DATA_2.0` dropped `Odoo_OrderMapping`.
 
 - **Sent.** Once `estore_import_order` answers without an error the row is `Sent`, even when the answer cannot be read
   (the JSON is kept and read again in 30 minutes). Resending a number Odoo has makes nothing and answers its status, so
@@ -452,7 +487,8 @@ A packname pickup and kind E still wait whatever it says.
 - **Failed** (tried again at 5, 15 and 60 minutes, then hourly): a network error, a timeout, HTTP 5xx, and the 4xx that
   change nothing in the order (401, 403, 404, 408, 429); also an error while the payload is built.
 - **Refused** (never retried until an admin presses *Send again*): any other 4xx, and a status read that answers
-  `found: false` (Odoo no longer has the order: deleted on purpose, or the store linked to another Odoo store).
+  `found: false` (Odoo no longer has the order: deleted on purpose; for a row sent before `OdooStoreId` was kept, also
+  the store now linked to another Odoo store, §9.2).
 - **Held**: the reasons above (no store mapping, no branch, no variant, kind, contract version, no fee product), held for
   approval, not paid on a method that is not on account, placed moments ago (§8.5). Checked again every 30 minutes on
   its first day, then every 6 hours, except a hold that ends at a known time (§8.5); at once from the Orders page. A
@@ -460,7 +496,8 @@ A packname pickup and kind E still wait whatever it says.
 - **Progress** from the status: a branch order not cancelled and not fully delivered makes it `InProgress`; all
   delivered, `Shipped`; every one named in a posted invoice (a credit note does not count), `Invoiced`; every one
   cancelled, `Cancelled`. Status is read after a send, then every 30 minutes until shipped, every 6 hours while it waits
-  for its invoice, daily for 30 days after `DoneOnUtc`, then no more.
+  for its invoice, daily for 30 days after `DoneOnUtc`, then no more. A row whose Odoo store is not known is read again
+  in 6 hours (§9.2). Each read also records the deliveries Odoo has done as nop shipments (§9.3).
 
 ### 8.4 When: the scheduled task
 
@@ -508,8 +545,8 @@ whether the exchange-fee product is found and one of three answers on the contra
 it does not, but the setting is ticked, so orders to other addresses are sent too; it does not and the setting is
 unticked (with what to tick).
 
-*Odoo › Orders* lists nop orders with their state: Not sent, Held, Failed, Refused, Sent, Shipped, Invoiced, Cancelled in
-Odoo, and the sales orders of the last status. Filters: All, Not sent, Needs attention (held, failed or refused), Sent,
+*Odoo › Orders* lists nop orders with their state: Not sent, Held, Failed, Refused, Sent (status not read yet), In
+progress, Shipped, Invoiced, Cancelled in Odoo, and the sales orders of the last status. Filters: All, Not sent, Needs attention (held, failed or refused), Sent,
 **To cancel in Odoo** (sent, then cancelled or deleted in nop, while the last status shows a branch order not
 cancelled). *Send*, *Send selected* and *Send all listed* send through the same code at once, whatever the automatic
 switch says. A send is queued: the grid shows the new state after a refresh, and the Sync Log has the result.
@@ -526,3 +563,252 @@ switch says. A send is queued: the grid shows the new state after a refresh, and
 | A destination's charge is on each of its rows | the checkout rates a destination once and gives every packname row of it the whole charge, so the rows are never added up: two packnames at one address by one method are charged 9.95, not 19.90 (§8.2) |
 | One nop order, several sales orders, one note | the note belongs to the nop order, so each sales order Odoo makes from it repeats every destination's charge; the shipping line on each is its own (dev site, NOP-5055 → S00146 and S00147) |
 | *Odoo takes delivery addresses* on an older addon | an addon before 20.0.4.0.0 ignores the destinations and ships everything to the branch, with no error: tick the setting only once the addon is new enough (§8.2) |
+
+## 9. The Odoo status on nop's pages, and nop shipments from Odoo's deliveries (2026-12-04)
+
+Version `2026_12_04_DATA_2.2` (P21). What `estore_order_status` answers is shown on the admin and customer order pages
+and on the admin order lists. Each delivery Odoo has done becomes a nop shipment, so CW.Core's returns open without an
+admin adding the shipment by hand (option A, decided 2026-12-03). Tested on the dev site against the staging instance on
+2026-12-04 (§9.10).
+
+**The decisions** (approved 2026-12-04):
+
+| # | Decision |
+|---|---|
+| D1 | One nop shipment per Odoo delivery in state `done`, shipped and delivered at Odoo's `date_done`. Units a nop shipment already holds (one an admin added) are not recorded twice. A nop shipment is never edited or deleted |
+| D2 | Option A is built as decided on 3 December, although manager question Q9 said "show only": it changes nop's shipping status. The manager is told (Q18 in `CWPlans/Odoo_Open_Questions_For_Manager.md`) |
+| D3 | nop's own "Shipped" and "Delivered" e-mails go, as for a shipment an admin adds with both boxes ticked |
+| D4 | Con notes are shown, with no second tracking line (`tracking` only when a delivery has no con note). A setting holds courier tracking addresses for when Odoo sends no link |
+| D5 | A store that loses its mapping no longer stops the status reads: the send row keeps the Odoo store that took the order |
+
+### 9.1 The status answer
+
+Real answers read from staging on 2026-12-04 are kept in `Tests/CW.Tests/Integration.Odoo/Fixtures/OdooStatus/` (README there). The same files are
+embedded in the test assembly and read through `OdooStatusFixtures`. What they taught:
+
+| Fact | Consequence |
+|---|---|
+| A line's `line_id` is nop's `OrderItem.Id`, as a string (`"5100"`) | the key from a delivery's items to the nop order items (`OdooOrderStatusItem.OrderItemId`) |
+| Empty values are `false`: `tracking`, `url`, `backorder_of`, `date_done`, `po_number`, a box's `number`, an address's `zip` / `country` | every field reads `false`, `null` or a wrong shape as empty, never as an error |
+| A delivery's `state` is `done`, `assigned`, `waiting`, `confirmed`, `draft` or `cancel`; a `waiting` delivery has `items: []` | only `done` is recorded; the customer sees "Shipped on {date}", "Ready to ship" or "Being prepared" |
+| A satchel's con note is the delivery's con note (NOP-5054: `TESTBOX148` on `SAT000001`) | the nop shipment takes the con note numbers as its tracking number |
+| A backorder is a further `done` delivery with `backorder_of` (WH/OUT/00153 of 00150) | each delivery is its own nop shipment, oldest first |
+| One invoice can cover two branch orders (`branch_orders`) | the invoice is shown once, with the orders it covers |
+| The invoice's `currency` is `USD` on staging while the nop order is AUD | amounts show with Odoo's own currency code, never converted (asked as Q21 in `CWPlans/Odoo_Open_Questions_For_Manager.md`) |
+| `date_done` is UTC, `yyyy-MM-dd HH:mm:ss`; an invoice's `date` is a date alone | parsed invariant; a value that cannot be parsed reads as empty |
+
+`OdooOrderStatusResponse` and the classes beside it read the whole answer. Every field reads **leniently**
+(`Models/Responses/OdooStatusJsonConverters.cs`): `OdooTextJsonConverter` (a number as its text; `false`, `null`, `true`,
+an object or an array as null), `OdooNumberJsonConverter` (a number or a string holding one) and
+`OdooListJsonConverterFactory` (`false` or anything not an array as an empty list; an element that reads as null, or
+an object list's element that is not an object, is dropped). One unexpected value no longer leaves the whole answer
+unread. `found` stays a strict `bool`. The product and partner reads keep `StringOrFalseJsonConverter`, which names
+the field that was wrong.
+
+### 9.2 Reading the status
+
+Three readers, each going through `OrderSyncService.ReadStatusAsync`: the scheduled task (on §8.3's schedule),
+*Refresh status* (the Orders page and the admin card) and the admin card when it opens on a stale status (§9.4).
+
+- **Every read stamps `StatusTriedOnUtc` before Odoo is called**, so a read that fails, times out or has no store to
+  read through still counts as a try. `StatusReadOnUtc` still means "last answer read".
+- **The Odoo store.** `SendOrderAsync` keeps the store Odoo took the order in (`OdooStoreId`). A read uses it, whatever
+  `Odoo_StoreMapping` says now; a row sent before the column existed reads through today's mapping, and a found answer
+  saves that store on the row. With neither, the row's message says the store is not linked and the read is tried
+  again in 6 hours (`OdooOrderPayloadRules.UnmappedStoreRetry`), never stopped. The warning is logged only when the
+  message changes to it.
+- **`found: false`** still refuses the row (§8.3).
+- **Re-armed reads.** The update's migration set `NextStatusReadOnUtc` on every *Sent* row that had none, done orders
+  included, since they too have deliveries to record. After one read, an order done more than 30 days ago stops again.
+- **A send never records.** `SendOrderAsync` runs in the background queue, with no request for nop's e-mail links and
+  consumers. When its answer already holds a `done` delivery, it sets the next read to now and the next scheduled run
+  records it (within five minutes).
+
+### 9.3 Recording nop shipments
+
+After a read that found the order, `OdooShipmentService.RecordDeliveriesAsync` records what Odoo has done. It runs under
+nop's `ILocker`, key `Odoo.OrderShipments.{orderId}` (10 minutes), whoever reads: a reader that finds the lock taken
+records nothing, and the holder records and logs the same deliveries. Without the lock, two readers on a database that
+reads committed snapshots (Azure SQL's default) could both see the same units as still unshipped.
+
+**Which deliveries** (`OdooOrderShipmentRules.SelectDeliveries`): state `done`, a reference of at most 64 characters, a
+branch order Odoo has not cancelled, not already in `Odoo_OrderShipment` for the order; oldest `date_done` first, then
+by reference, so a backorder follows the delivery it completes. Nothing is shipped on an order deleted in nop. On an
+order cancelled in nop, each such delivery gets a row with no shipment and the note "The order is cancelled in nop;
+Odoo delivered it anyway. Cancel it in Odoo by hand.", warned once (§7 P22).
+
+**What goes in the shipment** (`OdooOrderShipmentRules.PlanShipment`, from the delivery's `items`; boxes are not read):
+
+| Item | Treatment |
+|---|---|
+| `line_id` not a number, or not an item of this order | left out, with a warning |
+| a product nop does not ship (`IsShipEnabled` false) | left out, with a warning |
+| a quantity that is not a whole number above 0 | left out, with a warning |
+| the same line twice | the quantities added up |
+| more than nop can still add (`GetTotalNumberOfItemsCanBeAddedToShipmentAsync`: ordered less every shipment) | cut to what nop can still add, with a note ("Line 5101: 1 of 2 already in nop shipments; 1 recorded", or "Line 5101: all 1 already in nop shipments."). This is D1's "not twice" |
+
+**Each delivery in its own transaction** (`OdooTransaction.Begin`: read committed, flowing across awaits, 60 seconds),
+in `RecordDeliveryAsync`:
+1. Insert the `Odoo_OrderShipment` row (order, reference, sales order). Its unique index on (`NopOrderId`,
+   `DeliveryReference`) is the last guard against recording a delivery twice.
+2. Plan the shipment **after** the insert, so it is planned from committed shipments.
+3. With nothing left: the row's note ("Nothing left to record." and the reasons), no shipment.
+4. Otherwise the shipment, made the way nop's *Add shipment* makes one: tracking number (the con notes, comma
+   separated, distinct; else Odoo's `tracking`), weight from nop's item weights (Odoo's kg weight is not copied), the
+   admin comment "Recorded from Odoo delivery {reference} ({sale order}).", one item per planned line at the product's
+   warehouse, the order note "Shipment# {id} recorded from Odoo delivery {reference}.", nop's shipment events. Then
+   `ShipAsync` (`ReadyForPickupAsync` for a pickup order) and `DeliverAsync`, both notifying the customer, and the
+   shipped (or ready-for-pickup) and delivered dates set to `date_done`: nop's calls stamp now and refuse a date set
+   before them.
+5. The row's `ShipmentId`, then commit.
+
+The caller counts a delivery only after its transaction has committed. A failure rolls back everything of that delivery
+(shipment, items, notes, queued e-mails, row), and **that order's later deliveries wait for the next read**: nop
+caches the order for the request, and after a rollback the cached instance keeps a status that was never saved. Other
+orders go on.
+
+**Logging.** The service logs nothing; it returns an `OdooShipmentRecordResult`, which `ReadStatusAsync` logs after the
+transactions are over. A scheduled read logs into the run's event. An admin read has no event, so one, "Order status
+(admin)", is made only when there is something to log.
+
+**What follows in nop**, exactly as when an admin adds the shipment with both boxes ticked:
+- the shipping status moves (*Partially shipped*, *Shipped*, *Delivered*) and nop's order status check runs: an
+  on-account order (*Pending* payment) moves to *Processing* and stays there (§7 P26); a paid order becomes *Complete*
+  when everything is delivered, with "Order completed", reward points and the PDF if those are on;
+- e-mails: nop's "Shipped" (or "Ready for pickup") and "Delivered" for each shipment. While units are still to come,
+  the order reads *Partially shipped*, and nop's default templates say "partially shipped" / "partially delivered"
+  (`%Order.IsCompletelyShipped%` / `%Order.IsCompletelyDelivered%` in the template text);
+- `ShipmentTrackingNumberSetEvent` makes PayPal Commerce send the number to PayPal when it tracks shipments.
+
+**Not done here.** An admin's later edit or deletion of a recorded shipment is theirs: the row stays, so the delivery is
+never recorded again. A delivery Odoo cancels after `done` is not undone in nop.
+
+### 9.4 The admin order page: the Odoo card
+
+`OdooOrderStatusAdminViewComponent`, in `AdminWidgetZones.OrderDetailsBlock` (the last zone of CW.Core's copy of nop's
+order page, beside CW.Core's packname card). Nothing for a vendor, a user without nop's *Orders › View*, or an order
+with no send row that is cancelled or deleted. Drawn from the kept `StatusJson`; the page never waits for Odoo.
+
+- **Header:** where the order stands (§8.6's words), the message of a held, failed or refused order, when the status
+  was last read. *Refresh status* (a sent order) and *Send to Odoo* / *Send again* (one that can go) show only with
+  *Send orders to Odoo*.
+- **Per branch order:** sales order, branch, destination key and kind, Odoo's order state, delivery status, "Address to
+  check: {reason}" in red, and the lines (product, packname, PO number, ordered, shipped, to come).
+- **Per delivery:** reference, state, "backorder of", scheduled and done dates, address, carrier, con notes as links
+  (§9.7) or `tracking`, the boxes with their satchels and items, and **the nop shipment it became**: a link to nop's
+  shipment page with *Orders › Shipments view*, else "Shipment #{id}"; "Shipment #{id} (deleted in nop)"; the note of a
+  row with no shipment; or "Not recorded yet: it is recorded at the next status read."
+- **Invoices:** number, type, state, payment state, amount with Odoo's currency, date, the orders it covers.
+
+**Read on open.** When the status is stale (`OdooOrderPayloadRules.IsStatusStale`: *Sent*, not *Invoiced* or
+*Cancelled*, last **tried** more than 15 minutes ago or never), the config div says `data-read-on-open="true"` and the
+script posts `OdooAdmin/OrderStatusCard` once the page is ready. The action (*Orders › View*, nothing for a vendor) reads
+only when the server also finds the status stale, the connection is configured and the order exists and is not
+cancelled, under the lock `Odoo.OrderStatus.{orderId}` (2 minutes): requests that arrive together make one call, and
+a crafted request cannot make nop call Odoo more than once per order per 15 minutes. It returns the inner card, which
+replaces `#odoo-order-status-body`; anything that is not the card (the login page after an expired sign-in) counts as a
+failed load. *Refresh status* forces a read through `RefreshOrderStatus`, then reloads the card the same way.
+
+Files: `Views/Order/OdooOrderStatus.AdminFrame.cshtml` (the stable outer div with the config div), `_OdooOrderStatus.Admin.cshtml`
+(the card), `Content/Admin/Odoo/odoo-order-status.js` (one IIFE, handlers delegated from the outer div with
+`.off('.odooStatus')` first) and `odoo-order-status.css`.
+
+### 9.5 The customer's order page: the Odoo card
+
+`OdooOrderStatusViewComponent`, in `PublicWidgetZones.OrderDetailsPageBeforeproducts` (in CW.Core's fork of the page,
+after the shipments and notes, before the products), titled "Delivery progress". Nothing in print mode, for an order
+Odoo has not taken, for a status not read or not found, for an answer with no branch orders (even with invoices), or
+when every branch order is cancelled and no invoice is posted. The customer card leaves out what Odoo cancelled (branch
+orders and deliveries). The page never calls Odoo. The status is as fresh as the last read, whether that was the
+scheduled read (every 30 minutes until shipped) or one made from the admin order page.
+
+- **Per branch order:** "Order {sale order}", "Not shipped yet", "Partly shipped" or "Shipped", and the lines.
+- **Per delivery:** "Shipped on {date}", "Ready to ship" or "Being prepared", the address, the carrier, the con notes as
+  links, the boxes with their satchels' packnames and items.
+- **Invoices** (Odoo sends posted ones only): number, "Invoice" or "Credit note", amount with currency, "Not paid",
+  "Partly paid", "Paid", "In payment" or "Reversed", date.
+
+No send state, message, Odoo order state, kind or "address to check": those are for the warehouse and the admins.
+Texts are `Integration.Odoo.Order.*` resources; the card's styles are `Content/Odoo/odoo-order-status.css`.
+
+### 9.6 The admin order lists: the Odoo badge
+
+`OdooOrderListBadgesViewComponent`, in `AdminWidgetZones.OrderListButtons` (*Sales › Orders*) and
+`CustomerDetailsButtons` (a customer's *Orders* tab), built as CW.Core's E / R badges are, since nop's grids offer no
+column seam. After each draw of `#orders-grid` / `#order-grid`, `Content/Admin/Odoo/odoo-order-badges.js` posts the
+page's order ids to `OdooAdmin/OrderBadges`, which reads at most 500 (*Orders › View*, an empty list to a vendor), and appends
+"Odoo: {status}" to the order status cell, removing only its own `.odoo-order-badge`. Text and title are set as text,
+never HTML: a title can hold Odoo's message.
+
+| Status (`OdooOrderSyncSummary`) | Badge | Title (`OdooOrderBadge.For`) |
+|---|---|---|
+| Not sent | none: a site with history would badge every old order | — |
+| Held / Failed, Refused | yellow / red | the message |
+| Sent, In progress | blue | the sales orders |
+| Shipped, Invoiced | green | the sales orders |
+| Cancelled in Odoo | grey | the sales orders |
+| To cancel in Odoo | red | "Cancelled in nop: cancel it in Odoo by hand." |
+
+"In progress" is new in `OdooOrderSyncSummary`: a sent order whose progress is `InProgress`. "Sent" stays for one
+whose status was never read. The Orders page uses the same words.
+
+### 9.7 Courier tracking addresses
+
+`OdooSettings.CourierTrackingUrls`, a text area on the *Orders to Odoo* card: one courier per line,
+`Courier name | https://…{0}…`. The save refuses, naming the line, any line without a name, a `|`, an http(s) address or
+`{0}` (`OdooTrackingLinks.ValidateTable`). `OdooTrackingLinks.For` picks a link:
+1. Odoo's `url` (or a box's `con_note_url`) when it starts with `https://` or `http://`;
+2. else the address of the courier named as the delivery's carrier (case, and spaces at either end, ignored), `{0}` replaced by the
+   escaped number with `string.Replace`, never `string.Format`, so a stray `{` cannot throw while a page draws;
+3. else none, and the number shows as text.
+
+Links open in a new tab (`rel="noopener noreferrer"`). Every Odoo text goes through Razor's encoding. Empty on the dev
+site.
+
+### 9.8 Plugin update
+
+`2026_12_04_DATA_2.2`: the resources (the cards, the setting); `OrderStatusMigration` (adds `OdooStoreId` and
+`StatusTriedOnUtc`, creates `Odoo_OrderShipment` and, checked on its own, its unique index
+`IX_Odoo_OrderShipment_NopOrderId_DeliveryReference`, re-arms the stopped reads; its `Down` drops them); the plugin
+added to nop's active widgets (install and update; removed on uninstall), without which nop draws none of the cards;
+`CourierTrackingUrls` saved empty when it has no row.
+
+`Odoo_OrderShipment`: `NopOrderId`, `DeliveryReference` (64), `SaleOrder` (64), `ShipmentId` (null when nothing was
+shipped), `Note` (400), `CreatedOnUtc`. One row per Odoo delivery seen done.
+
+### 9.9 Traps
+
+| Trap | What happens |
+|---|---|
+| Recorded shipments do not open returns of an on-account order | nop's *Return requests for completed orders only* waits for *Complete*, which needs *Paid* (§7 P26) |
+| Option A changes nop's shipping status | an order Odoo delivered reads *Delivered* in nop, with nop's e-mails. That is the decision (D2), against manager question Q9's "show only" |
+| A delivery reference over 64 characters | skipped without a warning (the column's length). Odoo's references look like `WH/OUT/00148` |
+| A recorded shipment an admin deletes | is never recorded again; the card says "(deleted in nop)" |
+| The shipment's weight | nop's item weights, often 0.00 for synced products; Odoo's kg weight is not copied |
+| The invoice's currency | Odoo's code (USD on staging), never nop's (AUD) |
+| Times on the cards | the user's time zone; `date_done` is UTC |
+| A changed `.js` | empty `Presentation/Nop.Web/wwwroot/bundles` (`CLAUDE.md` §9.11) |
+
+### 9.10 The dev-site run of 2026-12-04
+
+Against the staging instance, status reads only. The scheduled task was off until T7, and every sent row was marked as
+just tried, so nothing read before a step asked for it. The rows of NOP-5046 and 5049–5057 had been sent to Odoo store
+2 from nop store 1, which the store sync had since unlinked; the run set their `OdooStoreId`. Results (tracker: the
+"P21 dev-site run" artifact):
+
+- T1: the update ran, the table and its unique index exist, the cards show (widget active).
+- T2–T6: a hand shipment of item 5101 on NOP-5055 (#3014); *Refresh* on 5054 recorded WH/OUT/00148 as #3015
+  (`TESTBOX148`, shipped and delivered at Odoo's time, both e-mails, CW.Core's destination *Delivered*); on 5055
+  WH/OUT/00150 → #3016 and the backorder 00153 → #3017, and 00149 a row with no shipment (#3014 covered it); a second
+  *Refresh* changed nothing.
+- T7: the scheduled run read the 8 due rows; no other order had a done delivery; each row's next read followed its
+  progress.
+- T8: the courier table made links; a `javascript:` line was refused.
+- T9–T10: the customer cards of 5055 and 5054; the badges on both lists, CW.Core's E / R badges untouched.
+- T11: a row with no Odoo store logged one warning and was read again in 6 hours; the next run logged nothing.
+- T12: the card read once on open and not on the next open.
+- T13: with *Return requests for completed orders only* on, NOP-5055 offered no return; off, all three jackets (the
+  setting is back on).
+- T14 (a role with *Orders › View* only) is Eduardo's.
+- Not run by hand: two readers recording one delivery at the same moment, a failure mid-transaction, and a pickup
+  order (none sent so far). The unit tests cover them (§6).

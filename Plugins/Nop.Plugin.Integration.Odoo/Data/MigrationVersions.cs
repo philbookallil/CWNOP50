@@ -18,4 +18,10 @@ public static class MigrationVersions
     /// <c>Odoo_OrderSend</c>: one row per nop order sent through the addon's import; drops <c>Odoo_OrderMapping</c>.
     /// </summary>
     public const string OrderSend = "2026/12/02 00:00:00";
+
+    /// <summary>
+    /// <c>Odoo_OrderShipment</c>: one row per Odoo delivery seen done; <c>Odoo_OrderSend.OdooStoreId</c> and
+    /// <c>StatusTriedOnUtc</c>; re-arms the status reads that stopped.
+    /// </summary>
+    public const string OrderStatus = "2026/12/04 00:00:00";
 }

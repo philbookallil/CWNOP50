@@ -1,0 +1,7 @@
+@{
+    NopHtml.AddCssFileParts("~/Plugins/Integration.Odoo/Content/Admin/Odoo/odoo-order-status.css");
+    NopHtml.AddScriptParts(ResourceLocation.Footer, "~/Plugins/Integration.Odoo/Content/Admin/Odoo/odoo-order-badges.js");
+}
+<div class="odoo-order-badges-config"
+     data-url="@Url.Action("OrderBadges", OdooConstants.AdminController, new { area = AreaNames.ADMIN })"
+     style="display: none;"></div>

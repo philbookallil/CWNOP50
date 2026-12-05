@@ -1,0 +1,241 @@
+@model Nop.Plugin.Integration.Odoo.Models.Orders.OdooOrderStatusModel
+@using Nop.Plugin.Integration.Odoo.Services
+@* The inner admin card: drawn with the order page, and again alone by OdooAdmin/OrderStatusCard. No script here:
+   the handlers are delegated from #odoo-order-status, which outlives every refill. *@
+<div class="odoo-status-header">
+    <div>
+        <strong>@T("Integration.Odoo.Order.Status"):</strong> @Model.Summary
+        <span class="odoo-status-read">
+            @if (Model.StatusReadOn != null)
+            {
+                @string.Format(T("Integration.Odoo.Order.StatusReadOn").Text, Model.StatusReadOn)
+            }
+            else if (Model.CanRefresh)
+            {
+                @T("Integration.Odoo.Order.StatusNeverRead")
+            }
+        </span>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Model.Message))
+    {
+        <div class="text-danger odoo-status-message">@Model.Message</div>
+    }
+    @if (Model.CanManage && (Model.CanRefresh || Model.CanSend))
+    {
+        <div class="odoo-status-actions">
+            @if (Model.CanRefresh)
+            {
+                <button type="button" class="btn btn-sm btn-default odoo-status-refresh">
+                    <i class="fas fa-sync-alt"></i> @T("Integration.Odoo.Order.Refresh")
+                </button>
+            }
+            @if (Model.CanSend)
+            {
+                <button type="button" class="btn btn-sm btn-primary odoo-status-send">
+                    <i class="fas fa-paper-plane"></i> @(Model.Summary == OdooOrderSyncSummary.NotSent ? T("Integration.Odoo.Order.Send") : T("Integration.Odoo.Order.SendAgain"))
+                </button>
+            }
+        </div>
+    }
+    <div class="odoo-status-result"></div>
+</div>
+
+@if (Model.HasStatus)
+{
+    foreach (var branch in Model.BranchOrders)
+    {
+        <div class="odoo-branch-order@(branch.IsCancelled ? " odoo-cancelled" : string.Empty)">
+            <h5 class="odoo-branch-title">
+                @branch.SaleOrder
+                @if (!string.IsNullOrWhiteSpace(branch.Branch))
+                {
+                    <small>@branch.Branch</small>
+                }
+                @if (branch.IsCancelled)
+                {
+                    <span class="badge badge-secondary">@T("Integration.Odoo.Order.Cancelled")</span>
+                }
+            </h5>
+            <table class="adminData odoo-facts">
+                @if (!string.IsNullOrWhiteSpace(branch.Destination) || !string.IsNullOrWhiteSpace(branch.Kind))
+                {
+                    <tr>
+                        <td class="adminTitle">@T("Integration.Odoo.Order.Destination"):</td>
+                        <td class="adminData">@branch.Destination @if (!string.IsNullOrWhiteSpace(branch.Kind)) {<span>(@T("Integration.Odoo.Order.Kind") @branch.Kind)</span>}</td>
+                    </tr>
+                }
+                <tr>
+                    <td class="adminTitle">@T("Integration.Odoo.Order.State"):</td>
+                    <td class="adminData">@branch.State</td>
+                </tr>
+                <tr>
+                    <td class="adminTitle">@T("Integration.Odoo.Order.DeliveryStatus"):</td>
+                    <td class="adminData">@branch.DeliveryStatus</td>
+                </tr>
+            </table>
+            @if (!string.IsNullOrWhiteSpace(branch.AddressToCheck))
+            {
+                <div class="text-danger odoo-address-to-check">@string.Format(T("Integration.Odoo.Order.AddressToCheck").Text, branch.AddressToCheck)</div>
+            }
+
+            @if (branch.Lines.Count > 0)
+            {
+                <table class="table table-bordered table-sm odoo-lines">
+                    <thead>
+                        <tr>
+                            <th>@T("Integration.Odoo.Order.Line.Product")</th>
+                            <th>@T("Integration.Odoo.Order.Line.PackName")</th>
+                            <th>@T("Integration.Odoo.Order.Line.PoNumber")</th>
+                            <th class="text-right">@T("Integration.Odoo.Order.Line.Ordered")</th>
+                            <th class="text-right">@T("Integration.Odoo.Order.Line.Shipped")</th>
+                            <th class="text-right">@T("Integration.Odoo.Order.Line.ToCome")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in branch.Lines)
+                        {
+                            <tr>
+                                <td>@line.Product</td>
+                                <td>@line.PackName</td>
+                                <td>@line.PoNumber</td>
+                                <td class="text-right">@line.Ordered</td>
+                                <td class="text-right">@line.Shipped</td>
+                                <td class="text-right">@line.ToCome</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            @if (branch.Deliveries.Count == 0)
+            {
+                <p class="odoo-no-delivery">@T("Integration.Odoo.Order.NoDelivery")</p>
+            }
+            @foreach (var delivery in branch.Deliveries)
+            {
+                <div class="odoo-delivery">
+                    <div class="odoo-delivery-title">
+                        <strong>@delivery.Reference</strong>
+                        <span class="odoo-delivery-state">@delivery.StateText</span>
+                        @if (!string.IsNullOrWhiteSpace(delivery.State))
+                        {
+                            <small class="text-muted">(@delivery.State)</small>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(delivery.BackorderOf))
+                        {
+                            <small>@string.Format(T("Integration.Odoo.Order.Delivery.BackorderOf").Text, delivery.BackorderOf)</small>
+                        }
+                    </div>
+                    <table class="adminData odoo-facts">
+                        @if (delivery.ScheduledOn != null)
+                        {
+                            <tr>
+                                <td class="adminTitle">@T("Integration.Odoo.Order.Delivery.Scheduled"):</td>
+                                <td class="adminData">@delivery.ScheduledOn</td>
+                            </tr>
+                        }
+                        @if (delivery.DoneOn != null)
+                        {
+                            <tr>
+                                <td class="adminTitle">@T("Integration.Odoo.Order.Delivery.DoneOn"):</td>
+                                <td class="adminData">@delivery.DoneOn</td>
+                            </tr>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(delivery.Address))
+                        {
+                            <tr>
+                                <td class="adminTitle">@T("Integration.Odoo.Order.Delivery.Address"):</td>
+                                <td class="adminData">@delivery.Address</td>
+                            </tr>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(delivery.Carrier))
+                        {
+                            <tr>
+                                <td class="adminTitle">@T("Integration.Odoo.Order.Delivery.Carrier"):</td>
+                                <td class="adminData">@delivery.Carrier</td>
+                            </tr>
+                        }
+                        @if (delivery.ConNotes.Count > 0 || delivery.Tracking != null)
+                        {
+                            <tr>
+                                <td class="adminTitle">@(delivery.ConNotes.Count > 0 ? T("Integration.Odoo.Order.Delivery.ConNotes") : T("Integration.Odoo.Order.Delivery.Tracking")):</td>
+                                <td class="adminData">@await Html.PartialAsync(OdooConstants.TrackingLinksView, delivery.ConNotes.Count > 0 ? delivery.ConNotes : new List<Nop.Plugin.Integration.Odoo.Models.Orders.OdooLinkModel> { delivery.Tracking })</td>
+                            </tr>
+                        }
+                        @if (delivery.Weight != null)
+                        {
+                            <tr>
+                                <td class="adminTitle">@T("Integration.Odoo.Order.Delivery.Weight"):</td>
+                                <td class="adminData">@delivery.Weight</td>
+                            </tr>
+                        }
+                        @if (delivery.IsDone)
+                        {
+                            <tr>
+                                <td class="adminTitle">@T("Integration.Odoo.Order.Delivery.Shipment"):</td>
+                                <td class="adminData">
+                                    @if (!delivery.IsRecorded)
+                                    {
+                                        @T("Integration.Odoo.Order.Delivery.NotRecorded")
+                                    }
+                                    else if (delivery.ShipmentId is int shipmentId)
+                                    {
+                                        if (!delivery.ShipmentExists)
+                                        {
+                                            @string.Format(T("Integration.Odoo.Order.Delivery.ShipmentDeleted").Text, shipmentId)
+                                        }
+                                        else if (delivery.CanViewShipment)
+                                        {
+                                            <a href="@Url.Action("ShipmentDetails", "Order", new { id = shipmentId, area = AreaNames.ADMIN })">@string.Format(T("Integration.Odoo.Order.Delivery.ShipmentNumber").Text, shipmentId)</a>
+                                        }
+                                        else
+                                        {
+                                            @string.Format(T("Integration.Odoo.Order.Delivery.ShipmentNumber").Text, shipmentId)
+                                        }
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(delivery.RecordedNote))
+                                    {
+                                        <div class="text-muted odoo-recorded-note">@delivery.RecordedNote</div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </table>
+                    @await Html.PartialAsync(OdooConstants.DeliveryContentsView, delivery)
+                </div>
+            }
+        </div>
+    }
+
+    @if (Model.Invoices.Count > 0)
+    {
+        <h5 class="odoo-invoices-title">@T("Integration.Odoo.Order.Invoices")</h5>
+        <table class="table table-bordered table-sm odoo-invoices">
+            <thead>
+                <tr>
+                    <th>@T("Integration.Odoo.Order.Invoice.Number")</th>
+                    <th>@T("Integration.Odoo.Order.Invoice.Type")</th>
+                    <th>@T("Integration.Odoo.Order.Invoice.State")</th>
+                    <th>@T("Integration.Odoo.Order.Invoice.PaymentState")</th>
+                    <th class="text-right">@T("Integration.Odoo.Order.Invoice.Amount")</th>
+                    <th>@T("Integration.Odoo.Order.Invoice.Date")</th>
+                    <th>@T("Integration.Odoo.Order.Invoice.BranchOrders")</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var invoice in Model.Invoices)
+                {
+                    <tr>
+                        <td>@invoice.Number</td>
+                        <td>@invoice.Type</td>
+                        <td>@invoice.State</td>
+                        <td>@invoice.PaymentState</td>
+                        <td class="text-right">@invoice.Amount</td>
+                        <td>@invoice.Date</td>
+                        <td>@invoice.BranchOrders</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}

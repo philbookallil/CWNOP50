@@ -1,9 +1,11 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Nop.Core;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Payments;
 using Nop.Plugin.Integration.Odoo.Domain;
+using Nop.Plugin.Integration.Odoo.Factories;
 using Nop.Plugin.Integration.Odoo.Infrastructure;
 using Nop.Plugin.Integration.Odoo.Models;
 using Nop.Plugin.Integration.Odoo.Services;
@@ -12,6 +14,7 @@ using Nop.Services.Configuration;
 using Nop.Services.Helpers;
 using Nop.Services.Localization;
 using Nop.Services.Messages;
+using Nop.Services.Orders;
 using Nop.Services.Security;
 using Nop.Services.Stores;
 using Nop.Web.Framework;
@@ -54,6 +57,12 @@ public class OdooAdminController : BasePluginController
     protected readonly IOrderSyncService _orderSyncService;
     protected readonly IStoreService _storeService;
     protected readonly IProductAttributeService _productAttributeService;
+    protected readonly IOrderService _orderService;
+    protected readonly IOdooOrderStatusModelFactory _orderStatusModelFactory;
+    protected readonly IWorkContext _workContext;
+
+    /// <summary>The most orders one request for list badges may ask about</summary>
+    protected const int OrderBadgeLimit = 500;
 
     #endregion
 
@@ -69,8 +78,14 @@ public class OdooAdminController : BasePluginController
         IDateTimeHelper dateTimeHelper,
         IOrderSyncService orderSyncService,
         IStoreService storeService,
-        IProductAttributeService productAttributeService)
+        IProductAttributeService productAttributeService,
+        IOrderService orderService,
+        IOdooOrderStatusModelFactory orderStatusModelFactory,
+        IWorkContext workContext)
     {
+        _orderService = orderService;
+        _orderStatusModelFactory = orderStatusModelFactory;
+        _workContext = workContext;
         _settingService = settingService;
         _localizationService = localizationService;
         _notificationService = notificationService;
@@ -143,6 +158,7 @@ public class OdooAdminController : BasePluginController
             : null,
         OnAccountPaymentMethods = settings.OnAccountPaymentMethods,
         OdooTakesDestinations = settings.OdooTakesDestinations,
+        CourierTrackingUrls = settings.CourierTrackingUrls,
         PrintNameProductAttributeId = settings.PrintNameProductAttributeId,
         PrintNameChoiceProductAttributeId = settings.PrintNameChoiceProductAttributeId,
         AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource),
@@ -253,6 +269,10 @@ public class OdooAdminController : BasePluginController
             ModelState.AddModelError(nameof(ConfigurationModel.PrintNameChoiceProductAttributeId),
                 await _localizationService.GetResourceAsync("Integration.Odoo.Fields.PrintNameChoiceProductAttributeId.SameAsPrintName"));
 
+        // A tracking address becomes a link on the order pages: only http or https, with the number's place marked
+        foreach (var problem in OdooTrackingLinks.ValidateTable(model.CourierTrackingUrls))
+            ModelState.AddModelError(nameof(ConfigurationModel.CourierTrackingUrls), problem);
+
         if (!ModelState.IsValid)
         {
             // The attribute lists are not posted back; without them the dropdowns would come back empty
@@ -283,6 +303,8 @@ public class OdooAdminController : BasePluginController
             : model.SendOrdersAutomatically ? DateTime.UtcNow : null;
         settings.PrintNameProductAttributeId = Math.Max(model.PrintNameProductAttributeId, 0);
         settings.PrintNameChoiceProductAttributeId = Math.Max(model.PrintNameChoiceProductAttributeId, 0);
+        settings.CourierTrackingUrls = string.Join(Environment.NewLine, (model.CourierTrackingUrls ?? string.Empty)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
         // StoreId = 0 → global setting (not store-scoped)
         await _settingService.SaveSettingAsync(settings, storeId: 0);
@@ -667,6 +689,68 @@ public class OdooAdminController : BasePluginController
             return Json(new { ConnectionStatus = "Failed", TestResultMessage = "Please fill in Odoo URL, Database Name, and API Key first." });
 
         return Json(new { ConnectionStatus = "Done", TestResultMessage = await _orderSyncService.RefreshStatusAsync(id) });
+    }
+
+    /// <summary>
+    /// The inner Odoo card of the admin order page, for its script: read again first when the kept status is stale
+    /// (at most once per order per 15 minutes, under a lock, so pages opened together make one call). Nothing for a
+    /// vendor, a missing order, or a cancelled or deleted order that was never sent.
+    /// </summary>
+    [HttpPost]
+    [CheckPermission(StandardPermission.Orders.ORDERS_VIEW)]
+    public async Task<IActionResult> OrderStatusCard(int orderId)
+    {
+        if (await _workContext.GetCurrentVendorAsync() != null)
+            return Content(string.Empty);
+
+        var order = await _orderService.GetOrderByIdAsync(orderId);
+        if (order == null)
+            return Content(string.Empty);
+
+        var send = await _orderSyncService.GetStatusCardAsync(order.Id, readIfStale: true);
+        if (send == null && (order.Deleted || order.OrderStatus == OrderStatus.Cancelled))
+            return Content(string.Empty);
+
+        // A partial view: the plugin's _ViewStart would otherwise wrap the card in the admin layout
+        return PartialView(OdooConstants.AdminOrderStatusView, await _orderStatusModelFactory.PrepareAdminModelAsync(order, send));
+    }
+
+    /// <summary>
+    /// The Odoo badges of the orders on one page of an admin order list: <c>[{ OrderId, Text, Colour, Title }]</c>,
+    /// for the orders that were sent. Nothing for a vendor; at most <see cref="OrderBadgeLimit"/> orders.
+    /// </summary>
+    [HttpPost]
+    [CheckPermission(StandardPermission.Orders.ORDERS_VIEW)]
+    public async Task<IActionResult> OrderBadges(int[] orderIds)
+    {
+        if (orderIds == null || orderIds.Length == 0 || await _workContext.GetCurrentVendorAsync() != null)
+            return Json(Array.Empty<object>());
+
+        var ids = orderIds.Where(id => id > 0).Distinct().Take(OrderBadgeLimit).ToList();
+        var sends = await _orderSyncService.GetSendsAsync(ids);
+        if (sends.Count == 0)
+            return Json(Array.Empty<object>());
+
+        var orders = (await _orderService.GetOrdersByIdsAsync(sends.Select(send => send.NopOrderId).ToArray()))
+            .ToDictionary(order => order.Id);
+        var textFormat = await _localizationService.GetResourceAsync("Integration.Odoo.Order.Badge");
+        var toCancelTitle = await _localizationService.GetResourceAsync("Integration.Odoo.Order.Badge.ToCancel.Hint");
+
+        var badges = new List<object>();
+        foreach (var send in sends)
+        {
+            if (!orders.TryGetValue(send.NopOrderId, out var order))
+                continue;
+
+            var summary = OdooOrderSyncSummary.For(order.Deleted || order.OrderStatus == OrderStatus.Cancelled, send);
+            var badge = OdooOrderBadge.For(summary, send, toCancelTitle);
+            if (badge == null)
+                continue;
+
+            badges.Add(new { OrderId = order.Id, Text = string.Format(textFormat, summary.Status), badge.Colour, badge.Title });
+        }
+
+        return Json(badges);
     }
 
     #endregion

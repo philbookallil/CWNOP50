@@ -1,0 +1,58 @@
+/* The Odoo card of the customer's order page */
+
+.odoo-order-status .odoo-status-read {
+    margin-bottom: 15px;
+    color: #777;
+}
+
+.odoo-order-status .odoo-branch-order {
+    margin-bottom: 25px;
+}
+
+.odoo-order-status .odoo-branch-title {
+    margin-bottom: 10px;
+    font-size: 16px;
+    font-weight: bold;
+}
+
+.odoo-order-status .odoo-delivery-status {
+    margin-left: 10px;
+    font-weight: normal;
+    color: #777;
+}
+
+.odoo-order-status .odoo-delivery {
+    margin: 15px 0;
+    padding-left: 12px;
+    border-left: 3px solid #ddd;
+    text-align: left;
+}
+
+.odoo-order-status .odoo-facts,
+.odoo-order-status .odoo-boxes,
+.odoo-order-status .odoo-items {
+    margin: 5px 0;
+    list-style: none;
+    padding-left: 0;
+}
+
+.odoo-order-status .odoo-boxes ul {
+    list-style: disc;
+    padding-left: 20px;
+}
+
+.odoo-order-status .odoo-facts .label,
+.odoo-order-status .odoo-box-name,
+.odoo-order-status .odoo-satchel-name {
+    font-weight: bold;
+}
+
+.odoo-order-status .odoo-box-connote {
+    margin-left: 10px;
+}
+
+.odoo-order-status .odoo-invoices-title {
+    margin: 10px 0;
+    font-size: 16px;
+    font-weight: bold;
+}

@@ -1,0 +1,18 @@
+@model IList<Nop.Plugin.Integration.Odoo.Models.Orders.OdooLinkModel>
+@* Con notes or a tracking reference, each a link when OdooTrackingLinks found a safe one (http or https only). *@
+@for (var i = 0; i < Model.Count; i++)
+{
+    var link = Model[i];
+    if (i > 0)
+    {
+        <text>, </text>
+    }
+    if (!string.IsNullOrWhiteSpace(link.Url))
+    {
+        <a href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Text</a>
+    }
+    else
+    {
+        <span>@link.Text</span>
+    }
+}

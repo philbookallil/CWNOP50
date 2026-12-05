@@ -14,6 +14,24 @@ public static class OdooConstants
     /// <summary>Folder of the admin controller's views.</summary>
     public const string ViewsPath = "~/Plugins/Integration.Odoo/Views/OdooAdmin/";
 
+    /// <summary>The admin Odoo card of an order (also returned alone when the card reloads).</summary>
+    public const string AdminOrderStatusView = "~/Plugins/Integration.Odoo/Views/Order/_OdooOrderStatus.Admin.cshtml";
+
+    /// <summary>The admin card's outer frame: the config div and the card, drawn once with the page.</summary>
+    public const string AdminOrderStatusFrameView = "~/Plugins/Integration.Odoo/Views/Order/OdooOrderStatus.AdminFrame.cshtml";
+
+    /// <summary>The storefront Odoo card of an order.</summary>
+    public const string PublicOrderStatusView = "~/Plugins/Integration.Odoo/Views/Order/_OdooOrderStatus.Public.cshtml";
+
+    /// <summary>Con notes or a tracking reference, as links when safe ones were found.</summary>
+    public const string TrackingLinksView = "~/Plugins/Integration.Odoo/Views/Order/_OdooTrackingLinks.cshtml";
+
+    /// <summary>The boxes, satchels and items of a delivery, on both cards.</summary>
+    public const string DeliveryContentsView = "~/Plugins/Integration.Odoo/Views/Order/_OdooDeliveryContents.cshtml";
+
+    /// <summary>The config div of the Odoo badges on the admin order lists.</summary>
+    public const string OrderListBadgesView = "~/Plugins/Integration.Odoo/Views/Order/OdooOrderListBadges.cshtml";
+
     /// <summary>Plugin system name matching plugin.json.</summary>
     public const string SystemName = "Integration.Odoo";
 

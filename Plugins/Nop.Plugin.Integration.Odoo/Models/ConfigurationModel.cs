@@ -84,6 +84,12 @@ public record ConfigurationModel : BaseNopModel
     public bool OdooTakesDestinations { get; init; }
 
     /// <summary>
+    /// The tracking address of each courier, one per line: <c>Courier name | https://…{0}…</c>.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.CourierTrackingUrls")]
+    public string CourierTrackingUrls { get; init; }
+
+    /// <summary>
     /// The nop product attribute that carries Odoo's print-name option; 0 when print names are not synced.
     /// </summary>
     [NopResourceDisplayName("Integration.Odoo.Fields.PrintNameProductAttributeId")]

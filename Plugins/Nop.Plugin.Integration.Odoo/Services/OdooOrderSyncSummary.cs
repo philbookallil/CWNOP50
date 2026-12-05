@@ -16,6 +16,7 @@ public record OdooOrderSyncSummary(string Status, bool CanSend, bool CanRefresh)
     public const string Failed = "Failed";
     public const string Refused = "Refused";
     public const string Sent = "Sent";
+    public const string InProgress = "In progress";
     public const string Shipped = "Shipped";
     public const string Invoiced = "Invoiced";
     public const string CancelledInOdoo = "Cancelled in Odoo";
@@ -47,6 +48,7 @@ public record OdooOrderSyncSummary(string Status, bool CanSend, bool CanRefresh)
             OdooOrderSendState.Refused => new(Refused, true, false),
             _ => new(send.Progress switch
             {
+                OdooOrderProgress.InProgress => InProgress,
                 OdooOrderProgress.Shipped => Shipped,
                 OdooOrderProgress.Invoiced => Invoiced,
                 OdooOrderProgress.Cancelled => CancelledInOdoo,

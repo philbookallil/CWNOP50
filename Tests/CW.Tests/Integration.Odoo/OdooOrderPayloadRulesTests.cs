@@ -248,4 +248,24 @@ public class OdooOrderPayloadRulesTests
         JsonSerializer.Deserialize<OdooOrderStatusResponse>("{\"found\":false,\"contract_version\":2,\"branches\":[],\"invoices\":[]}")
             .ContractVersion.Should().Be(2);
     }
+
+    [TestCase(OdooOrderSendState.Sent, OdooOrderProgress.InProgress, 20, true)]
+    [TestCase(OdooOrderSendState.Sent, OdooOrderProgress.Shipped, 16, true)]
+    [TestCase(OdooOrderSendState.Sent, OdooOrderProgress.InProgress, 10, false)]
+    [TestCase(OdooOrderSendState.Sent, OdooOrderProgress.Invoiced, 600, false)]
+    [TestCase(OdooOrderSendState.Sent, OdooOrderProgress.Cancelled, 600, false)]
+    [TestCase(OdooOrderSendState.Held, OdooOrderProgress.None, 600, false)]
+    [TestCase(OdooOrderSendState.Refused, OdooOrderProgress.None, 600, false)]
+    public void A_status_is_stale_when_Odoo_took_the_order_it_is_not_done_and_it_was_last_tried_over_15_minutes_ago(
+        OdooOrderSendState state, OdooOrderProgress progress, int triedMinutesAgo, bool stale)
+    {
+        OdooOrderPayloadRules.IsStatusStale(state, progress, Now.AddMinutes(-triedMinutesAgo), Now).Should().Be(stale);
+    }
+
+    [Test]
+    public void A_status_never_tried_is_stale_only_for_an_order_Odoo_took()
+    {
+        OdooOrderPayloadRules.IsStatusStale(OdooOrderSendState.Sent, OdooOrderProgress.None, null, Now).Should().BeTrue();
+        OdooOrderPayloadRules.IsStatusStale(OdooOrderSendState.Failed, OdooOrderProgress.None, null, Now).Should().BeFalse();
+    }
 }

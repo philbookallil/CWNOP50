@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nop.Core.Infrastructure;
+using Nop.Plugin.Integration.Odoo.Factories;
 using Nop.Plugin.Integration.Odoo.Services;
 using System.Threading.Channels;
 
@@ -37,6 +38,10 @@ public class NopStartup : INopStartup
 
         // Register the order send (nop orders → the Odoo addon's order import)
         services.AddScoped<IOrderSyncService, OrderSyncService>();
+
+        // Odoo's done deliveries recorded as nop shipments, and the order cards that show the status
+        services.AddScoped<IOdooShipmentService, OdooShipmentService>();
+        services.AddScoped<IOdooOrderStatusModelFactory, OdooOrderStatusModelFactory>();
 
         // --- Background sync infrastructure (shared by product & branch sync) ---
         // Bounded channel prevents unbounded memory growth if requests pile up.

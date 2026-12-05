@@ -216,6 +216,16 @@ public static class OdooOrderPayloadRules
     public static readonly TimeSpan ReadDoneOrdersFor = TimeSpan.FromDays(30);
 
     /// <summary>
+    /// How old a sent order's last try may be before opening its admin page reads the status again.
+    /// </summary>
+    public static readonly TimeSpan StatusStaleAfter = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// When an order whose Odoo store is unknown (not kept on the row, not in the mapping) is tried again.
+    /// </summary>
+    public static readonly TimeSpan UnmappedStoreRetry = TimeSpan.FromHours(6);
+
+    /// <summary>
     /// How old an order must be before it is sent: nop writes an order in steps with no transaction (its number,
     /// lines, packname snapshots and approval hold come after the order row), and this is far longer than that takes.
     /// </summary>
@@ -412,4 +422,14 @@ public static class OdooOrderPayloadRules
 
         return nowUtc - done < ReadDoneOrdersFor ? nowUtc.AddDays(1) : null;
     }
+
+    /// <summary>
+    /// Whether opening a sent order's admin page should read its status again: sent, not invoiced or cancelled, and
+    /// last tried more than <see cref="StatusStaleAfter"/> ago or never. A try that failed counts, so Odoo being down
+    /// does not turn every page open into a call.
+    /// </summary>
+    public static bool IsStatusStale(OdooOrderSendState state, OdooOrderProgress progress, DateTime? triedOnUtc, DateTime nowUtc) =>
+        state == OdooOrderSendState.Sent
+        && progress is not (OdooOrderProgress.Invoiced or OdooOrderProgress.Cancelled)
+        && (triedOnUtc == null || nowUtc - triedOnUtc.Value > StatusStaleAfter);
 }

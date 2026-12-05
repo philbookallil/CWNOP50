@@ -78,4 +78,11 @@ public class OdooSettings : ISettings
     /// asking Odoo for its contract version; off, they wait until Odoo reports contract version 2. Off until saved.
     /// </summary>
     public bool OdooTakesDestinations { get; set; }
+
+    /// <summary>
+    /// The tracking address of each courier, one per line: <c>Courier name | https://…{0}…</c>, where <c>{0}</c> takes
+    /// the con note number. Used for a con note Odoo sent no link for, matched on the delivery's carrier
+    /// (<see cref="Services.OdooTrackingLinks"/>). Empty: such con notes show without a link.
+    /// </summary>
+    public string CourierTrackingUrls { get; set; }
 }

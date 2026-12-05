@@ -10,9 +10,11 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
    Changes are handed over as FIND / REPLACE blocks with line numbers, bottom to top. Claude owns `Tests/CW.Tests`,
    `CWPlans/` and `References/`. The user builds, restarts and commits.
 2. `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md`. This is the one current reference.
-   - §7 holds the open items, P17–P25 being the live ones.
+   - §7 holds the open items. The live ones are P17–P19 and P22–P27, plus what P20 leaves open (an order of services
+     alone is held).
    - §8 is the order send as built: payload, destination kinds, `Odoo_OrderSend` states, the scheduled task,
      settings, traps.
+   - §9 is the status shown on nop's order pages and the shipments recorded from Odoo's deliveries.
    - §4 covers print name, branch addresses, the PO number and shipping (§4.7).
 3. `CWPlans/Odoo_Integration_Guide.md`. Section 1 gives the state on one page. Sections 2 and 9 cover Odoo for
    newcomers, with SQL and PowerShell to call Odoo yourself. Section 7 has the CW business rules the send respects.
@@ -26,31 +28,38 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 2. Where it stands (2026-12-04)
 
-- Plugin version: `2026_12_02_DATA_2.1`.
-- Committed through `3c3e31b` (P20).
+- Plugin version: `2026_12_04_DATA_2.2`.
+- Committed through `ede90bf`; P21 is the commit after it.
 - The catalogue syncs (stores, departments, products, branches) work against the staging addon.
-- The order send works on staging, through `estore_import_order` plus the scheduled task, and the status is read
-  back. Test sales orders on staging: S00139–S00149.
+- The order send works on staging, through `estore_import_order` plus the scheduled task. Test sales orders on staging:
+  S00139–S00149.
 - P20 closed on 2026-12-03: a synced product is shipped unless Odoo's `type` is `service`.
+- P21 closed on 2026-12-04 (reference §9): an Odoo card on the admin and customer order pages, a badge on the admin
+  order lists, the courier tracking table, and one nop shipment per delivery Odoo has done (option A). The dev-site run
+  passed T1–T13 (reference §9.10). T14 is Eduardo's: the card and badges for a user with *Orders › View* only.
 
-## 3. Next: P21, showing the status and recording shipments
+## 3. Next
 
-Reference §7 P21 is not built. It covers:
-- the status on the customer's order page and on the admin order page;
-- a column on the admin order list;
-- the courier tracking table;
-- nop shipments recorded from Odoo's `deliveries` (option A, decided 2026-12-03). Until then, returns of synced
-  products wait for an admin to add the shipment by hand.
+Nothing is being built. What is left waits mostly on answers:
+- Q18–Q21 in `Odoo_Open_Questions_For_Manager.md`, added 2026-12-04:
+  - Q18: option A against Q9's "show only";
+  - Q19: returns of on-account orders (P26);
+  - Q20: return transfers among the deliveries (P27);
+  - Q21: the USD invoices on staging.
+- The older open items:
+  - P17: no `contract_version`;
+  - P18: kind E held;
+  - P19: the exchange-fee product;
+  - P22: no cancel;
+  - P24: checks on staging;
+  - P25: an admin's edit of the shipping total.
 
-How to start:
-1. Read real `estore_order_status` answers for S00139–S00149 on staging. This is read-only.
-2. Compare them with the stored `Odoo_OrderSend.StatusJson`.
-3. Write the spec (Tier 2), with its test plan inside it.
-4. Get the spec independently reviewed before it goes to Eduardo.
+  The manager's answers may close some of them.
 
-Other open items that may come up: P17 (no `contract_version`), P18 (kind E held), P19 (exchange-fee product), P22
-(no cancel), P24 (checks on staging) and P25 (an admin's edit of the shipping total). The manager's answers may close
-some of them.
+When an answer turns into work:
+1. If the work touches the status, read real `estore_order_status` answers on staging first (read-only).
+2. Write the spec (Tier 2), with its test plan inside it.
+3. Get the spec independently reviewed before it goes to Eduardo.
 
 ## 4. Dev-site facts the last runs left in place
 
@@ -66,6 +75,11 @@ on them.
 | A kind A branch | Branch 25 *Junior Campus*: card code 27, maintained address 5123 (`Odoo.BranchAddressId`) |
 | Plain orders | Only a customer **without** a packname can place one. On the dev site that is the admin, who needs a temporary `CORE_CustomerBranch` row, removed afterwards. A packname customer who clears the selector falls back to their own packname (reference §4.7) |
 | Test data left on purpose | Order NOP-5057 with shipment 3013 (sent as S00149). The synced products stay shipped |
+| The scheduled task *Odoo: send orders and read their status* | Enabled (switched back on during the P21 run). It reads the status of every *Sent* order on its schedule, which records shipments for new done deliveries |
+| `Odoo_OrderSend` | The *Sent* rows 5046 and 5049–5057 carry `OdooStoreId` 2 (set by hand: they were sent before the column existed) |
+| `Odoo_OrderShipment` and nop shipments | 5054 `WH/OUT/00148` → shipment 3015; 5055 `WH/OUT/00149` → none (an admin's hand shipment 3014 already held its item), `WH/OUT/00150` → 3016, `WH/OUT/00153` → 3017. Leave them as they are: a removed row makes the next read look at that delivery again |
+| *Courier tracking addresses* | Empty |
+| *Return requests for completed orders only* (nop's order settings) | On, so on-account orders offer no returns (P26) |
 
 ## 5. Working habits that saved time
 

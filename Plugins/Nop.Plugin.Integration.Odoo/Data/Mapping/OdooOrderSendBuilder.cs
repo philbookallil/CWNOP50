@@ -22,6 +22,8 @@ public class OdooOrderSendBuilder : NopEntityBuilder<OdooOrderSend>
             .WithColumn(nameof(OdooOrderSend.NextStatusReadOnUtc)).AsDateTime2().Nullable()
             .WithColumn(nameof(OdooOrderSend.ProgressId)).AsInt32().NotNullable()
             .WithColumn(nameof(OdooOrderSend.OdooOrderNames)).AsString(400).Nullable()
-            .WithColumn(nameof(OdooOrderSend.DoneOnUtc)).AsDateTime2().Nullable();
+            .WithColumn(nameof(OdooOrderSend.DoneOnUtc)).AsDateTime2().Nullable()
+            .WithColumn(nameof(OdooOrderSend.OdooStoreId)).AsInt32().Nullable()
+            .WithColumn(nameof(OdooOrderSend.StatusTriedOnUtc)).AsDateTime2().Nullable();
     }
 }

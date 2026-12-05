@@ -1,0 +1,62 @@
+@model Nop.Plugin.Integration.Odoo.Models.Orders.OdooDeliveryModel
+@using Nop.Plugin.Integration.Odoo.Models.Orders
+@* What a delivery holds: its boxes, with the packnames' satchels inside, or its items when it was not boxed. Shared
+   by the admin and the storefront cards. *@
+@if (Model.Boxes.Count > 0)
+{
+    <ul class="odoo-boxes">
+        @foreach (var box in Model.Boxes)
+        {
+            var boxFacts = new[] { box.Type, box.Number, box.Weight }.Where(fact => !string.IsNullOrWhiteSpace(fact)).ToList();
+            <li class="odoo-box">
+                <span class="odoo-box-name">@box.Name</span>
+                @if (boxFacts.Count > 0)
+                {
+                    <span class="text-muted">(@string.Join(", ", boxFacts))</span>
+                }
+                @if (box.ConNote != null)
+                {
+                    <span class="odoo-box-connote">@T("Integration.Odoo.Order.Box.ConNote"): @await Html.PartialAsync(OdooConstants.TrackingLinksView, new List<OdooLinkModel> { box.ConNote })</span>
+                }
+                @if (box.Satchels.Count > 0 || box.Items.Count > 0)
+                {
+                    <ul>
+                        @foreach (var satchel in box.Satchels)
+                        {
+                            var satchelOwner = string.Join(", ", new[] { satchel.PackName, satchel.Department }.Where(fact => !string.IsNullOrWhiteSpace(fact)));
+                            <li class="odoo-satchel">
+                                <span class="odoo-satchel-name">@satchel.Name</span>
+                                @if (!string.IsNullOrWhiteSpace(satchelOwner))
+                                {
+                                    <span>— @satchelOwner</span>
+                                }
+                                @if (satchel.Items.Count > 0)
+                                {
+                                    <ul>
+                                        @foreach (var item in satchel.Items)
+                                        {
+                                            <li>@item.Quantity × @item.Product</li>
+                                        }
+                                    </ul>
+                                }
+                            </li>
+                        }
+                        @foreach (var item in box.Items)
+                        {
+                            <li>@item.Quantity × @item.Product</li>
+                        }
+                    </ul>
+                }
+            </li>
+        }
+    </ul>
+}
+else if (Model.Items.Count > 0)
+{
+    <ul class="odoo-items">
+        @foreach (var item in Model.Items)
+        {
+            <li>@item.Quantity × @item.Product</li>
+        }
+    </ul>
+}
