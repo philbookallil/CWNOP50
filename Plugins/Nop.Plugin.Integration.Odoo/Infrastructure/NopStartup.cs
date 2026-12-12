@@ -19,6 +19,7 @@ public class NopStartup : INopStartup
 
         // Register the API service as scoped (per-request lifetime)
         services.AddScoped<IOdooApiService, OdooApiService>();
+        services.AddScoped<IOdooApiKeyProtector, OdooApiKeyProtector>();
 
         // Register ProductSyncService with required NopCommerce services
         services.AddScoped<IProductSyncService, ProductSyncService>();

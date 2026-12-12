@@ -120,23 +120,118 @@ public class BranchSyncService : IBranchSyncService
         return branch;
     }
 
+    /// <summary>
+    /// Brings a branch into line with its Odoo contact: name, active and parent. A field already equal is not assigned.
+    /// </summary>
+    /// <param name="parentBranchId">Null for a head office (company); the head office's branch id for a delivery
+    /// address. Odoo is the source of the hierarchy, so it is re-applied on every update.</param>
+    /// <returns>What changed, in field order; empty when nothing did</returns>
+    internal static IList<string> ApplyPartnerToBranch(Branch branch, OdooPartnerResponse partner, int? parentBranchId)
+    {
+        var changed = new List<string>();
+
+        if (!SameText(branch.Name, partner.Name))
+        {
+            branch.Name = partner.Name;
+            changed.Add("name");
+        }
+
+        if (branch.Active != partner.Active)
+        {
+            branch.Active = partner.Active;
+            changed.Add("active");
+        }
+
+        if (branch.ParentBranchId != parentBranchId)
+        {
+            branch.ParentBranchId = parentBranchId;
+            changed.Add("parent");
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Brings an address into line with an Odoo contact: company, street, street 2, city, postcode, country, state, phone
+    /// and email. A field already equal is not assigned, so a NULL column that Odoo sends empty stays NULL. The names are
+    /// never written: Odoo's contact has one name, kept in the company.
+    /// </summary>
+    /// <param name="countryId">The nop country matched to the contact's, or null</param>
+    /// <param name="stateProvinceId">The nop state matched to the contact's, or null</param>
+    /// <returns>What changed, in field order; empty when nothing did</returns>
+    internal static IList<string> ApplyPartnerToAddress(Address address, OdooPartnerResponse partner, int? countryId,
+        int? stateProvinceId)
+    {
+        var changed = new List<string>();
+
+        void Text(string current, string value, Action<string> assign, string field)
+        {
+            if (SameText(current, value))
+                return;
+
+            assign(value);
+            changed.Add(field);
+        }
+
+        Text(address.Company, partner.Name, value => address.Company = value, "company");
+        Text(address.Address1, partner.Street, value => address.Address1 = value, "street");
+        Text(address.Address2, partner.Street2, value => address.Address2 = value, "street 2");
+        Text(address.City, partner.City, value => address.City = value, "city");
+        Text(address.ZipPostalCode, partner.Zip, value => address.ZipPostalCode = value, "postcode");
+
+        if (address.CountryId != countryId)
+        {
+            address.CountryId = countryId;
+            changed.Add("country");
+        }
+
+        if (address.StateProvinceId != stateProvinceId)
+        {
+            address.StateProvinceId = stateProvinceId;
+            changed.Add("state");
+        }
+
+        Text(address.PhoneNumber, partner.Phone, value => address.PhoneNumber = value, "phone");
+        Text(address.Email, partner.Email, value => address.Email = value, "email");
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Whether two texts are equal, ordinally, null and empty being the same.
+    /// </summary>
+    private static bool SameText(string current, string value) =>
+        string.Equals(current ?? string.Empty, value ?? string.Empty, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Brings an existing branch and the address the sync keeps into line with the Odoo contact, saving only what
+    /// changed.
+    /// </summary>
     /// <param name="parentBranchId">Null for a head office (company); the head office's branch id for a
     /// delivery address. Odoo is the source of the hierarchy, so it is re-applied on every update.</param>
-    private async Task UpdateBranchAsync(int eventId, Branch branch, OdooPartnerResponse partner, int? parentBranchId,
+    /// <returns>Whether the branch or its address changed</returns>
+    private async Task<bool> UpdateBranchAsync(int eventId, Branch branch, OdooPartnerResponse partner, int? parentBranchId,
         IList<Country> allCountries, IDictionary<int, IList<StateProvince>> statesByCountryId)
     {
-        branch.Name = partner.Name;
-        branch.Active = partner.Active;
-        branch.ParentBranchId = parentBranchId;
-        branch.UpdatedOnUtc = DateTime.UtcNow;
+        var branchChanges = ApplyPartnerToBranch(branch, partner, parentBranchId);
+        if (branchChanges.Count > 0)
+        {
+            await _branchService.UpdateBranchAsync(branch);
 
-        await _branchService.UpdateBranchAsync(branch);
+            await LogInfoAsync(
+                $"Updated branch '{branch.Name}' (ID {branch.Id}) from Odoo partner {partner.Id}: {string.Join(", ", branchChanges)}.",
+                eventId, "Branch", partner.Id, branch.Id);
+        }
 
-        await LogInfoAsync(
-            $"Updated branch '{branch.Name}' (ID {branch.Id}) from Odoo partner {partner.Id}.",
-            eventId, "Branch", partner.Id, branch.Id);
+        var addressChanged = await SyncAddressAsync(eventId, branch, partner, allCountries, statesByCountryId);
 
-        await SyncAddressAsync(eventId, branch, partner, allCountries, statesByCountryId);
+        if (branchChanges.Count == 0 && !addressChanged)
+        {
+            await LogInfoAsync($"Branch '{branch.Name}' (ID {branch.Id}) is unchanged (Odoo partner {partner.Id}).",
+                eventId, "Branch", partner.Id, branch.Id);
+        }
+
+        return branchChanges.Count > 0 || addressChanged;
     }
 
     /// <summary>
@@ -144,9 +239,10 @@ public class BranchSyncService : IBranchSyncService
     /// records which one it is on the branch (<see cref="OdooConstants.BranchAddressIdAttribute"/>, written only when it
     /// changes). That is the address recorded before, while it is still one of the branch's addresses; with nothing
     /// recorded yet, the oldest address linked to the branch (updated in place); otherwise a new address inserted and
-    /// linked.
+    /// linked. An existing address is saved only when a field changed.
     /// </summary>
-    private async Task SyncAddressAsync(int eventId, Branch branch, OdooPartnerResponse partner,
+    /// <returns>Whether an address was created or changed; the record of which address it is does not count</returns>
+    private async Task<bool> SyncAddressAsync(int eventId, Branch branch, OdooPartnerResponse partner,
         IList<Country> allCountries, IDictionary<int, IList<StateProvince>> statesByCountryId)
     {
         // Resolve country and state from Odoo Many2One fields.
@@ -182,6 +278,7 @@ public class BranchSyncService : IBranchSyncService
         var existingAddresses = await _branchService.GetAddressesByBranchIdAsync(branch.Id);
         var recordedAddressId = await _genericAttributeService.GetAttributeAsync<int>(branch, OdooConstants.BranchAddressIdAttribute);
         var address = SelectMaintainedAddress(existingAddresses, recordedAddressId);
+        var changed = true;
 
         if (address is null)
         {
@@ -189,17 +286,9 @@ public class BranchSyncService : IBranchSyncService
             {
                 FirstName = string.Empty,
                 LastName = string.Empty,
-                Company = partner.Name,
-                Address1 = partner.Street,
-                Address2 = partner.Street2,
-                City = partner.City,
-                ZipPostalCode = partner.Zip,
-                CountryId = countryId,
-                StateProvinceId = stateProvinceId,
-                PhoneNumber = partner.Phone,
-                Email = partner.Email,
                 CreatedOnUtc = DateTime.UtcNow
             };
+            ApplyPartnerToAddress(address, partner, countryId, stateProvinceId);
 
             await _addressService.InsertAddressAsync(address);
             await _branchService.InsertBranchAddressAsync(branch, address);
@@ -209,24 +298,22 @@ public class BranchSyncService : IBranchSyncService
         }
         else
         {
-            address.Company = partner.Name;
-            address.Address1 = partner.Street;
-            address.Address2 = partner.Street2;
-            address.City = partner.City;
-            address.ZipPostalCode = partner.Zip;
-            address.CountryId = countryId;
-            address.StateProvinceId = stateProvinceId;
-            address.PhoneNumber = partner.Phone;
-            address.Email = partner.Email;
+            var addressChanges = ApplyPartnerToAddress(address, partner, countryId, stateProvinceId);
+            changed = addressChanges.Count > 0;
 
-            await _addressService.UpdateAddressAsync(address);
+            if (changed)
+            {
+                await _addressService.UpdateAddressAsync(address);
 
-            await LogInfoAsync($"Updated address for branch '{branch.Name}' (ID {branch.Id}).",
-                eventId, "Branch", partner.Id, branch.Id);
+                await LogInfoAsync($"Updated address of branch '{branch.Name}' (ID {branch.Id}): {string.Join(", ", addressChanges)}.",
+                    eventId, "Branch", partner.Id, branch.Id);
+            }
         }
 
         if (address.Id != recordedAddressId)
             await _genericAttributeService.SaveAttributeAsync(branch, OdooConstants.BranchAddressIdAttribute, address.Id);
+
+        return changed;
     }
 
     private Task LogInfoAsync(string message, int eventId, string entityType, int? odooId, int? nopId) =>
@@ -361,8 +448,8 @@ public class BranchSyncService : IBranchSyncService
                             else
                             {
                                 // Also deactivates the head office when the company is archived in Odoo.
-                                await UpdateBranchAsync(logEventId, headOffice, company, null, allCountries, statesByCountryId);
-                                companyOutcome = SyncOutcome.Updated;
+                                if (await UpdateBranchAsync(logEventId, headOffice, company, null, allCountries, statesByCountryId))
+                                    companyOutcome = SyncOutcome.Updated;
                             }
                         }
                         catch (Exception ex)
@@ -411,7 +498,6 @@ public class BranchSyncService : IBranchSyncService
                                     if (existingBranch is { Active: true })
                                     {
                                         existingBranch.Active = false;
-                                        existingBranch.UpdatedOnUtc = DateTime.UtcNow;
                                         await _branchService.UpdateBranchAsync(existingBranch);
 
                                         await LogWarningAsync(
@@ -425,8 +511,8 @@ public class BranchSyncService : IBranchSyncService
                                 {
                                     // Also deactivates the branch when the address is archived in Odoo, and
                                     // re-parents branches created before head offices existed.
-                                    await UpdateBranchAsync(logEventId, existingBranch, partner, headOffice.Id, allCountries, statesByCountryId);
-                                    outcome = SyncOutcome.Updated;
+                                    if (await UpdateBranchAsync(logEventId, existingBranch, partner, headOffice.Id, allCountries, statesByCountryId))
+                                        outcome = SyncOutcome.Updated;
                                 }
                                 else if (partner.Active)
                                 {

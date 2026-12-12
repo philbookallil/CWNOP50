@@ -26,12 +26,11 @@ public class OdooSettings : ISettings
     public string Username { get; set; } = string.Empty;
 
     /// <summary>
-    /// API key generated from the Odoo user profile
-    /// (Settings → Technical → API Keys).
-    /// Transmitted as the Authorization: bearer {ApiKey} HTTP header.
+    /// The API key generated in Odoo (Settings → Technical → API Keys), protected: not the key itself, but what
+    /// <see cref="Services.IOdooApiKeyProtector"/> made of it, and read only through it. Sent as the
+    /// <c>Authorization: bearer</c> header of every call.
     /// </summary>
-    public string ApiKey { get; set; } = string.Empty;
-
+    public string ApiKeyProtected { get; set; } = string.Empty;
 
     public DateTime? LastSyncDateTime { get; set; }
 

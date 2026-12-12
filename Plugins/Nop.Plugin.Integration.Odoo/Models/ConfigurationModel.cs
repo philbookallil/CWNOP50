@@ -33,8 +33,8 @@ public record ConfigurationModel : BaseNopModel
     public string Username { get; init; } = string.Empty;
 
     /// <summary>
-    /// The API key from Odoo Settings → Technical → API Keys.
-    /// Stored encrypted. The UI shows a masked placeholder when already saved.
+    /// A new API key from Odoo Settings → Technical → API Keys, as typed; empty keeps the saved one. Never filled from
+    /// the saved key, which is stored protected and never goes to the page.
     /// </summary>
     [NopResourceDisplayName("Integration.Odoo.Fields.ApiKey")]
     public string ApiKey { get; init; } = string.Empty;
@@ -43,6 +43,11 @@ public record ConfigurationModel : BaseNopModel
     /// True when an API key is already persisted (UI renders a "Change key" pattern).
     /// </summary>
     public bool HasApiKey { get; init; }
+
+    /// <summary>
+    /// True when a key is saved that this server cannot read, so it has to be entered again.
+    /// </summary>
+    public bool ApiKeyUnreadable { get; init; }
 
 
     public DateTime? LastSyncDateTime { get; set; }

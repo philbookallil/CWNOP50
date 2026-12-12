@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.DataProtection;
 using Moq;
 using Nop.Core;
 using Nop.Core.Caching;
@@ -56,6 +57,7 @@ public class OrderSyncServiceTests
     private Mock<IExchangeService> _exchanges = null!;
     private Mock<IOdooLogService> _log = null!;
     private OdooSettings _settings = null!;
+    private readonly OdooApiKeyProtector _protector = new(new EphemeralDataProtectionProvider());
     private OdooImportPayload? _sent;
     private string _statusAnswer = null!;
     private Exception? _importError;
@@ -84,7 +86,7 @@ public class OrderSyncServiceTests
         _sent = null;
         _importError = null;
         _statusAnswer = Answer(contractVersion: 2, found: false);
-        _settings = new OdooSettings { OdooUrl = "https://odoo.test", ApiKey = "key" };
+        _settings = new OdooSettings { OdooUrl = "https://odoo.test", ApiKeyProtected = _protector.Protect("key") };
 
         _order = new Order
         {
@@ -186,7 +188,7 @@ public class OrderSyncServiceTests
             });
 
         _service = new OrderSyncService(addresses.Object, branches.Object, countries.Object, new Mock<ICustomerService>().Object,
-            _cwOrders.Object, _exchanges.Object, genericAttributes.Object, _odoo.Object, _log.Object, _shipments.Object,
+            _cwOrders.Object, _exchanges.Object, genericAttributes.Object, _odoo.Object, _protector, _log.Object, _shipments.Object,
             _storeMap.Object, _locker.Object, _approvals.Object, orders.Object, new Mock<IProductAttributeParser>().Object, products.Object,
             sendRepository.Object, orderRepository.Object, new Mock<IStateProvinceService>().Object, _settings);
     }
@@ -776,7 +778,7 @@ public class OrderSyncServiceTests
     }
 
     [Test]
-    public async Task The_order_card_never_reads_when_not_asked_unconfigured_for_a_cancelled_order_or_while_another_read_holds_the_lock()
+    public async Task The_order_card_never_reads_when_not_asked_unconfigured_with_an_unreadable_key_for_a_cancelled_order_or_while_another_read_holds_the_lock()
     {
         var send = await SendAsync();
         _statusAnswer = Answer();
@@ -785,9 +787,12 @@ public class OrderSyncServiceTests
         send.StatusTriedOnUtc = stale;
         await _service.GetStatusCardAsync(OrderId, readIfStale: false);
 
-        _settings.ApiKey = string.Empty;
+        var key = _settings.ApiKeyProtected;
+        _settings.ApiKeyProtected = string.Empty;
         await _service.GetStatusCardAsync(OrderId, readIfStale: true);
-        _settings.ApiKey = "key";
+        _settings.ApiKeyProtected = key + "x";
+        await _service.GetStatusCardAsync(OrderId, readIfStale: true);
+        _settings.ApiKeyProtected = key;
 
         _order.OrderStatus = OrderStatus.Cancelled;
         await _service.GetStatusCardAsync(OrderId, readIfStale: true);
@@ -798,5 +803,51 @@ public class OrderSyncServiceTests
 
         _odoo.Verify(api => api.GetOrderStatusAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
         send.StatusTriedOnUtc.Should().Be(stale);
+    }
+
+    [Test]
+    public async Task A_scheduled_run_with_a_key_this_server_cannot_read_logs_once_and_leaves_every_send_as_it_was()
+    {
+        var send = await SendAsync();
+        var due = DateTime.UtcNow.AddMinutes(-1);
+        send.NextStatusReadOnUtc = due;
+        _settings.ApiKeyProtected += "x";
+        _log.Invocations.Clear();
+
+        await _service.RunScheduledAsync();
+
+        _odoo.Verify(api => api.GetOrderStatusAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+        send.State.Should().Be(OdooOrderSendState.Sent);
+        send.NextStatusReadOnUtc.Should().Be(due, "the read must still be due once the key is entered again");
+        _log.Verify(log => log.ErrorAsync(It.Is<string>(message => message.Contains(OdooApiKeyProtector.UnreadableMessage)), 77, null,
+            "Order", null, null), Times.Once);
+        _log.Verify(log => log.CompleteLogEventAsync(77, 0, 0, 0, 0), Times.Once);
+    }
+
+    [Test]
+    public async Task A_scheduled_run_with_a_key_this_server_cannot_read_sends_no_due_order_and_records_nothing()
+    {
+        _settings.SendOrdersAutomatically = true;
+        _settings.SendOrdersFromUtc = DateTime.UtcNow.AddHours(-1);
+        _order.CreatedOnUtc = DateTime.UtcNow.AddMinutes(-30);
+        (await DueOrderIdsAsync(DateTime.UtcNow)).Should().Equal(new[] { OrderId }, "the order is due");
+        _settings.ApiKeyProtected += "x";
+
+        await _service.RunScheduledAsync();
+
+        _odoo.Verify(api => api.ImportOrderAsync(It.IsAny<OdooImportPayload>()), Times.Never);
+        _sends.Should().BeEmpty("no send row is made to be failed and retried later");
+        _log.Verify(log => log.ErrorAsync(It.Is<string>(message => message.StartsWith("1 order(s) not sent and 0 status read(s)")),
+            77, null, "Order", null, null), Times.Once);
+    }
+
+    [Test]
+    public async Task A_scheduled_run_with_nothing_to_do_leaves_no_trace_whatever_the_key()
+    {
+        _settings.ApiKeyProtected += "x";
+
+        await _service.RunScheduledAsync();
+
+        _log.Verify(log => log.CreateLogEventAsync(It.IsAny<string>(), It.IsAny<SyncEventType>()), Times.Never);
     }
 }

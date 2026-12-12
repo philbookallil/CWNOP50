@@ -25,6 +25,7 @@ public class OdooOrderStatusModelFactory : IOdooOrderStatusModelFactory
     protected readonly IPermissionService _permissionService;
     protected readonly IShipmentService _shipmentService;
     protected readonly OdooSettings _settings;
+    protected readonly IOdooApiKeyProtector _apiKeyProtector;
 
     #endregion
 
@@ -35,7 +36,8 @@ public class OdooOrderStatusModelFactory : IOdooOrderStatusModelFactory
         IOdooShipmentService odooShipmentService,
         IPermissionService permissionService,
         IShipmentService shipmentService,
-        OdooSettings settings)
+        OdooSettings settings,
+        IOdooApiKeyProtector apiKeyProtector)
     {
         _dateTimeHelper = dateTimeHelper;
         _localizationService = localizationService;
@@ -43,6 +45,7 @@ public class OdooOrderStatusModelFactory : IOdooOrderStatusModelFactory
         _permissionService = permissionService;
         _shipmentService = shipmentService;
         _settings = settings;
+        _apiKeyProtector = apiKeyProtector;
     }
 
     #endregion
@@ -244,7 +247,7 @@ public class OdooOrderStatusModelFactory : IOdooOrderStatusModelFactory
             CanRefresh = summary.CanRefresh,
             CanSend = summary.CanSend,
             ReadOnOpen = send != null && !order.Deleted && order.OrderStatus != OrderStatus.Cancelled
-                && !string.IsNullOrWhiteSpace(_settings.OdooUrl) && !string.IsNullOrWhiteSpace(_settings.ApiKey)
+                && !string.IsNullOrWhiteSpace(_settings.OdooUrl) && _apiKeyProtector.CanRead(_settings.ApiKeyProtected)
                 && OdooOrderPayloadRules.IsStatusStale(send.State, send.Progress, send.StatusTriedOnUtc, DateTime.UtcNow)
         };
 

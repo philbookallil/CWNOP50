@@ -10,16 +10,14 @@ namespace Nop.Plugin.Integration.Odoo.Services;
 public interface IOdooApiService
 {
     /// <summary>
-    /// Tests the connection to Odoo by:
+    /// Tests the saved connection (URL, database and API key from the settings) by:
     ///   1. Calling /web/version to retrieve server version info (unauthenticated).
     ///   2. Calling /json/2/res.users/context_get to verify the API key resolves to a real user.
     ///   3. Counting published products available in the database.
+    /// A saved key this server cannot read fails the test with that message.
     /// </summary>
-    /// <param name="odooUrl">Base URL of the Odoo instance.</param>
-    /// <param name="databaseName">Odoo database name.</param>
-    /// <param name="apiKey">User API key (bearer token).</param>
     /// <returns>A <see cref="OdooConnectionResult"/> containing version, user, and product count.</returns>
-    Task<OdooConnectionResult> TestConnectionAsync(string odooUrl, string databaseName, string apiKey);
+    Task<OdooConnectionResult> TestConnectionAsync();
 
     /// <summary>
     /// Checks what the saved API user may do, which of the fields the plugin names exist, and that the configured
@@ -129,7 +127,6 @@ public record OdooAccessCheck(string Name, bool Ok, string Detail);
 public record OdooConnectionResult(
     bool Success,
     string? OdooVersion,
-    string? DatabaseName,
     string? LoggedInUser,
     int? ProductCount,
     string? ErrorMessage

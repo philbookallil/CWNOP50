@@ -8,6 +8,7 @@ using Nop.Services.Cms;
 using Nop.Services.Configuration;
 using Nop.Services.Helpers;
 using Nop.Services.Localization;
+using Nop.Services.Logging;
 using Nop.Services.Plugins;
 using Nop.Services.ScheduleTasks;
 using Nop.Web.Framework.Infrastructure;
@@ -45,6 +46,8 @@ public class OdooIntegrationPlugin : BasePlugin, IWidgetPlugin
     protected readonly IScheduleTaskService _scheduleTaskService;
     protected readonly IWebHelper _webHelper;
     protected readonly WidgetSettings _widgetSettings;
+    protected readonly IOdooApiKeyProtector _apiKeyProtector;
+    protected readonly ILogger _logger;
 
     #endregion
 
@@ -55,13 +58,17 @@ public class OdooIntegrationPlugin : BasePlugin, IWidgetPlugin
         ILocalizationService localizationService,
         IScheduleTaskService scheduleTaskService,
         IWebHelper webHelper,
-        WidgetSettings widgetSettings)
+        WidgetSettings widgetSettings,
+        IOdooApiKeyProtector apiKeyProtector,
+        ILogger logger)
     {
         _settingService = settingService;
         _localizationService = localizationService;
         _scheduleTaskService = scheduleTaskService;
         _webHelper = webHelper;
         _widgetSettings = widgetSettings;
+        _apiKeyProtector = apiKeyProtector;
+        _logger = logger;
     }
 
     #endregion
@@ -155,6 +162,9 @@ public class OdooIntegrationPlugin : BasePlugin, IWidgetPlugin
     /// <param name="targetVersion">New version of plugin</param>
     public override async Task UpdateAsync(string currentVersion, string targetVersion)
     {
+        // An API key still stored in plain text by an earlier version is protected, and the plain row deleted
+        await OdooPlainApiKey.ProtectAsync(_settingService, _apiKeyProtector, _logger);
+
         if (targetVersion.Contains("DATA"))
         {
             await _localizationService.AddOrUpdateLocaleResourceAsync(OdooLocaleResources.All);
@@ -183,6 +193,9 @@ public class OdooIntegrationPlugin : BasePlugin, IWidgetPlugin
     public override async Task UninstallAsync()
     {
         await _settingService.DeleteSettingAsync<OdooSettings>();
+
+        // Deleted by property name above, which no longer matches the row of a key never protected
+        await OdooPlainApiKey.DeleteRowsAsync(_settingService);
 
         if (_widgetSettings.ActiveWidgetSystemNames.Remove(OdooConstants.SystemName))
             await _settingService.SaveSettingAsync(_widgetSettings);

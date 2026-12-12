@@ -33,8 +33,11 @@ public class OdooApiService : IOdooApiService
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly OdooSettings _settings;
+    private readonly IOdooApiKeyProtector _apiKeyProtector;
     private readonly ILogger<OdooApiService> _logger;
 
+    /// <summary>The key, read from the settings once per instance (one scope)</summary>
+    private string _apiKey;
 
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -49,16 +52,33 @@ public class OdooApiService : IOdooApiService
     public OdooApiService(
         IHttpClientFactory httpClientFactory,
         OdooSettings settings,
+        IOdooApiKeyProtector apiKeyProtector,
         ILogger<OdooApiService> logger)
     {
         _httpClientFactory = httpClientFactory;
         _settings = settings;
+        _apiKeyProtector = apiKeyProtector;
         _logger = logger;
     }
 
     #endregion
 
     #region Utilities
+
+    /// <summary>
+    /// The key to send, from its stored value.
+    /// </summary>
+    /// <param name="protector">Reads the stored value</param>
+    /// <param name="stored">The stored value</param>
+    /// <returns>The key; empty when none is stored</returns>
+    /// <exception cref="OdooApiException">A key is stored that this server cannot read</exception>
+    internal static string ResolveApiKey(IOdooApiKeyProtector protector, string stored)
+    {
+        if (!protector.TryUnprotect(stored, out var apiKey))
+            throw new OdooApiException(OdooApiKeyProtector.UnreadableMessage);
+
+        return apiKey;
+    }
 
     /// <summary>
     /// Retrieves the Odoo server version from the specified URL asynchronously.
@@ -99,10 +119,8 @@ public class OdooApiService : IOdooApiService
     /// Asynchronously retrieves the total number of products from the Odoo server.
     /// </summary>
     /// <param name="odooUrl">The base URL of the Odoo server.</param>
-    /// <param name="databaseName">The name of the Odoo database.</param>
-    /// <param name="apiKey">The API key used for authentication.</param>
     /// <returns>The total number of products if successful; otherwise, null.</returns>
-    private async Task<int?> CountProductsAsync(string odooUrl, string databaseName, string apiKey)
+    private async Task<int?> CountProductsAsync(string odooUrl)
     {
         // Use search_count on product.template to return the total number of products.
         // Domain [["website_published", "=", true]] restricts to website-visible products.
@@ -137,9 +155,8 @@ public class OdooApiService : IOdooApiService
     /// <returns>A task representing the asynchronous operation, containing the HTTP response message.</returns>
     private async Task<HttpResponseMessage> SendRequestAsync(string endpoint, string jsonBody)
     {
-
         var databaseName = _settings.DatabaseName;
-        var apiKey = _settings.ApiKey;
+        var apiKey = _apiKey ??= ResolveApiKey(_apiKeyProtector, _settings.ApiKeyProtected);
 
         var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
@@ -169,15 +186,11 @@ public class OdooApiService : IOdooApiService
     /// <param name="model">The Odoo model to target.</param>
     /// <param name="method">The method to invoke on the specified model.</param>
     /// <param name="body">The request payload to send, or null for an empty body.</param>
-    /// <param name="odooUrl">The base URL of the Odoo instance, or null to use the default.</param>
-    /// <param name="databaseName">The name of the Odoo database, or null to use the default.</param>
-    /// <param name="apiKey">The API key for authentication, or null to use the default.</param>
     /// <returns>A task representing the asynchronous operation, containing the deserialized response or null.</returns>
     /// <exception cref="OdooApiException">Thrown when the API response indicates an error.</exception>
-    private async Task<T> CallAsync<T>(string model, string method, object body = null, string odooUrl = null,
-        string databaseName = null, string apiKey = null)
+    private async Task<T> CallAsync<T>(string model, string method, object body = null)
     {
-        var url = NormaliseUrl(odooUrl ?? _settings.OdooUrl);
+        var url = NormaliseUrl(_settings.OdooUrl);
 
         var endpoint = $"{url}/json/2/{model}/{method}";
         var json = body is null
@@ -734,41 +747,28 @@ public class OdooApiService : IOdooApiService
     #region Connection
 
     /// <summary>
-    /// Tests the connection to an Odoo server and retrieves server version, user context, and product count.
+    /// Tests the saved connection: retrieves the server version, the API user's context and the product count.
     /// </summary>
-    /// <param name="odooUrl">The base URL of the Odoo server.</param>
-    /// <param name="databaseName">The name of the Odoo database to connect to.</param>
-    /// <param name="apiKey">The API key used for authentication.</param>
     /// <returns>An OdooConnectionResult containing connection status, server version, user information, product count, and error
     /// details if any.</returns>
-    public async Task<OdooConnectionResult> TestConnectionAsync(
-        string odooUrl,
-        string databaseName,
-        string apiKey)
+    public async Task<OdooConnectionResult> TestConnectionAsync()
     {
-        odooUrl = NormaliseUrl(odooUrl);
-
         try
         {
+            var odooUrl = NormaliseUrl(_settings.OdooUrl);
+
             // ── Step 1: Retrieve server version (no auth required) ────────────
             var versionInfo = await GetVersionAsync(odooUrl);
 
             // ── Step 2: Verify API key by resolving the current user context ──
-            var userContext = await CallAsync<OdooUserContext>(
-                "res.users",
-                "context_get",
-                body: new { },
-                odooUrl: odooUrl,
-                databaseName: databaseName,
-                apiKey: apiKey);
+            var userContext = await CallAsync<OdooUserContext>("res.users", "context_get", body: new { });
 
             // ── Step 3: Count published products ─────────────────────────────
-            var productCount = await CountProductsAsync(odooUrl, databaseName, apiKey);
+            var productCount = await CountProductsAsync(odooUrl);
 
             return new OdooConnectionResult(
                 Success: true,
                 OdooVersion: versionInfo,
-                DatabaseName: databaseName,
                 // context_get answers the API user's id, language and time zone, not the login
                 LoggedInUser: userContext?.Uid is int uid ? $"user id {uid}" : "unknown",
                 ProductCount: productCount,
@@ -781,7 +781,6 @@ public class OdooApiService : IOdooApiService
             return new OdooConnectionResult(
                 Success: false,
                 OdooVersion: null,
-                DatabaseName: databaseName,
                 LoggedInUser: null,
                 ProductCount: null,
                 ErrorMessage: ex.Message
@@ -793,7 +792,6 @@ public class OdooApiService : IOdooApiService
             return new OdooConnectionResult(
                 Success: false,
                 OdooVersion: null,
-                DatabaseName: databaseName,
                 LoggedInUser: null,
                 ProductCount: null,
                 ErrorMessage: $"Unexpected error: {ex.Message}"

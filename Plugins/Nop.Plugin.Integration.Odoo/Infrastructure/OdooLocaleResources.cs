@@ -36,6 +36,7 @@ public static class OdooLocaleResources
         [$"{Prefix}.Fields.Username.Hint"] = "The login of the Odoo API user, a username or an email address.",
         [$"{Prefix}.Fields.ApiKey"] = "API Key",
         [$"{Prefix}.Fields.ApiKey.Hint"] = "Generate an API key in Odoo: Settings → Technical → API Keys",
+        [$"{Prefix}.Fields.ApiKey.Unreadable"] = "A key is saved, but this server cannot read it: it was saved on another server or in another site folder, or this server's data protection keys changed. Enter the key again.",
         [$"{Prefix}.Fields.ExchangeFeeProductCode"] = "Odoo exchange fee product",
         [$"{Prefix}.Fields.ExchangeFeeProductCode.Hint"] = "Internal reference of the Odoo service product used for exchange fee lines. An exchange order with fees is held until Odoo has a product with this reference.",
         [$"{Prefix}.Fields.SendOrdersAutomatically"] = "Send orders automatically",

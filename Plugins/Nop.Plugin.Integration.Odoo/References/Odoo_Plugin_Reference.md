@@ -51,7 +51,7 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 | Syncs | `StoreSyncService`, `DepartmentSyncService`, `ProductSyncService`, `BranchSyncService`; each counts every record once (`SyncTally`). |
 | Sync log | `Odoo_LogEvent` (one row per sync run with its totals) and `Odoo_Log` (its traces); `IOdooLogService`. |
 | Order send | `OrderSyncService`, `SendOdooOrdersTask` (scheduled, every 5 minutes), `Odoo_OrderSend`; the *Odoo › Orders* page (`OdooAdminController.Orders`, `Views/OdooAdmin/Orders.cshtml`). §8 |
-| Settings | `OdooSettings`, global (store 0): URL, database, username, API key, last sync, the order send's settings (automatic send, placed from, on-account payment methods, the exchange fee product code; §8.6), the courier tracking addresses (§9.7), `PrintNameProductAttributeId` (§4.1) and `PrintNameChoiceProductAttributeId` (§4.6), both on the *Products from Odoo* card on Configure. |
+| Settings | `OdooSettings`, global (store 0): URL, database, username, the API key (protected with Data Protection, `ApiKeyProtected`, read only through `IOdooApiKeyProtector`; §10.1), last sync, the order send's settings (automatic send, placed from, on-account payment methods, the exchange fee product code; §8.6), the courier tracking addresses (§9.7), `PrintNameProductAttributeId` (§4.1) and `PrintNameChoiceProductAttributeId` (§4.6), both on the *Products from Odoo* card on Configure. |
 | Locale | `Infrastructure/OdooLocaleResources.cs`, keys `Integration.Odoo.*` (`OdooLocaleResources.Prefix`), installed on install and on a DATA version update. Until 2026-11-17 the prefix was `Plugins.Integration.Odoo.*`; the update deletes what is left under it (`PreviousPrefix`). |
 
 **CW.Core coupling** (`CLAUDE.md` §10.2 Pattern C): the `.csproj` references the built
@@ -127,9 +127,10 @@ any an admin adds. The sync records which one is its own in the generic attribut
   branch's addresses (`CORE_BranchAddresses`), it is that one. With nothing recorded yet (a branch synced before the
   marker existed), it is the oldest of them. When the branch has no address, or the recorded one was removed from the
   branch, the sync inserts a new address and links it. So an address added in nop is never taken over.
-- The chosen address is updated from the contact on every run (company name, street, city, postcode, country, state,
-  phone, email). The marker is written only when its value changes, so a run that finds the same address writes no
-  generic attribute row.
+- The chosen address is compared with the contact on every run (company name, street, street 2, city, postcode,
+  country, state, phone, email), and saved only when one of them differs (§10.2). Those fields belong to Odoo: an edit
+  in nop lasts until the next branch sync, and only first and last name are nop's own (§10.3). The marker is written
+  only when its value changes, so a run that finds the same address writes no generic attribute row.
 - The order send reads the marker: a destination whose `OrderShipping.SourceAddressId` is the marked address is the
   Odoo contact itself (kind A); any other address of the branch is an extra branch address (kind B) (§8.2).
 
@@ -158,6 +159,7 @@ The *product.template (eStore fields)* line also checks `estore_print_name`; a n
 | Odoo keeps a removed attribute value, deactivated, with its old price | only an active value (`ptav_active`) prices the checkbox; without the field the lowest id could be an old one |
 | A changed *"Add a name" attribute* leaves no setting naming the old checkbox | the sync finds it through the print-name text box's condition (`ConditionAttributeXml`) and removes it; a checkbox found any other way would be left charging |
 | An admin's *Shipping enabled* on a synced product | the next sync sets it back to the rule (shipped unless Odoo calls the product a service), logged and counted *Updated*, as an unpublished product is published again (§4.7) |
+| The API key belongs to one server's Data Protection key ring and one site folder | a new server, a lost or replaced key ring (`App_Data/DataProtectionKeys`), or the site moved to another folder cannot read the key. nop sets no application name, so Data Protection tells sites apart by content root path. Configure then shows a red line, and every Odoo action is refused until the key is typed again. On a live site: keep the key ring across deployments, share it between servers, and keep the site folder. `ExternalAuth.SSO` needs the same for its secrets (§10.1) |
 
 ### 4.6 The "add a name" checkbox: the price of an optional print name (2026-12-01)
 
@@ -351,6 +353,25 @@ The status and shipments (§9), against the four real answers from staging in
 
 The pages, the migration and nop's real shipment flow are covered by the dev-site run of 2026-12-04 (§9.10).
 
+The API key and the branch sync's changes (§10), with `EphemeralDataProtectionProvider`:
+- `OdooApiKeyProtectorTests`: the round trip with the prefix; empty in, empty out; a plain, foreign or damaged value
+  read as false with no exception.
+- `OdooApiKeyResolveTests`: `ResolveApiKey` throws the "enter it again" message for an unreadable key.
+- `OdooApiKeyUpdateTests`: `OdooPlainApiKey.ProtectAsync` protects a plain key and deletes every old row. It keeps a
+  readable protected key, and replaces an unreadable one with the plain key. An empty row or no row is handled. When
+  the protector, or even the warning, throws, nothing is thrown, saved or deleted. `DeleteRowsAsync` is pinned too.
+- `BranchSyncChangeTests`: both `ApplyPartner…` helpers, field by field (null against empty is no change, case is a
+  change), and a whole `SyncAllBranchesAsync` run over mocks:
+  - nothing changed: nothing saved, both branches skipped;
+  - one field changed: one updated;
+  - the marker alone: no change;
+  - a new address: updated.
+- `OrderSyncServiceTests`: with an unreadable key, a due read or a due order logs one error and touches no send row;
+  nothing due logs nothing; the card reads nothing.
+- `OdooOrderStatusModelFactoryTests`: `ReadOnOpen` with a readable, an unreadable and no key.
+
+The update, the pages and the task are covered by the dev-site run of 2026-12-11 (§10.4).
+
 ## 7. Open items
 
 | # | Item |
@@ -359,7 +380,7 @@ The pages, the migration and nop's real shipment flow are covered by the dev-sit
 | O4 | `write_date` is the template's: an edit that touches only a variant or an attribute value's `price_extra` is skipped until the template is next written. Except the print-name value's `price_extra`, which is read on every run (§4.6). |
 | O6 | **Closed (CW.Core design).** CW.Core 5.00 defines an inactive department as "no new assignments": access it already gives stays. So an archived Odoo department keeps the product ACL it had, and `SaveAclDepartmentAsync` adds no new inactive department. |
 | O10 | `SaveAclDepartmentAsync` also drops a department whose store the product is not mapped to, and the sync still marks the product synced without logging it (as in 4.9). |
-| P1 | `OdooSettings.ApiKey` is stored in plain text in `Setting`. |
+| P1 | **Closed 2026-12-11: the API key is protected** with Data Protection (`OdooSettings.ApiKeyProtected`, §10.1). The update protected the plain key and deleted its row; a key this server cannot read is refused everywhere with one message, and the scheduled task then touches no send. |
 | P2 | **Closed 2026-11-02.** The plugin list showed CW.Core's logo for Odoo. The cause was stale files in `Plugins/Integration.Odoo/` (CW.Core's `Areas/`, `Content/`, DLLs and `logo.png`, left by an earlier build); the current build writes only the plugin's own files plus `refs/Nop.Plugin.CW.Core.dll`, which Razor runtime compilation needs. The plugin now ships its own `logo.png` (CW style, "ODOO"), copied by a `.csproj` entry. A checkout whose output still holds the old files needs that folder emptied and rebuilt. |
 | P3 | **Run 2026-10-28** against the client's Odoo test instance (Odoo 20.0+e; address in `CLAUDE.local.md`): all four syncs, a no-change second run and a change run pass (`CWPlans/Deprecated/Odoo_Port_Spec.md` §5.1). |
 | P4 | **Closed 2026-10-28.** The Store and Department fetches requested `x_studio_external_id`, which nothing read; an Odoo without it refused the whole request. Removed from both requests and response classes. A field the plugin requests must exist in every Odoo it syncs from: Odoo fails the whole `search_read` on one unknown field. |
@@ -370,8 +391,8 @@ The pages, the migration and nop's real shipment flow are covered by the dev-sit
 | P9 | **Odoo's `estore_address_type` has no `customer` value yet** (staging has `branch_extra` and `packname`). The filter treats any value as "not a branch", so a new value needs no change here. |
 | P10 | **Closed 2026-12-01: addon version.** Odoo's list named 20.0.3.0.0 for PP18c; the Odoo side answered that 20.0.4.0.0 or higher carries it. Staging runs `cityweb_estore` 20.0.4.0.1 (2026-12-02), yet its status answer still has no `contract_version` (P17). |
 | P11 | **Closed 2026-11-30: dead code removed** (`CWPlans/Deprecated/Exchange_PrintName_And_Odoo_Prep_Spec.md` part 3). `ProductSyncService.GetMimeTypeFromFilePath`, the unused `visibility` local and the `INopFileProvider` dependency; the test variable `productId` in `SyncOdooProductsAsync` and, with it, `FetchProductsAsync`'s `odooProductId` parameter; `FetchProductsAsync`'s commented-out code and its second `endpoint` assignment; `OdooPartnerResponse.CompanyType`, `Type`, `ParentId`, `ChildIds`, `Ref`, `IsCompany`, `Properties` and the class `OdooPartnerProperty`; the broken doc comments in `OdooApiService` and `IOdooApiService`. In CW.Core, the unused `customer` and `storeId` parameters of `IShoppingCartOverrideService.IsAddressValidForCheckoutAsync` and of `PackNameCheckoutModelFactory.ResolvePackNameAddressIdAsync`. |
-| P12 | **Every branch sync counts every branch Updated** (seen 2026-11-30: all 10 staging branches "Updated" on a run that changed nothing). An existing branch always goes through `UpdateBranchAsync`, which saves the branch and its address and logs "Updated" whether or not anything differs. |
-| P13 | **A branch address the sync created cannot be saved in *CW Admin › Branches › Edit address*** until first name, last name, email, postcode and phone are filled in (seen 2026-11-30). nop's address settings make them required; the sync writes no first or last name, and copies email, postcode and phone only when the Odoo contact has them. |
+| P12 | **Closed 2026-12-11: the branch sync saves and counts only real changes** (§10.2). Before, every branch was counted *Updated* and saved, with its address, on every run (seen 2026-11-30). A run that changes nothing now reports every branch *Skipped*, with an "is unchanged" line each, and writes nothing. |
+| P13 | **Closed 2026-12-11, no code: the address the sync keeps belongs to Odoo** (§10.3). A branch address the sync created cannot be saved in *CW Admin › Branches › Edit address* until first name, last name, email, postcode and phone are filled in (seen 2026-11-30). The sync owns every field but the names, so the contact is completed in Odoo. |
 | P14 | **Tax basis of Odoo's prices.** Staging prices before tax, and the sync copies `list_price` and `price_extra` into nop unchanged. The manager's relay (2026-12-01) says the extra includes GST, which staging does not show; the production basis is asked (`CWPlans/Odoo_Open_Questions_For_Manager.md`, last section). The two stay on one basis whatever the answer, since Odoo keeps both by the same tax setting. Converting them to nop's *Prices include tax* (on, on the dev site, so nop reads $91.52 and $7.50 as tax-included) is a separate change to the product sync, for when the basis is known. |
 | P15 | **A cart line keeps a removed checkbox** (pre-production, a note). Changing or clearing the *"Add a name" attribute* deletes the old checkbox; a line already in a cart still names it, so it keeps the name and loses the charge. Lines ordered before 2026-12-01 with a typed name have no checkbox: exchanging one now ticks it, so the difference includes the extra. A replacement registered before then keeps its saved options until it is edited. |
 | P16 | **Subsidy pays the print-name extra: to confirm with the manager.** The $7.50 is part of the line's price, so a packname's subsidy and store credit settle it like the rest of the line. Recommended: accept, since it is what the line costs, and the accountant's Q5 decides how Odoo invoices subsidy. Separating it would need the settlement to know which part of a price is the name. Asked in `CWPlans/Odoo_Open_Questions_For_Manager.md`, last section. |
@@ -386,6 +407,7 @@ The pages, the migration and nop's real shipment flow are covered by the dev-sit
 | P25 | **An admin's edit of a packname order's shipping total does not reach Odoo.** nop's order page changes `Order.OrderShippingExclTax` but not the order's `CORE_PN_OrderShipping` rows, and the send reads a packname destination's charge from those rows, so a later send gives Odoo the charges from placement. |
 | P26 | **An on-account order never becomes *Complete*, so its returns stay closed** while nop's *Return requests for completed orders only* is on (it is on the dev site). The recorded shipments make its units returnable for CW.Core, but nop completes an order only when it is also *Paid*, and nothing marks an on-account order paid. Asked as Q19 in `CWPlans/Odoo_Open_Questions_For_Manager.md`: either untick the setting (CW.Core already limits returns to shipped units), or mark the order paid when Odoo's invoice is paid, by hand or by reading Odoo's `payment_state: paid` into nop (new work). Seen on the dev site: NOP-5055, *Delivered*, offered nothing to return until the setting was unticked (§9.10). |
 | P27 | **Can a return transfer appear in `deliveries`?** The status answer carries no transfer type, so nop would record a `done` return (goods coming back) as a shipment. The brief's "one per shipment to the branch" reads as outgoing only; to confirm with the Odoo side, and if returns can appear, to ask for `picking_type_code` so nop records only `outgoing`. Meanwhile the cap (§9.3) keeps the harm small: a return can only add units nop has not shipped yet. Asked as Q20 in `CWPlans/Odoo_Open_Questions_For_Manager.md`. |
+| P28 | **The department sync counts every department *Updated* and saves it on every run** (`DepartmentSyncService`), the defect P12 fixed for branches. It was left out of P12 because the same save also repairs a department whose customer role was deleted (`SaveDepartmentCustomerRole` creates a missing one). The fix keeps those apart: the role is repaired whenever it is missing, and the department is saved only when its name or active flag changed. Also in that file: the comment on line 11 cites a spec ("see spec §6"), against the rule for source comments. |
 
 ## 8. The order send (2026-12-02)
 
@@ -812,3 +834,111 @@ just tried, so nothing read before a step asked for it. The rows of NOP-5046 and
 - T14 (a role with *Orders › View* only) is Eduardo's.
 - Not run by hand: two readers recording one delivery at the same moment, a failure mid-transaction, and a pickup
   order (none sent so far). The unit tests cover them (§6).
+
+## 10. The API key protected, and the branch sync counting only real changes (2026-12-11)
+
+Version `2026_12_09_DATA_2.3` (P1, P12, P13). The design and its review are in
+`CWPlans/Deprecated/Odoo_ApiKey_And_Branch_Sync_Spec.md`.
+
+### 10.1 The API key
+
+The key is stored protected with ASP.NET Core Data Protection, the way `ExternalAuth.SSO` stores its secrets
+(`SsoSecretsService`). nop's `IEncryptionService` was not used because its key is itself a setting in the same table, so
+a copy of the database would carry both. The Data Protection key ring is kept outside the database, in
+`App_Data/DataProtectionKeys` (gitignored).
+
+- **The setting.** `OdooSettings.ApiKeyProtected` (row `odoosettings.apikeyprotected`, store 0) holds `dp1:` followed
+  by the protected text. The old `ApiKey` property (row `odoosettings.apikey`) is gone. Nothing reads the value except
+  `IOdooApiKeyProtector`.
+- **`IOdooApiKeyProtector` / `OdooApiKeyProtector`** (scoped), purpose `Nop.Plugin.Integration.Odoo.ApiKey.v1`:
+  - `Protect` turns an empty key into an empty value.
+  - `TryUnprotect` never throws. It answers false, with an empty key, for a value without the prefix, a value from
+    another key ring, or a damaged value.
+  - `CanRead` answers whether a key is saved and readable. Everything that decides whether to call Odoo asks it.
+  - `UnreadableMessage` is the one text every refusal shows: "The saved Odoo API key cannot be read on this
+    server (it was saved on another server or in another site folder, or this server's data protection keys changed).
+    Enter it again on the Odoo settings page." Changing the purpose would make every stored key unreadable.
+- **Calls.** `OdooApiService` reads the key once per scope through `ResolveApiKey`. That method throws
+  `OdooApiException(UnreadableMessage)` when the key cannot be read; a background sync already queued is the only real
+  way to reach it. The key is never logged. `TestConnectionAsync()` tests the saved connection; the unused
+  `databaseName` / `apiKey` parameters of `CallAsync` and `CountProductsAsync`, and
+  `OdooConnectionResult.DatabaseName`, were removed.
+- **The admin pages** (`OdooAdminController`):
+  - `GetConnectionProblem` answers "Please fill in…" when nothing is saved, and the unreadable message when a key is
+    saved but cannot be read. Every sync button, *Send*, *Refresh status*, *Test Connection* and *Run Diagnostics*
+    asks it, so nothing is queued that would fail order by order.
+  - On Configure, a key that cannot be read shows a red line under the key box (`Integration.Odoo.Fields.ApiKey.Unreadable`).
+    A failed save keeps it.
+  - Saving a typed key protects it, and also deletes any `odoosettings.apikey` row still there.
+- **The scheduled task** (`OrderSyncService.RunScheduledAsync`) handles an unreadable key this way:
+  - When nothing is due, it writes nothing, as before.
+  - When something is due, it logs one error ("N order(s) not sent and M status read(s) not made: …") and touches no
+    send row. Without this, every due order would be marked *Failed* with growing delays, and every status read
+    pushed back.
+  - The order cards (`GetStatusCardAsync`, `ReadOnOpen`) read nothing when the key cannot be read; they show what is
+    kept.
+- **The update** (`Services/OdooPlainApiKey.ProtectAsync`, first thing in `UpdateAsync`, on every version):
+  - It protects the plain store-0 value when `ApiKeyProtected` is empty or cannot be read here, then deletes every
+    `odoosettings.apikey` row, whatever its store.
+  - It never throws, not even when its warning cannot be written. nop runs plugin updates in `AppStartedEvent` and
+    rethrows there, so a throw would stop the site from starting.
+  - If protecting fails, it logs a warning and leaves the plain row. Saving the key on Configure then deletes that row.
+  - Uninstall deletes the old rows too (`DeleteRowsAsync`), since `DeleteSettingAsync<OdooSettings>()` matches only
+    current property names.
+
+### 10.2 The branch sync saves only what changed
+
+Two pure helpers in `BranchSyncService` bring a record into line with the Odoo contact. Each returns the changed
+fields in order, and assigns nothing when nothing differs:
+- `ApplyPartnerToBranch`: name, active and parent.
+- `ApplyPartnerToAddress`: company, street, street 2, city, postcode, country, state, phone and email.
+
+Text is compared ordinally, with null equal to empty, so Odoo's `false` never counts as a change against a `NULL`
+column. A new address is built by the same helper.
+
+`UpdateBranchAsync` saves the branch only when a field changed, and logs "Updated branch 'X' (ID n) from Odoo
+partner p: name, parent." `SyncAddressAsync` does the same for the address: "Updated address of branch 'X' (ID n):
+phone." When neither changed, the log has one line, "Branch 'X' (ID n) is unchanged (Odoo partner p).", and the branch
+counts *Skipped*.
+
+The `Odoo.BranchAddressId` marker is still written only when it moves, and on its own it is not a change. So a sync
+that changes nothing writes nothing, and `UpdatedOnUtc` stays put. The deactivation of an eStore delivery address
+(§4.2) is unchanged.
+
+### 10.3 The address the sync keeps belongs to Odoo (P13)
+
+The sync writes company, street, street 2, city, postcode, country, state, phone and email from the Odoo contact, so
+an edit to those fields in nop lasts only until the next branch sync. **A synced branch's address is changed in
+Odoo.** First and last name are the exception: the sync never writes them, so an admin may type them in nop and they
+stay.
+
+*CW Admin › Branches › Edit address* requires first name, last name and email. nop's address settings also require
+postcode and phone by default. So the form refuses to save until those fields are filled. The answer is to complete
+the contact in Odoo. Filling names or placeholder values from the sync was rejected: Odoo has one name for a contact,
+and made-up e-mails or phone numbers would reach orders that copy the branch address.
+
+### 10.4 The dev-site run of 2026-12-11
+
+Against the staging instance; staging calls were reads only. Every step run passed (tracker: the "Odoo API key and
+branch sync test run" artifact).
+- **T0–T1:** the update replaced the 44-character plain row with one `odoosettings.apikeyprotected` row (`dp1:`,
+  180 characters), and logged no warning.
+- **T2:** no warning on Configure; *Test Connection* connected; Diagnostics passed.
+- **T3–T4:** the first branch sync created one branch (below) and found the other ten unchanged. The second reported
+  0 created, 0 updated and 11 skipped, and no `UpdatedOnUtc` moved.
+- **T5:** a name and a phone changed by SQL came back from Odoo, with one *Updated* and a log line naming each field.
+- **T6:** *Refresh status* on NOP-5055 read the status.
+- **T7:** with the key spoiled by one character, Configure showed the red line, and every button was refused with the
+  message. *Run now* logged one error ("0 order(s) not sent and 1 status read(s) not made"), and all 14
+  `Odoo_OrderSend` rows stayed byte-for-byte the same.
+- **T8:** the key restored, the held read of 5055 was made by the next run.
+- T9 (typing the key on Configure) is Eduardo's.
+
+**Found:**
+- Staging gained a contact after the 1 December sync: partner 129 "Southside", under Acme Sports Club. The sync made
+  it branch 27 (`ODOO_129`) beside branch 19 "Southside" (partner 24). This is staging data, to ask the client about.
+- The store sync updated all three stores. Those were real changes: the last store sync was on 27 November, and
+  Odoo's stores had been written since (D5's revision and `write_date` test).
+
+**Not run on the dev site:** a key ring that cannot be written, which would leave the plain row and log a warning.
+`OdooApiKeyUpdateTests` pins that the update then throws nothing, saves nothing and deletes nothing.

@@ -1,6 +1,6 @@
 # Integration.Odoo: starter for the next chat
 
-2026-12-04. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
+2026-12-11. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
 stands and what comes next. It does not repeat the facts: each one lives in the document named. Update this file when
 a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 
@@ -10,12 +10,13 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
    Changes are handed over as FIND / REPLACE blocks with line numbers, bottom to top. Claude owns `Tests/CW.Tests`,
    `CWPlans/` and `References/`. The user builds, restarts and commits.
 2. `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md`. This is the one current reference.
-   - §7 holds the open items. The live ones are P17–P19 and P22–P27, plus what P20 leaves open (an order of services
-     alone is held).
+   - §7 holds the open items. The live ones are P17–P19 and P22–P28, plus what P20 leaves open (an order of services
+     alone is held). P28 (the department sync saves every department) is ours to build; the rest wait on answers.
    - §8 is the order send as built: payload, destination kinds, `Odoo_OrderSend` states, the scheduled task,
      settings, traps.
    - §9 is the status shown on nop's order pages and the shipments recorded from Odoo's deliveries.
    - §4 covers print name, branch addresses, the PO number and shipping (§4.7).
+   - §10 is the API key protected with Data Protection and the branch sync saving only real changes.
 3. `CWPlans/Odoo_Integration_Guide.md`. Section 1 gives the state on one page. Sections 2 and 9 cover Odoo for
    newcomers, with SQL and PowerShell to call Odoo yourself. Section 7 has the CW business rules the send respects.
 4. `CWPlans/Odoo_Open_Questions_For_Manager.md`. These are the questions still open with the manager, the client,
@@ -26,10 +27,10 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `Exchange_PrintName_And_Odoo_Prep_Spec.md`,
 `Handover/`). Read them only for the history of a decision.
 
-## 2. Where it stands (2026-12-04)
+## 2. Where it stands (2026-12-11)
 
-- Plugin version: `2026_12_04_DATA_2.2`.
-- Committed through `ede90bf`; P21 is the commit after it.
+- Plugin version: `2026_12_09_DATA_2.3`.
+- Committed through `c75a592` (P21); P1 / P12 / P13 is the commit after it.
 - The catalogue syncs (stores, departments, products, branches) work against the staging addon.
 - The order send works on staging, through `estore_import_order` plus the scheduled task. Test sales orders on staging:
   S00139–S00149.
@@ -37,10 +38,20 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 - P21 closed on 2026-12-04 (reference §9): an Odoo card on the admin and customer order pages, a badge on the admin
   order lists, the courier tracking table, and one nop shipment per delivery Odoo has done (option A). The dev-site run
   passed T1–T13 (reference §9.10). T14 is Eduardo's: the card and badges for a user with *Orders › View* only.
+- P1, P12 and P13 closed on 2026-12-11 (reference §10):
+  - the API key is stored protected (`odoosettings.apikeyprotected`, `dp1:…`), and a key the server cannot read is
+    refused everywhere with one message;
+  - the branch sync saves and counts only real changes;
+  - a synced branch's address belongs to Odoo (no code).
+
+  The dev-site run passed T0–T8 (reference §10.4). T9, typing the key on Configure, is Eduardo's.
 
 ## 3. Next
 
-Nothing is being built. What is left waits mostly on answers:
+Ready to build: **P28**, the department sync counting only real changes, with the missing-role repair kept apart
+(reference §7 P28). It needs a spec (Tier 2) like P12's.
+
+The rest waits mostly on answers:
 - Q18–Q21 in `Odoo_Open_Questions_For_Manager.md`, added 2026-12-04:
   - Q18: option A against Q9's "show only";
   - Q19: returns of on-account orders (P26);
@@ -53,6 +64,8 @@ Nothing is being built. What is left waits mostly on answers:
   - P22: no cancel;
   - P24: checks on staging;
   - P25: an admin's edit of the shipping total.
+- For the client: staging gained partner 129 "Southside" under Acme Sports Club, synced as branch 27 beside branch
+  19 "Southside" (reference §10.4). Is it meant to be there?
 
   The manager's answers may close some of them.
 
@@ -63,7 +76,7 @@ When an answer turns into work:
 
 ## 4. Dev-site facts the last runs left in place
 
-The local database and site are in `CLAUDE.local.md`. These facts were true on 2026-12-04. Check them before relying
+The local database and site are in `CLAUDE.local.md`. These facts were true on 2026-12-11. Check them before relying
 on them.
 
 | What | State |
@@ -80,6 +93,8 @@ on them.
 | `Odoo_OrderShipment` and nop shipments | 5054 `WH/OUT/00148` → shipment 3015; 5055 `WH/OUT/00149` → none (an admin's hand shipment 3014 already held its item), `WH/OUT/00150` → 3016, `WH/OUT/00153` → 3017. Leave them as they are: a removed row makes the next read look at that delivery again |
 | *Courier tracking addresses* | Empty |
 | *Return requests for completed orders only* (nop's order settings) | On, so on-account orders offer no returns (P26) |
+| The API key | Stored protected only (`odoosettings.apikeyprotected`, 180 characters); there is no `odoosettings.apikey` row. Moving the site folder or losing `App_Data/DataProtectionKeys` makes it unreadable: type it again on Configure |
+| Odoo branches | Eleven: branches 17–26, and branch 27 *Southside* (`ODOO_129`, partner 129, made by the 2026-12-11 sync) |
 
 ## 5. Working habits that saved time
 
@@ -92,3 +107,6 @@ on them.
 - The staging URL and API key are on *Odoo › Settings*. Never write them into a file: the repository is public.
 - Each test run gets its own tracker artifact. Undo every piece of test setup afterwards and check it is undone.
 - Sign-out rules are in lessons #103, #121 and P3 of `CLAUDE.local.md`. Make setting changes before you impersonate.
+- SQL from Claude's shell: `(localdb)\MSSQLLocalDB` can show as stopped there while the site is using it. Connect
+  through the instance's named pipe instead. Find `-sLOCALDB#…` on the running `sqlservr.exe`'s command line, then run
+  `sqlcmd -S "np:\\.\pipe\LOCALDB#<id>\tsql\query" -d <catalog>` from the PowerShell tool.

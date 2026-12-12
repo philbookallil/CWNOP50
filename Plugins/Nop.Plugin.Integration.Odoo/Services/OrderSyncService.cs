@@ -67,6 +67,7 @@ public class OrderSyncService : IOrderSyncService
     protected readonly IExchangeService _exchangeService;
     protected readonly IGenericAttributeService _genericAttributeService;
     protected readonly IOdooApiService _odooApiService;
+    protected readonly IOdooApiKeyProtector _apiKeyProtector;
     protected readonly IOdooLogService _odooLog;
     protected readonly IOdooShipmentService _odooShipmentService;
     protected readonly IOdooStoreMapService _storeMapService;
@@ -93,6 +94,7 @@ public class OrderSyncService : IOrderSyncService
         IExchangeService exchangeService,
         IGenericAttributeService genericAttributeService,
         IOdooApiService odooApiService,
+        IOdooApiKeyProtector apiKeyProtector,
         IOdooLogService odooLog,
         IOdooShipmentService odooShipmentService,
         IOdooStoreMapService storeMapService,
@@ -114,6 +116,7 @@ public class OrderSyncService : IOrderSyncService
         _exchangeService = exchangeService;
         _genericAttributeService = genericAttributeService;
         _odooApiService = odooApiService;
+        _apiKeyProtector = apiKeyProtector;
         _odooLog = odooLog;
         _odooShipmentService = odooShipmentService;
         _storeMapService = storeMapService;
@@ -1187,7 +1190,7 @@ public class OrderSyncService : IOrderSyncService
     {
         var send = await _sendRepository.Table.FirstOrDefaultAsync(row => row.NopOrderId == orderId);
         if (!readIfStale || send == null
-            || string.IsNullOrWhiteSpace(_settings.OdooUrl) || string.IsNullOrWhiteSpace(_settings.ApiKey)
+            || string.IsNullOrWhiteSpace(_settings.OdooUrl) || !_apiKeyProtector.CanRead(_settings.ApiKeyProtected)
             || !OdooOrderPayloadRules.IsStatusStale(send.State, send.Progress, send.StatusTriedOnUtc, DateTime.UtcNow))
             return send;
 
@@ -1209,7 +1212,7 @@ public class OrderSyncService : IOrderSyncService
     /// <inheritdoc />
     public async Task RunScheduledAsync()
     {
-        if (string.IsNullOrWhiteSpace(_settings.OdooUrl) || string.IsNullOrWhiteSpace(_settings.ApiKey))
+        if (string.IsNullOrWhiteSpace(_settings.OdooUrl) || string.IsNullOrWhiteSpace(_settings.ApiKeyProtected))
             return;
 
         var now = DateTime.UtcNow;
@@ -1225,6 +1228,18 @@ public class OrderSyncService : IOrderSyncService
         // A run with nothing to do leaves no trace in the sync log
         if (orderIds.Count == 0 && dueReads.Count == 0)
             return;
+
+        // A key this server cannot read would fail every due order and push back every due read, so they would still
+        // be waiting after the key is entered again: say what is held up and touch nothing
+        if (!_apiKeyProtector.CanRead(_settings.ApiKeyProtected))
+        {
+            var failedEvent = await _odooLog.CreateLogEventAsync("Order Send (scheduled)", SyncEventType.OrderSend);
+            await _odooLog.ErrorAsync(
+                $"{orderIds.Count} order(s) not sent and {dueReads.Count} status read(s) not made: {OdooApiKeyProtector.UnreadableMessage}",
+                failedEvent.Id, entityType: "Order");
+            await _odooLog.CompleteLogEventAsync(failedEvent.Id);
+            return;
+        }
 
         // Finish well before nop's task request gives up: what is left goes on the next run
         var stopAt = now.Add(ScheduledRunBudget);

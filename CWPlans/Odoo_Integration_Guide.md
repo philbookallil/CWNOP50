@@ -30,8 +30,8 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 
 | Area | State |
 |---|---|
-| Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database) |
-| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the tax basis of Odoo's prices |
+| Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database). Since 2026-12-11 the key is stored protected with Data Protection (P1 closed, reference §10.1) |
+| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). **Since 2026-12-11** the branch sync saves and counts only real changes (P12; the department sync still does not, P28). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the tax basis of Odoo's prices |
 | Order send (nop → Odoo) | **Built 2026-12-02 on the addon** (in `2026_12_02_DATA_2.1`). Each nop order is one `estore.store/estore_import_order` call, with its destinations and their kind (A–E, P). Odoo splits the order by branch and destination. States are kept in `Odoo_OrderSend`: Held, Failed, Refused or Sent. Tested on staging: S00139–S00149. Reference §8 |
 | Delivery details at placement (CW.Core) | **Built 2026-11-30.** Each packname destination records where its address came from (branch / packname / packname's account) and the id of the address chosen; each line keeps the packname's PO number. An exchange replacement now ships to the returned packname's own destination. The send decides each destination's kind from these (`PackName_Order_Shipments.md` §3.7) |
 | Order status (Odoo → nop) | **Shown and recorded, built 2026-12-04** (version `2026_12_04_DATA_2.2`, P21 closed). The task reads `estore_order_status` on a schedule and keeps the answer and a progress value (In progress, Shipped, Invoiced, Cancelled). An Odoo card shows it on the admin and customer order pages, a badge on the admin order lists. Each delivery Odoo has done becomes a nop shipment, shipped and delivered, with nop's e-mails. Reference §9 |
@@ -40,7 +40,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 | Contract | The 3 December brief (`CWPlans/OdooBriefs/nopcommerce-orders-prompt_3Dec2026.md`). Staging reports no `contract_version`. The setting *Odoo takes delivery addresses* stands in for it (P17) |
 
 **In short:** the catalogue syncs, the order send and the status back all work against staging. What is left waits mostly
-on answers from the manager, the accountant and the Odoo side: the open items in the reference's §7 (P17–P19 and P22–P27), and
+on answers from the manager, the accountant and the Odoo side: the open items in the reference's §7 (P17–P19 and P22–P27; P28 is ours), and
 `Odoo_Open_Questions_For_Manager.md`.
 
 ---
@@ -133,7 +133,7 @@ Section 9.2 has a small PowerShell helper so you can call the API yourself and l
 
 ### 3.1 Where it sits
 
-`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_04_DATA_2.2`. It is CW-owned
+`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_09_DATA_2.3`. It is CW-owned
 (`CLAUDE.md` §2) and compiles against the **built CW.Core DLL** (`CLAUDE.md` §10.2 Pattern C, `DependsOnSystemNames:
 CW.Core`). It may call CW.Core services directly: `IBranchService`, `IMultiStoreService`, `ICWOrderService`,
 `IExchangeService`, …. Never install it without CW.Core: the site would not start (lessons #22).
@@ -176,7 +176,7 @@ Two limits matter for the order work:
 | Queue and background run | `Services/IProductSyncQueue.cs`, `Services/ProductSyncBackgroundService.cs`, `Domain/SyncEventType.cs` |
 | Admin controller, views, script | `Controllers/OdooAdminController.cs`, `Views/OdooAdmin/*.cshtml`, `Content/Admin/Odoo/odoo-admin.js` |
 | Tables | `Odoo_StoreMapping`, `Odoo_OrderSend`, `Odoo_OrderShipment` (each delivery recorded, since `2026_12_04_DATA_2.2`), `Odoo_LogEvent`, `Odoo_Log` (`Data/`). `Odoo_OrderMapping` was dropped with `2026_12_02_DATA_2.0` |
-| Settings | `Domain/OdooSettings.cs` (global, store 0). The API key is stored in plain text in `Setting` (open item P1) |
+| Settings | `Domain/OdooSettings.cs` (global, store 0). The API key is stored protected with Data Protection (`ApiKeyProtected`, `dp1:…`), read only through `Services/OdooApiKeyProtector.cs`. A server whose key ring cannot read it refuses every Odoo action until the key is typed again (reference §10.1, and its §4.5 trap) |
 | Locale | `Infrastructure/OdooLocaleResources.cs`, keys `Integration.Odoo.*`; a new key needs a DATA bump in `plugin.json` |
 | Tests | `Tests/CW.Tests/Integration.Odoo/`: `dotnet test Tests/CW.Tests -p:SolutionDir=<repo root> --filter "FullyQualifiedName~Odoo"` |
 
@@ -266,7 +266,10 @@ the others skipped. Untag it from its store (`estore_ids`), sync: it is unpublis
 | a delivery contact with `estore_address_type` set (an eStore delivery address: a packname's, an extra, a customer's) | **not a branch**; a branch made from it earlier is deactivated (only `Active` is written) |
 
 A new branch goes through CW.Core's provisioning (its default packname list when the store uses branches as packname
-lists). Branches are upserted every run. Each run first checks that `res.partner` has `estore_address_type`
+lists). Every branch is compared on every run, and a branch or its address is saved only when an Odoo field differs;
+otherwise the log says "is unchanged" and it counts *Skipped* (reference §10.2). The address fields belong to Odoo: an
+edit in nop lasts until the next sync, so complete the contact in Odoo (first and last name are nop's own; reference
+§10.3). Each run first checks that `res.partner` has `estore_address_type`
 (`fields_get`); without it every delivery contact syncs as before, and if the check fails the run fails. The summary line
 ends "N eStore delivery address(es) not synced as branches".
 
@@ -608,7 +611,7 @@ exchange replacement takes the returned line's print name (6.3), and the dead-co
 (`References/Odoo_Plugin_Reference.md` §7 P11). The Q17 change (P7) was built and tested on 2026-12-01
 (6.3; spec and test plan `Deprecated/Odoo_PrintName_Charge_Spec.md`). Also open: kind E's address type, `contract_version` on staging, GST on the
 print-name extra (8.2, the second batch of 2026-12-01), and two branch-sync findings
-(`References/Odoo_Plugin_Reference.md` §7 P12, P13).
+(`References/Odoo_Plugin_Reference.md` §7 P12, P13), both closed on 2026-12-11 (reference §10.2, §10.3).
 
 #### Step 0 result (2026-11-30, staging instance, read-only)
 

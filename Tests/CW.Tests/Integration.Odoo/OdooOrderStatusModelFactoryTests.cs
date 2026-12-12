@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.DataProtection;
 using Moq;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Shipping;
@@ -28,6 +29,8 @@ public class OdooOrderStatusModelFactoryTests
     private List<Shipment> _existingShipments = null!;
     private bool _canViewShipments;
     private OdooOrderStatusModelFactory _factory = null!;
+    private OdooSettings _settings = null!;
+    private readonly OdooApiKeyProtector _protector = new(new EphemeralDataProtectionProvider());
 
     [SetUp]
     public void SetUp()
@@ -35,6 +38,7 @@ public class OdooOrderStatusModelFactoryTests
         _recorded = new List<OdooOrderShipment>();
         _existingShipments = new List<Shipment>();
         _canViewShipments = true;
+        _settings = new OdooSettings();
 
         var dates = new Mock<IDateTimeHelper>();
         dates.Setup(helper => helper.ConvertToUserTimeAsync(It.IsAny<DateTime>(), It.IsAny<DateTimeKind>()))
@@ -55,7 +59,7 @@ public class OdooOrderStatusModelFactoryTests
             .ReturnsAsync((int[] ids) => _existingShipments.Where(shipment => ids.Contains(shipment.Id)).ToList());
 
         _factory = new OdooOrderStatusModelFactory(dates.Object, localization.Object, odooShipments.Object, permissions.Object,
-            shipments.Object, new OdooSettings());
+            shipments.Object, _settings, _protector);
     }
 
     /// <summary>
@@ -138,5 +142,23 @@ public class OdooOrderStatusModelFactoryTests
         deliveries["WH/OUT/00149"].Should().BeEquivalentTo(new { IsRecorded = true, ShipmentId = (int?)900, ShipmentExists = true, CanViewShipment = false });
         deliveries["WH/OUT/00150"].Should().BeEquivalentTo(new { IsRecorded = true, ShipmentId = (int?)901, ShipmentExists = false });
         deliveries["WH/OUT/00153"].Should().BeEquivalentTo(new { IsRecorded = true, ShipmentId = (int?)null, RecordedNote = "Nothing left to record." });
+    }
+
+    [Test]
+    public async Task The_admin_card_reads_on_open_only_with_a_saved_key_this_server_can_read()
+    {
+        var send = Sent();
+        send.Progress = OdooOrderProgress.Shipped;
+        send.StatusTriedOnUtc = null;
+        _settings.OdooUrl = "https://odoo.test";
+
+        _settings.ApiKeyProtected = _protector.Protect("key");
+        (await _factory.PrepareAdminModelAsync(_order, send)).ReadOnOpen.Should().BeTrue();
+
+        _settings.ApiKeyProtected += "x";
+        (await _factory.PrepareAdminModelAsync(_order, send)).ReadOnOpen.Should().BeFalse("the read would only fail");
+
+        _settings.ApiKeyProtected = string.Empty;
+        (await _factory.PrepareAdminModelAsync(_order, send)).ReadOnOpen.Should().BeFalse();
     }
 }

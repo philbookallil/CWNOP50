@@ -60,6 +60,7 @@ public class OdooAdminController : BasePluginController
     protected readonly IOrderService _orderService;
     protected readonly IOdooOrderStatusModelFactory _orderStatusModelFactory;
     protected readonly IWorkContext _workContext;
+    protected readonly IOdooApiKeyProtector _apiKeyProtector;
 
     /// <summary>The most orders one request for list badges may ask about</summary>
     protected const int OrderBadgeLimit = 500;
@@ -81,11 +82,13 @@ public class OdooAdminController : BasePluginController
         IProductAttributeService productAttributeService,
         IOrderService orderService,
         IOdooOrderStatusModelFactory orderStatusModelFactory,
-        IWorkContext workContext)
+        IWorkContext workContext,
+        IOdooApiKeyProtector apiKeyProtector)
     {
         _orderService = orderService;
         _orderStatusModelFactory = orderStatusModelFactory;
         _workContext = workContext;
+        _apiKeyProtector = apiKeyProtector;
         _settingService = settingService;
         _localizationService = localizationService;
         _notificationService = notificationService;
@@ -114,7 +117,27 @@ public class OdooAdminController : BasePluginController
     protected static bool IsConnectionConfigured(OdooSettings settings)
         => !string.IsNullOrWhiteSpace(settings.OdooUrl)
             && !string.IsNullOrWhiteSpace(settings.DatabaseName)
-            && !string.IsNullOrWhiteSpace(settings.ApiKey);
+            && !string.IsNullOrWhiteSpace(settings.ApiKeyProtected);
+
+    /// <summary>
+    /// Whether a key is saved that this server cannot read.
+    /// </summary>
+    protected bool IsApiKeyUnreadable(OdooSettings settings)
+        => !string.IsNullOrEmpty(settings.ApiKeyProtected) && !_apiKeyProtector.CanRead(settings.ApiKeyProtected);
+
+    /// <summary>
+    /// Why Odoo cannot be called with the saved settings, or null when it can. A saved key this server cannot read
+    /// refuses the action before anything is queued, so nothing fails order by order.
+    /// </summary>
+    /// <param name="settings">The saved settings</param>
+    /// <param name="missingMessage">What to say when the URL, database or key is missing</param>
+    protected string GetConnectionProblem(OdooSettings settings, string missingMessage)
+    {
+        if (!IsConnectionConfigured(settings))
+            return missingMessage;
+
+        return IsApiKeyUnreadable(settings) ? OdooApiKeyProtector.UnreadableMessage : null;
+    }
 
     /// <summary>
     /// The product attributes a print-name setting can name, "None" (0) first.
@@ -147,7 +170,8 @@ public class OdooAdminController : BasePluginController
         DatabaseName = settings.DatabaseName,
         Username = settings.Username,
         ApiKey = string.Empty,
-        HasApiKey = !string.IsNullOrWhiteSpace(settings.ApiKey),
+        HasApiKey = !string.IsNullOrWhiteSpace(settings.ApiKeyProtected),
+        ApiKeyUnreadable = IsApiKeyUnreadable(settings),
         LastSyncDateTime = settings.LastSyncDateTime.HasValue
             ? await _dateTimeHelper.ConvertToUserTimeAsync(settings.LastSyncDateTime.Value, DateTimeKind.Utc)
             : null,
@@ -176,14 +200,8 @@ public class OdooAdminController : BasePluginController
     {
         var settings = await _settingService.LoadSettingAsync<OdooSettings>();
 
-        if (!IsConnectionConfigured(settings))
-        {
-            return Json(new
-            {
-                ConnectionStatus = "Failed",
-                TestResultMessage = "Please fill in Odoo URL, Database Name, and API Key before syncing."
-            });
-        }
+        if (GetConnectionProblem(settings, "Please fill in Odoo URL, Database Name, and API Key before syncing.") is { } problem)
+            return Json(new { ConnectionStatus = "Failed", TestResultMessage = problem });
 
         try
         {
@@ -278,7 +296,14 @@ public class OdooAdminController : BasePluginController
             // The attribute lists are not posted back; without them the dropdowns would come back empty
             model.AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource);
             model.AvailableChoiceProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameChoiceNoneResource);
-            return PluginView("Configure", model);
+
+            // Nor is what is known of the saved key, which the key box's placeholder and warning read
+            var saved = await _settingService.LoadSettingAsync<OdooSettings>();
+            return PluginView("Configure", model with
+            {
+                HasApiKey = !string.IsNullOrWhiteSpace(saved.ApiKeyProtected),
+                ApiKeyUnreadable = IsApiKeyUnreadable(saved)
+            });
         }
 
         var settings = await _settingService.LoadSettingAsync<OdooSettings>();
@@ -287,9 +312,10 @@ public class OdooAdminController : BasePluginController
         settings.DatabaseName = model.DatabaseName.Trim();
         settings.Username = model.Username.Trim();
 
-        // Only overwrite the stored API key if the user supplied a new one
-        if (!string.IsNullOrWhiteSpace(model.ApiKey))
-            settings.ApiKey = model.ApiKey.Trim();
+        // Only overwrite the stored API key if the user supplied a new one; a plain copy left by an earlier version goes
+        var newApiKey = !string.IsNullOrWhiteSpace(model.ApiKey);
+        if (newApiKey)
+            settings.ApiKeyProtected = _apiKeyProtector.Protect(model.ApiKey.Trim());
 
         settings.ExchangeFeeProductCode = model.ExchangeFeeProductCode?.Trim() ?? string.Empty;
         settings.OnAccountPaymentMethods = string.Join(",", (model.OnAccountPaymentMethods ?? string.Empty)
@@ -308,6 +334,8 @@ public class OdooAdminController : BasePluginController
 
         // StoreId = 0 → global setting (not store-scoped)
         await _settingService.SaveSettingAsync(settings, storeId: 0);
+        if (newApiKey)
+            await OdooPlainApiKey.DeleteRowsAsync(_settingService);
         await _settingService.ClearCacheAsync();
 
         _notificationService.SuccessNotification(
@@ -325,14 +353,14 @@ public class OdooAdminController : BasePluginController
         var settings = await _settingService.LoadSettingAsync<OdooSettings>();
         var model = await PrepareConfigurationModelAsync(settings);
 
-        if (!IsConnectionConfigured(settings))
+        if (GetConnectionProblem(settings, "Please fill in Odoo URL, Database Name, and API Key before testing.") is { } problem)
         {
             model.ConnectionStatus = "Failed";
-            model.TestResultMessage = "Please fill in Odoo URL, Database Name, and API Key before testing.";
+            model.TestResultMessage = problem;
             return PluginView("Configure", model);
         }
 
-        var result = await _odooApiService.TestConnectionAsync(settings.OdooUrl, settings.DatabaseName, settings.ApiKey);
+        var result = await _odooApiService.TestConnectionAsync();
 
         model.ConnectionStatus = result.Success ? "Connected" : "Failed";
         model.TestResultMessage = result.Success
@@ -352,19 +380,19 @@ public class OdooAdminController : BasePluginController
         {
             OdooUrl = settings.OdooUrl,
             DatabaseName = settings.DatabaseName,
-            ApiKeyExists = !string.IsNullOrWhiteSpace(settings.ApiKey),
+            ApiKeyExists = !string.IsNullOrWhiteSpace(settings.ApiKeyProtected),
             ConnectionStatus = "Not tested"
         };
 
-        if (!IsConnectionConfigured(settings))
+        if (GetConnectionProblem(settings, "Please fill in Odoo URL, Database Name, and API Key before testing.") is { } problem)
         {
-            model.TestResultMessage = "Please fill in Odoo URL, Database Name, and API Key before testing.";
+            model.TestResultMessage = problem;
             return Json(model);
         }
 
         try
         {
-            var result = await _odooApiService.TestConnectionAsync(settings.OdooUrl, settings.DatabaseName, settings.ApiKey);
+            var result = await _odooApiService.TestConnectionAsync();
 
             model.ConnectionStatus = result.Success ? "Connected" : "Failed";
             model.TestResultMessage = result.Success
@@ -685,8 +713,8 @@ public class OdooAdminController : BasePluginController
     public async Task<IActionResult> RefreshOrderStatus(int id)
     {
         var settings = await _settingService.LoadSettingAsync<OdooSettings>();
-        if (!IsConnectionConfigured(settings))
-            return Json(new { ConnectionStatus = "Failed", TestResultMessage = "Please fill in Odoo URL, Database Name, and API Key first." });
+        if (GetConnectionProblem(settings, "Please fill in Odoo URL, Database Name, and API Key first.") is { } problem)
+            return Json(new { ConnectionStatus = "Failed", TestResultMessage = problem });
 
         return Json(new { ConnectionStatus = "Done", TestResultMessage = await _orderSyncService.RefreshStatusAsync(id) });
     }
