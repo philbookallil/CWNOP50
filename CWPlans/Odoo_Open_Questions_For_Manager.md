@@ -26,6 +26,9 @@
 > **4 December:** the eStore now shows Odoo's deliveries, tracking and invoices on the order, for the customer and the
 > admin, and records each delivery Odoo has finished as an eStore shipment. That goes further than Q9's "show only",
 > so Q18 tells you what changed. Q19 is a gap it leaves for returns. Q20 and Q21 are for the Odoo team.
+>
+> **14 December:** the manager answered most of what was open, after the status e-mail of that day. The answers, what
+> each settles and what is still open are in the last section, "Answers of 14 December".
 
 ## For you or the client
 
@@ -254,3 +257,153 @@ $7.50 as part of the jacket line's price, so an employee's subsidy (and store cr
 line. *To confirm:* "Should an employee's subsidy pay the print-name extra, as it pays the item?" *Our
 recommendation:* yes. It is what the line costs, and how Odoo invoices subsidy is the accountant's Q5. Paying it from
 the employee's own pocket instead would need the eStore to split the name's share out of every line price.
+
+## Answers of 14 December, and what is still open
+
+The manager answered the status e-mail of 14 December (`Odoo_Integration_Guide.md` has the state it describes). Each
+answer is followed by what it settles and what it leaves open. The plugin reference's §7 carries the work items.
+
+**Q18. Shipments from Odoo's deliveries.** *Answer:* yes, as discussed. In the discussion the manager asked for more:
+the "shipped" e-mail should give the con note (and later the courier's tracking link), and "delivered" should go when
+the courier confirms delivery, or after 3 days. **Settled:** keep recording shipments. **Built 2026-12-21** (reference §11): the
+shipment recorded as shipped only; the con note and a tracking link in the "shipped" e-mail; delivered after a set
+number of days (3). **To ask the Odoo team:** does Odoo receive proof of delivery from the courier, and can the status
+answer carry a delivered date per delivery?
+
+**Q19. Returns of orders paid on account.** *Answer:* switch the setting off. **Settled:** *Return requests for
+completed orders only* is unticked on the packname stores. Nothing to build.
+
+**Q16. The order PO number.** *Answer:* yes. **Settled.** We ask the Odoo team for the optional order-level PO number
+field, and build the 4.6 box at checkout (reference P30).
+
+**Q13. Customers without a branch.** *Answer:* yes, stores will let people register. The registration screen offers a
+choice of branch and department, as the 4.1 eStore did, and optionally a choice of subsidy (switched on per store,
+limited to the subsidies a person may choose). **Settled:** this is CW.Core work, not Odoo work: every person who
+registers has a branch, so their orders can go to Odoo. The 4.1 code is in `NOP41/Nop.Plugin.TIG.Base`
+(`BusinessLogic/Customers/RegisterLogic.cs`, `PrepareRegisterModel`; `Models/Customers/TIGRegisterModel.cs`;
+`Views/Customer/Register.cshtml`, `Views/_Registration.cshtml`). Store self-registration was deleted from 5.00 in
+phase 8 Part 1 (`CWPlans/LegacyVersions/NOP41_To_500_Gap_Analysis.md`), so it comes back as a new design (reference P32).
+
+**Service sold on its own.** *Answer:* none is planned. **Settled:** an order of services alone needs no rule
+(reference P20 closed).
+
+**Collecting in store.** *Answer:* "What does collect orders in store mean?" **Still open; to explain:** at checkout
+nop can offer "Pick up in store" instead of a delivery: the customer collects the goods at a pickup point (the store's
+counter or a depot) and no courier is used. Today the eStore holds a packname order whose customer chose that, because
+Odoo has not said how it takes a pickup. If no store offers pickup, pickup stays switched off and nothing is needed.
+
+**Subsidy and the print-name extra.** *Answer:* yes, together with a dollar-value subsidy. **Settled:** subsidy (unit
+or dollar) pays the extra as part of the line's price, as built. Reference P16 closed.
+
+**Q15. Card payments on Odoo's invoice.** *Answer:* to discuss with the client. **Still open.**
+
+**Q5. Subsidy, store credit, discounts, exchange fees.** *Answers:*
+- Subsidy: the company is invoiced in full. **Settled** (our recommendation).
+- Store credit: handled and used up in the eStore. If the store-credit liability also sits in Odoo, the eStore tells
+  Odoo when credit is used, to reduce it. **Open:** does Odoo hold that liability? It would once returns go into Odoo
+  (Q20), since an Odoo return can end in an Odoo credit note. To settle together with Q20.
+- Discounts: at the cost of the company that owns Odoo, never charged on to its customer. **Settled:** the invoice
+  shows the discounted price (a discount line or a lower line price), as recommended.
+- Exchange fees: paid by the person exchanging, by card or another online method, and shown to them including GST.
+  The fee should come from Odoo as a product, the way other products do. **Settled:** the Odoo team creates the fee
+  products (below); the eStore syncs them and sends its own price per store, which replaces Odoo's default. **Open:**
+  how this fits the eStore's fee rules per store (CW.Core's fee settings set the amounts today), reference P19.
+
+**Q4. Cancelling an order.** *Answer:* not sure; explore Odoo's standard way. **Still open:** to ask the Odoo team what
+standard Odoo offers. Cancelling a sales order in standard Odoo needs the right to change sales orders, which the
+eStore's Odoo user does not have (Q10).
+
+**Q10. Rights of the eStore's Odoo user.** *Answer:* "Do not understand what that means?" **To explain:** the eStore
+signs in to Odoo as one Odoo user, with the access key typed into the eStore's settings. Whatever that user may do in
+Odoo, anyone holding the key may do too. The eStore only needs to read stores, products and companies and to call the
+two order methods of the eStore add-on. We ask the Odoo team to give the live user exactly those rights, so a leaked key
+could not change or delete anything else in Odoo.
+
+**Q11. Where the branches come from.** *Answer:* "Can I have more details on this?" **To explain:** the eStore builds
+its branches from each Odoo store's linked companies and their delivery contacts. The Odoo team's document describes
+another way: the contacts marked as belonging to the store. On the test system both give exactly the same branches on
+all three stores. We only ask the Odoo team to confirm that the live system is set up the same way, so no branch is
+missing or extra there.
+
+**Q20. Returns among the deliveries.** *Answer:* returns should go into Odoo as Odoo returns, through Odoo's return
+system. The replacement product of an exchange shows as a normal delivery and ships to the same delivery location as
+other orders. **Settled:** returns and exchanges go into Odoo (reference P31, new work on both sides). **Still to ask
+the Odoo team** (now more pressing): once returns exist in Odoo, they must not be listed among an order's deliveries,
+or each delivery must say its direction, so the eStore records outgoing ones only (reference P27).
+
+**Q21. Invoice currency.** *Answer:* everything will be in AUD. A new staging database is coming, set up in AUD and the
+Australian region. **Settled.** When it arrives the eStore's Odoo settings (address, database, key) change and the
+first sync is run again.
+
+**GST basis of Odoo's prices.** *Answer:* "There is no such thing as live pricing, that is a Jim2 thing. We are storing
+prices in NOP. We sync products and pricing over from Odoo." **Still open; to explain:** we meant the live Odoo system,
+not live pricing. The question is whether the prices typed into Odoo include GST. On the test system they are before
+GST, and the eStore shows prices including GST, so the sync must know which basis Odoo uses (reference P14). The new
+staging database may settle it.
+
+**The format version in every status answer.** *Answer:* not sure. **Still open:** a question for the Odoo team, not
+the manager.
+
+**Home-address orders with no packname.** Not answered. **Still open:** a question for the Odoo team.
+
+**The exchange-fee product.** *Answer:* the Odoo team can create the fee products; the eStore's price per store
+replaces the default price. **Settled.**
+
+**Print-name extra charged once.** *Answer:* yes; a required print name is included in the price. **Settled** for the
+required name. **Still to confirm with the Odoo team:** that for an optional name Odoo does not add the $7.50 again on
+top of the line price, which already includes it.
+
+## Answers of 14 December (second message), and what is still open
+
+The manager answered the reply of 14 December: the remaining questions for the manager, and the ten questions for the
+Odoo team that went with it (numbered 1–10 below as they were sent). Each answer is followed by what it settles.
+
+**For the manager**
+
+**Collecting in store.** *Answer:* 99% of stores will not offer pickup; a store that did would hand out from the
+company's own address. **Settled:** pickup stays switched off. A packname pickup order stays held (reference P24) and
+needs nothing more unless a store asks for pickup.
+
+**Q10. Rights of the eStore's Odoo user.** *Answer:* later. **Deferred:** a go-live item (see Odoo team question 3).
+
+**Q11. Where the branches come from.** *Answer:* yes, live is being set up that way. **Settled.**
+
+**GST basis of Odoo's prices.** *Answer:* determine it with the new AUD staging database; the eStore should also read
+the setting in Odoo that says how prices are held, and price accordingly. **Settled as a direction:** the product sync
+reads Odoo's tax setting (whether a product's sales tax is included in its price) instead of assuming a basis, and
+converts to nop's *Prices include tax* when they differ. To build once the AUD staging database is available
+(reference P14).
+
+**Store credit.** *Answer:* yes, correct (it stays in the eStore; if returns into Odoo create an Odoo credit note, the
+eStore tells Odoo when credit is used). **Settled.**
+
+**For the Odoo team**
+
+1. **Proof of delivery and a delivered date per delivery** (Q18). *Answer:* yes, this is possible. **Settled as a
+   direction:** Odoo adds a delivered date to each delivery in the status answer; the eStore marks the shipment
+   delivered at that date, and the "after 3 days" rule stays as the fallback for a delivery Odoo has no date for.
+   **To agree with the Odoo team:** the field's name and format (reference P33).
+2. **Cancelling an order** (Q4). *Answer:* research Odoo's standard cancellation; an order already in production may not
+   be cancellable, depending on its state. **Open:** a research task on our side, on Odoo 20's standard sales-order
+   cancel and which states allow it (reference P22).
+3. **The live integration user's rights** (Q10). *Answer:* to review: the user takes a user licence, and a real user may
+   have to be used, matching the limited rights as closely as possible. **Open,** with the Odoo team.
+4. **Branches on live** (Q11). *Answer:* yes, the same way; live and test will be clones. **Settled.**
+5. **Returns among an order's deliveries** (Q20). *Answer:* yes. A return from the customer is checked and confirmed in
+   the eStore; then the product is returned in Odoo, and put back in stock or in the reject bin location. **Settled:**
+   return transfers will appear, so each delivery must carry its direction and the eStore records outgoing ones only
+   (reference P27, now needed before returns go into Odoo).
+6. **The format version in every status answer.** *Answer:* "Not sure what this means." **To explain:** the eStore and
+   Odoo agreed a version number for the order format, so each side knows which fields the other understands. Odoo
+   should report it in each status answer (`contract_version`); the test system does not yet. Until it does, an admin
+   ticks *Odoo takes delivery addresses* by hand once the add-on is new enough (reference P17).
+7. **A home-address order with no packname.** *Answer:* no; this should be controlled on the eStore side first, so it
+   never reaches Odoo. **Settled:** Odoo will not take it. **To design (CW.Core):** the checkout keeps a plain order
+   from going to an address other than its branch's, instead of the eStore holding it after placement (reference P18).
+8. **The $7.50 on an optional print name.** *Answer:* yes, leave it alone; there is no format document. **Settled.**
+9. **An order-level PO number in the import** (Q16). *Answer:* yes. **Settled:** the Odoo team adds the field
+   (reference P30).
+10. **Returns into Odoo** (Q20). *Answer:* review how Odoo 20 handles returns and work out how the eStore enters the
+    data. It happens only after the eStore has confirmed the return; then the exchange's order is sent, the return is
+    recorded, and the returned stock goes back in stock or to the reject bin. **Open:** a research and design task on
+    our side (reference P31).

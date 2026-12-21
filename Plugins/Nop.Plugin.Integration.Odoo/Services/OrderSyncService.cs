@@ -53,9 +53,11 @@ public class OrderSyncService : IOrderSyncService
     /// <summary>How long the read of one order's status holds its lock.</summary>
     protected static readonly TimeSpan StatusReadLockTime = TimeSpan.FromMinutes(2);
 
-    /// <summary>How long the recording of one order's deliveries holds its lock (each delivery's transaction may take
-    /// up to a minute).</summary>
-    protected static readonly TimeSpan ShipmentRecordLockTime = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// How long the scheduled delivered step starts new work. It runs before the send, whose budget is
+    /// <see cref="ScheduledRunBudget"/>; together they end before nop's task request gives up.
+    /// </summary>
+    protected static readonly TimeSpan DeliveredRunBudget = TimeSpan.FromSeconds(20);
 
     protected static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -959,7 +961,7 @@ public class OrderSyncService : IOrderSyncService
             // before the shipment is written, and on a database that reads committed snapshots two recorders would both
             // see the same units free. A reader that finds the lock taken records nothing; the holder records the same
             // deliveries and logs them
-            if (!await _locker.PerformActionWithLockAsync($"Odoo.OrderShipments.{order.Id}", ShipmentRecordLockTime,
+            if (!await _locker.PerformActionWithLockAsync(OdooOrderShipmentRules.LockKey(order.Id), OdooOrderShipmentRules.RecordLockTime,
                     async () => result = await _odooShipmentService.RecordDeliveriesAsync(order, status)))
                 return;
         }
@@ -1273,6 +1275,44 @@ public class OrderSyncService : IOrderSyncService
         {
             await _odooLog.CompleteLogEventAsync(logEvent.Id, sendResult.Created, sendResult.Updated + read,
                 sendResult.Skipped + notRead, sendResult.Processed + read + notRead);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task MarkShipmentsDeliveredAsync()
+    {
+        OdooShipmentRecordResult result;
+        var days = OdooOrderShipmentRules.DeliveredAfterDays(_settings);
+
+        try
+        {
+            var now = DateTime.UtcNow;
+            result = await _odooShipmentService.MarkDueShipmentsDeliveredAsync(now, days, ScheduledBatchSize, now.Add(DeliveredRunBudget));
+        }
+        catch (Exception ex)
+        {
+            result = new OdooShipmentRecordResult();
+            result.Errors.Add($"The shipments due to be marked delivered could not be read; they are tried again at the next run: {ex.Message}");
+        }
+
+        // A run with nothing to do leaves no trace in the sync log
+        if (!result.HasAnythingToLog)
+            return;
+
+        var logEvent = await _odooLog.CreateLogEventAsync("Shipments delivered (scheduled)", SyncEventType.OrderSend);
+        try
+        {
+            foreach (var message in result.Messages)
+                await _odooLog.InformationAsync(message, logEvent.Id, entityType: "Shipment");
+            foreach (var warning in result.Warnings)
+                await _odooLog.WarningAsync(warning, logEvent.Id, entityType: "Shipment");
+            foreach (var error in result.Errors)
+                await _odooLog.ErrorAsync(error, logEvent.Id, entityType: "Shipment");
+        }
+        finally
+        {
+            await _odooLog.CompleteLogEventAsync(logEvent.Id, totalUpdated: result.ShipmentsDelivered,
+                totalProcessed: result.ShipmentsDelivered + result.Errors.Count);
         }
     }
 

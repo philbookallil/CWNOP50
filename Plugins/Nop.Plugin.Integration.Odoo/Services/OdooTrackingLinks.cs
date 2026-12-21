@@ -1,4 +1,12 @@
+using System.Net;
+using Nop.Plugin.Integration.Odoo.Models.Responses;
+
 namespace Nop.Plugin.Integration.Odoo.Services;
+
+/// <summary>
+/// A number a customer tracks a delivery by, and its link (null when there is none).
+/// </summary>
+public record OdooTrackingLink(string Number, string Url);
 
 /// <summary>
 /// The tracking link of a con note: Odoo's own when it gives one, else built from the courier tracking addresses on
@@ -41,6 +49,61 @@ public static class OdooTrackingLinks
 
         return IsWebAddress(url) ? url : null;
     }
+
+    /// <summary>
+    /// The numbers a customer tracks a delivery by, each with its link: the delivery's con notes, distinct (case
+    /// ignored) in Odoo's order; with no con note, Odoo's tracking reference; else none. The order pages and the
+    /// shipment e-mail both read this, so they show the same numbers and links.
+    /// </summary>
+    /// <param name="delivery">A delivery of Odoo's status answer</param>
+    /// <param name="table">The courier tracking addresses, by courier name (see <see cref="ParseTable"/>)</param>
+    public static IList<OdooTrackingLink> ForDelivery(OdooOrderStatusDelivery delivery, IReadOnlyDictionary<string, string> table)
+    {
+        if (delivery == null)
+            return new List<OdooTrackingLink>();
+
+        var conNotes = delivery.ConNotes
+            .Where(note => !string.IsNullOrWhiteSpace(note.Number))
+            .DistinctBy(note => note.Number.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(note => new OdooTrackingLink(note.Number.Trim(), For(delivery.Carrier, note.Number, note.Url, table)))
+            .ToList();
+
+        if (conNotes.Count > 0 || string.IsNullOrWhiteSpace(delivery.Tracking))
+            return conNotes;
+
+        return new List<OdooTrackingLink>
+        {
+            new(delivery.Tracking.Trim(), For(delivery.Carrier, delivery.Tracking, null, table))
+        };
+    }
+
+    /// <summary>
+    /// The links of a delivery found by reference in an order's kept status answer.
+    /// </summary>
+    /// <param name="statusJson">The order's kept status answer</param>
+    /// <param name="deliveryReference">The delivery's reference</param>
+    /// <param name="table">The courier tracking addresses, from <see cref="ParseTable"/></param>
+    /// <returns>The links; empty when the answer cannot be read or no longer lists the delivery</returns>
+    public static IList<OdooTrackingLink> FromStatus(string statusJson, string deliveryReference, IReadOnlyDictionary<string, string> table)
+    {
+        var delivery = OdooOrderStatusResponse.TryParse(statusJson)?.Branches
+            .SelectMany(branch => branch.Deliveries)
+            .FirstOrDefault(d => string.Equals(d.Reference, deliveryReference, StringComparison.OrdinalIgnoreCase));
+
+        return ForDelivery(delivery, table);
+    }
+
+    /// <summary>
+    /// The tracking numbers as HTML for an e-mail: each number a link when it has one, else plain text, joined with
+    /// commas; every number and address HTML-encoded.
+    /// </summary>
+    /// <returns>The HTML; empty when there is no number</returns>
+    public static string ToHtml(IEnumerable<OdooTrackingLink> links) =>
+        string.Join(", ", (links ?? Enumerable.Empty<OdooTrackingLink>())
+            .Where(link => !string.IsNullOrWhiteSpace(link.Number))
+            .Select(link => IsWebAddress(link.Url)
+                ? $"<a href=\"{WebUtility.HtmlEncode(link.Url.Trim())}\">{WebUtility.HtmlEncode(link.Number)}</a>"
+                : WebUtility.HtmlEncode(link.Number)));
 
     /// <summary>
     /// Reads the courier tracking addresses setting: one courier per line, <c>Courier name | https://…{0}…</c>.

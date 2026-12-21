@@ -147,10 +147,11 @@ public class OdooOrderStatusModelFactory : IOdooOrderStatusModelFactory
                 if (!isAdmin && delivery.IsCancelled)
                     continue;
 
-                var conNotes = delivery.ConNotes
-                    .Where(note => !string.IsNullOrWhiteSpace(note.Number))
-                    .Select(note => new OdooLinkModel(note.Number, OdooTrackingLinks.For(delivery.Carrier, note.Number, note.Url, table)))
+                // Con notes when the delivery has any, else Odoo's tracking reference alone
+                var links = OdooTrackingLinks.ForDelivery(delivery, table)
+                    .Select(link => new OdooLinkModel(link.Number, link.Url))
                     .ToList();
+                var hasConNotes = delivery.ConNotes.Any(note => !string.IsNullOrWhiteSpace(note.Number));
 
                 var deliveryModel = new OdooDeliveryModel
                 {
@@ -163,10 +164,8 @@ public class OdooOrderStatusModelFactory : IOdooOrderStatusModelFactory
                     DoneOn = await LocalAsync(delivery.DoneOnUtc, "g"),
                     Address = delivery.Address?.ToSingleLine(),
                     Carrier = delivery.Carrier,
-                    ConNotes = conNotes,
-                    Tracking = conNotes.Count == 0 && !string.IsNullOrWhiteSpace(delivery.Tracking)
-                        ? new OdooLinkModel(delivery.Tracking, OdooTrackingLinks.For(delivery.Carrier, delivery.Tracking, null, table))
-                        : null,
+                    ConNotes = hasConNotes ? links : new List<OdooLinkModel>(),
+                    Tracking = hasConNotes ? null : links.FirstOrDefault(),
                     Weight = Weight(delivery.Weight),
                     Items = Items(delivery.Items),
                     Boxes = delivery.Boxes.Select(box => new OdooBoxModel

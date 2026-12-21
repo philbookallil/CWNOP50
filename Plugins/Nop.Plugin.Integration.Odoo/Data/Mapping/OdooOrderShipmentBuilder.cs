@@ -14,6 +14,7 @@ public class OdooOrderShipmentBuilder : NopEntityBuilder<OdooOrderShipment>
             .WithColumn(nameof(OdooOrderShipment.SaleOrder)).AsString(64).Nullable()
             .WithColumn(nameof(OdooOrderShipment.ShipmentId)).AsInt32().Nullable()
             .WithColumn(nameof(OdooOrderShipment.Note)).AsString(OdooOrderShipment.NoteMaxLength).Nullable()
-            .WithColumn(nameof(OdooOrderShipment.CreatedOnUtc)).AsDateTime2().NotNullable();
+            .WithColumn(nameof(OdooOrderShipment.CreatedOnUtc)).AsDateTime2().NotNullable()
+            .WithColumn(nameof(OdooOrderShipment.DeliverFailedOnUtc)).AsDateTime2().Nullable();
     }
 }

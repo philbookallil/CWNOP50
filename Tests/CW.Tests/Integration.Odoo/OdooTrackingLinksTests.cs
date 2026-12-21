@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Plugin.Integration.Odoo.Services;
 using NUnit.Framework;
 
@@ -72,4 +73,49 @@ public class OdooTrackingLinksTests
         errors[2].Should().StartWith("Line 3 ");
         errors[3].Should().StartWith("Line 4 ");
     }
+
+    #region A delivery's links and the e-mail token's HTML
+
+    private static OdooOrderStatusDelivery Delivery(string carrier, string tracking, params (string Number, string Url)[] conNotes) => new()
+    {
+        Carrier = carrier,
+        Tracking = tracking,
+        ConNotes = conNotes.Select(note => new OdooOrderStatusConNote { Number = note.Number, Url = note.Url }).ToList()
+    };
+
+    [Test]
+    public void A_delivery_gives_each_con_note_once_trimmed_with_its_link()
+    {
+        var links = OdooTrackingLinks.ForDelivery(
+            Delivery("Aramex", "IGNORED", ("CN1", null!), (" cn1 ", null!), ("CN2", "https://odoo.example/CN2"), ("", null!), (null!, null!)), Table);
+
+        links.Should().Equal(
+            new OdooTrackingLink("CN1", "https://aramex.example/track?n=CN1"),
+            new OdooTrackingLink("CN2", "https://odoo.example/CN2"));
+    }
+
+    [Test]
+    public void A_delivery_with_no_con_note_gives_its_tracking_reference()
+    {
+        OdooTrackingLinks.ForDelivery(Delivery("Aramex", " TR9 "), Table).Should().Equal(
+            new OdooTrackingLink("TR9", "https://aramex.example/track?n=TR9"));
+        OdooTrackingLinks.ForDelivery(Delivery("Aramex", null!), Table).Should().BeEmpty();
+        OdooTrackingLinks.ForDelivery(null!, Table).Should().BeEmpty();
+    }
+
+    [Test]
+    public void The_html_encodes_numbers_and_addresses_and_links_only_web_addresses()
+    {
+        OdooTrackingLinks.ToHtml(new[]
+        {
+            new OdooTrackingLink("A&1", "https://x.example/?a=1&b=\"2\""),
+            new OdooTrackingLink("<B>", null!),
+            new OdooTrackingLink("C", "javascript:alert(1)"),
+            new OdooTrackingLink(" ", "https://x.example/")
+        }).Should().Be("<a href=\"https://x.example/?a=1&amp;b=&quot;2&quot;\">A&amp;1</a>, &lt;B&gt;, C");
+
+        OdooTrackingLinks.ToHtml(null!).Should().BeEmpty();
+    }
+
+    #endregion
 }

@@ -12,6 +12,9 @@ public class OdooShipmentRecordResult
     /// <summary>How many deliveries were recorded with no shipment (nothing left, or the order is cancelled).</summary>
     public int RecordedWithoutShipment { get; set; }
 
+    /// <summary>How many shipments recorded earlier were marked delivered.</summary>
+    public int ShipmentsDelivered { get; set; }
+
     /// <summary>What was done, one sentence each.</summary>
     public List<string> Messages { get; } = new();
 

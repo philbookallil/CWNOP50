@@ -2,7 +2,7 @@
   "Group": "Integration",
   "FriendlyName": "Odoo Integration",
   "SystemName": "Integration.Odoo",
-  "Version": "2026_12_09_DATA_2.3",
+  "Version": "2026_12_14_DATA_2.4",
   "SupportedVersions": [ "5.00" ],
   "Author": "Total Image Group",
   "DisplayOrder": 1,

@@ -8,14 +8,17 @@ namespace Nop.Plugin.Integration.Odoo.Services;
 /// Creates/updates a CW.Core <see cref="Department"/> (and its <c>DEP_</c> customer role) for each
 /// active Odoo <c>estore.department</c>, and deactivates the NOP department of an archived one.
 ///
-/// Rules (see spec §6):
+/// Rules:
 ///   - resolve the parent nop store from <c>store_id</c> via <see cref="IOdooStoreMapService"/>
 ///     (run store sync first); skip store-less departments,
 ///   - archived in Odoo → deactivate the matching NOP department (never create one),
 ///   - match an existing department by (StoreId, Name); rename in Odoo creates a new one,
 ///   - reuse CW.Core's <see cref="ICustomerOverrideService.SaveDepartmentCustomerRole"/> +
 ///     <see cref="IMultiStoreService"/> — the DEP_ role naming and cache logic are NOT duplicated,
-///   - departments upsert every run (no revision skip — low volume).
+///   - a department and its role are written only when the name, the active flag or the role differs; an
+///     unchanged department is counted skipped. The role check (missing, or not named as CW.Core names it) mirrors
+///     the conditions of <see cref="ICustomerOverrideService.SaveDepartmentCustomerRole"/>: if that method ever
+///     repairs more, this check must follow, or the sync skips the repair.
 /// </summary>
 public class DepartmentSyncService : IDepartmentSyncService
 {
@@ -43,6 +46,35 @@ public class DepartmentSyncService : IDepartmentSyncService
         _storeMapService = storeMapService;
         _customerOverrideService = customerOverrideService;
         _multiStoreService = multiStoreService;
+    }
+
+    #endregion
+
+    #region Utilities
+
+    /// <summary>
+    /// Brings an active Odoo department's name onto the matching nop department and makes it active.
+    /// </summary>
+    /// <param name="department">The nop department matched by store and name</param>
+    /// <param name="name">The Odoo department's name, trimmed</param>
+    /// <returns>What changed, in order: "name" (a change of case counts), "active"; empty when nothing did</returns>
+    internal static IList<string> ApplyOdooToDepartment(Department department, string name)
+    {
+        var changes = new List<string>();
+
+        if (!string.Equals(department.Name, name, StringComparison.Ordinal))
+        {
+            department.Name = name;
+            changes.Add("name");
+        }
+
+        if (!department.Active)
+        {
+            department.Active = true;
+            changes.Add("active");
+        }
+
+        return changes;
     }
 
     #endregion
@@ -123,15 +155,36 @@ public class DepartmentSyncService : IDepartmentSyncService
 
                 if (existing != null)
                 {
-                    existing.Name = name;
-                    existing.Active = odooDept.Active;
+                    var role = await _customerOverrideService.GetCustomerRoleByIdAsync(existing.CustomerRoleId ?? 0);
+                    var changes = ApplyOdooToDepartment(existing, name);
+                    var departmentChanged = changes.Count > 0;
 
-                    // Keeps the DEP_{storeId}_{name} role in sync (CW.Core owns this logic).
-                    await _customerOverrideService.SaveDepartmentCustomerRole(existing);
-                    await _multiStoreService.UpdateDepartmentAsync(existing);
+                    // Read after the name is applied, so a renamed department's role counts as misnamed
+                    var roleMissing = role == null;
+                    var roleMisnamed = role != null && role.Name != _customerOverrideService.DepartmentCustomerRoleName(existing);
+                    if (roleMissing)
+                        changes.Add("customer role recreated");
+                    else if (roleMisnamed)
+                        changes.Add("customer role renamed");
+
+                    if (changes.Count == 0)
+                    {
+                        await _odooLogService.InformationAsync(
+                            $"Department '{existing.Name}' (ID {existing.Id}, store {nopStoreId.Value}) is unchanged.",
+                            logEventId, entityType: "Department", odooEntityId: odooDept.Id, nopEntityId: existing.Id);
+                        continue;
+                    }
+
+                    // Keeps the DEP_{storeId}_{name} role in sync (CW.Core owns this logic)
+                    if (roleMissing || roleMisnamed)
+                        await _customerOverrideService.SaveDepartmentCustomerRole(existing);
+
+                    // A recreated role's id is stored on the department
+                    if (departmentChanged || roleMissing)
+                        await _multiStoreService.UpdateDepartmentAsync(existing);
 
                     await _odooLogService.InformationAsync(
-                        $"Updated department '{existing.Name}' (ID {existing.Id}, store {nopStoreId.Value}) from Odoo department {odooDept.Id}.",
+                        $"Updated department '{existing.Name}' (ID {existing.Id}, store {nopStoreId.Value}) from Odoo department {odooDept.Id}: {string.Join(", ", changes)}.",
                         logEventId, entityType: "Department", odooEntityId: odooDept.Id, nopEntityId: existing.Id);
                     outcome = SyncOutcome.Updated;
                 }

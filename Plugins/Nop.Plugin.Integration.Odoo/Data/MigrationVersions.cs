@@ -24,4 +24,10 @@ public static class MigrationVersions
     /// <c>StatusTriedOnUtc</c>; re-arms the status reads that stopped.
     /// </summary>
     public const string OrderStatus = "2026/12/04 00:00:00";
+
+    /// <summary>
+    /// <c>Odoo_OrderShipment.DeliverFailedOnUtc</c> and an index on <c>ShipmentId</c>, for the scheduled step that
+    /// marks recorded shipments delivered.
+    /// </summary>
+    public const string DeliveredStep = "2026/12/14 00:00:00";
 }

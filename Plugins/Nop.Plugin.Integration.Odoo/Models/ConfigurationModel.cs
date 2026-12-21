@@ -95,6 +95,12 @@ public record ConfigurationModel : BaseNopModel
     public string CourierTrackingUrls { get; init; }
 
     /// <summary>
+    /// How many days after Odoo shipped a delivery its nop shipment is marked delivered; 0 at once.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.MarkDeliveredAfterDays")]
+    public int MarkDeliveredAfterDays { get; init; }
+
+    /// <summary>
     /// The nop product attribute that carries Odoo's print-name option; 0 when print names are not synced.
     /// </summary>
     [NopResourceDisplayName("Integration.Odoo.Fields.PrintNameProductAttributeId")]

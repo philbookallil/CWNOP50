@@ -850,4 +850,49 @@ public class OrderSyncServiceTests
 
         _log.Verify(log => log.CreateLogEventAsync(It.IsAny<string>(), It.IsAny<SyncEventType>()), Times.Never);
     }
+
+    [Test]
+    public async Task The_delivered_step_passes_the_days_and_runs_with_no_connection_or_an_unreadable_key()
+    {
+        _settings.MarkDeliveredAfterDays = 0;
+        _settings.OdooUrl = string.Empty;
+        _settings.ApiKeyProtected = "dp1:not-readable-here";
+        _shipments.Setup(service => service.MarkDueShipmentsDeliveredAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(new OdooShipmentRecordResult());
+
+        await _service.MarkShipmentsDeliveredAsync();
+
+        _shipments.Verify(service => service.MarkDueShipmentsDeliveredAsync(It.IsAny<DateTime>(), 0, 50,
+            It.Is<DateTime>(stopAt => stopAt > DateTime.UtcNow && stopAt <= DateTime.UtcNow.AddSeconds(21))), Times.Once);
+        _log.Verify(log => log.CreateLogEventAsync(It.IsAny<string>(), It.IsAny<SyncEventType>()), Times.Never,
+            "a run with nothing to do leaves no trace");
+    }
+
+    [Test]
+    public async Task The_delivered_step_logs_what_it_did_in_its_own_event()
+    {
+        var result = new OdooShipmentRecordResult { ShipmentsDelivered = 1 };
+        result.Messages.Add("Order NOP-1, shipment #9 (Odoo delivery WH/OUT/1) marked delivered.");
+        result.Errors.Add("Order NOP-2, shipment #10 could not be marked delivered");
+        _shipments.Setup(service => service.MarkDueShipmentsDeliveredAsync(It.IsAny<DateTime>(), 3, It.IsAny<int>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(result);
+
+        await _service.MarkShipmentsDeliveredAsync();
+
+        _log.Verify(log => log.CreateLogEventAsync("Shipments delivered (scheduled)", SyncEventType.OrderSend), Times.Once);
+        _log.Verify(log => log.InformationAsync(result.Messages[0], It.IsAny<int>(), null, "Shipment", null, null), Times.Once);
+        _log.Verify(log => log.ErrorAsync(result.Errors[0], It.IsAny<int>(), null, "Shipment", null, null), Times.Once);
+        _log.Verify(log => log.CompleteLogEventAsync(It.IsAny<int>(), 0, 1, 0, 2), Times.Once);
+    }
+
+    [Test]
+    public async Task A_failed_read_of_the_due_shipments_is_logged_not_thrown()
+    {
+        _shipments.Setup(service => service.MarkDueShipmentsDeliveredAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime>()))
+            .ThrowsAsync(new InvalidOperationException("database gone"));
+
+        await _service.MarkShipmentsDeliveredAsync();
+
+        _log.Verify(log => log.ErrorAsync(It.Is<string>(message => message.Contains("database gone")), It.IsAny<int>(), null, "Shipment", null, null), Times.Once);
+    }
 }

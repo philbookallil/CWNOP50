@@ -181,6 +181,11 @@ public class OdooIntegrationPlugin : BasePlugin, IWidgetPlugin
             var emptyCourierTable = new OdooSettings { CourierTrackingUrls = string.Empty };
             if (!await _settingService.SettingExistsAsync(emptyCourierTable, s => s.CourierTrackingUrls))
                 await _settingService.SaveSettingAsync(emptyCourierTable, s => s.CourierTrackingUrls);
+
+            // A missing row already reads as the default; saved so the settings list shows it
+            var deliveredDays = new OdooSettings();
+            if (!await _settingService.SettingExistsAsync(deliveredDays, s => s.MarkDeliveredAfterDays))
+                await _settingService.SaveSettingAsync(deliveredDays, s => s.MarkDeliveredAfterDays);
         }
 
         await InstallScheduleTaskAsync();

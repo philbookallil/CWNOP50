@@ -84,4 +84,21 @@ public class OdooSettings : ISettings
     /// (<see cref="Services.OdooTrackingLinks"/>). Empty: such con notes show without a link.
     /// </summary>
     public string CourierTrackingUrls { get; set; }
+
+    /// <summary>
+    /// How many days after Odoo shipped a delivery its nop shipment is marked delivered (nop's "Delivered" e-mail);
+    /// 0 marks it delivered as it is recorded. Odoo reports when a delivery leaves, not when it arrives. Pickup orders
+    /// are ready and delivered as they are recorded, whatever this says.
+    /// </summary>
+    public int MarkDeliveredAfterDays { get; set; } = DefaultMarkDeliveredAfterDays;
+
+    /// <summary>
+    /// The days of <see cref="MarkDeliveredAfterDays"/> when the setting was never saved.
+    /// </summary>
+    public const int DefaultMarkDeliveredAfterDays = 3;
+
+    /// <summary>
+    /// The most days <see cref="MarkDeliveredAfterDays"/> takes.
+    /// </summary>
+    public const int MaxMarkDeliveredAfterDays = 60;
 }

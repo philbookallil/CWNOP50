@@ -1,3 +1,5 @@
+using System.Globalization;
+using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
 
 namespace Nop.Plugin.Integration.Odoo.Services;
@@ -159,4 +161,71 @@ public static class OdooOrderShipmentRules
     /// </summary>
     public static string Truncate(string text, int maxLength) =>
         text == null || text.Length <= maxLength ? text : text[..maxLength];
+
+    /// <summary>
+    /// How long recording an order's deliveries, or marking its shipments delivered, holds the order's lock (each
+    /// shipment's transaction may take up to a minute).
+    /// </summary>
+    public static readonly TimeSpan RecordLockTime = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// How long a shipment whose marking as delivered failed is left alone before it is tried again.
+    /// </summary>
+    public static readonly TimeSpan DeliverRetryAfter = TimeSpan.FromHours(6);
+
+    /// <summary>
+    /// The lock an order's shipments are recorded and marked delivered under, one at a time.
+    /// </summary>
+    public static string LockKey(int orderId) => $"Odoo.OrderShipments.{orderId}";
+
+    /// <summary>
+    /// Whether a number of days is one the delivered setting takes.
+    /// </summary>
+    public static bool IsValidDeliveredAfterDays(int days) => days is >= 0 and <= OdooSettings.MaxMarkDeliveredAfterDays;
+
+    /// <summary>
+    /// The days to wait as the settings hold them, kept to 0–60 however they were saved (an edit on All settings is not checked).
+    /// </summary>
+    public static int DeliveredAfterDays(OdooSettings settings) =>
+        Math.Clamp(settings?.MarkDeliveredAfterDays ?? OdooSettings.DefaultMarkDeliveredAfterDays, 0, OdooSettings.MaxMarkDeliveredAfterDays);
+
+    /// <summary>
+    /// The latest shipped date a shipment may have to be marked delivered now.
+    /// </summary>
+    public static DateTime ShippedOnOrBefore(DateTime nowUtc, int days) => nowUtc.AddDays(-Math.Max(days, 0));
+
+    /// <summary>
+    /// The latest failure a shipment may have had to be tried again now.
+    /// </summary>
+    public static DateTime FailedOnOrBefore(DateTime nowUtc) => nowUtc - DeliverRetryAfter;
+
+    /// <summary>
+    /// The order note of a shipment the scheduled task marked delivered.
+    /// </summary>
+    /// <param name="shipmentId">The shipment</param>
+    /// <param name="shippedOnUtc">When Odoo shipped it</param>
+    /// <param name="days">The delivered setting's days</param>
+    public static string DeliveredNote(int shipmentId, DateTime shippedOnUtc, int days)
+    {
+        var wait = days > 0
+            ? $"after the {days}-day wait it is taken as delivered"
+            : "Odoo's shipments are taken as delivered at once";
+
+        return $"Shipment# {shipmentId} marked delivered: Odoo shipped it on {shippedOnUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC; {wait}. Odoo has not reported the delivery.";
+    }
+
+    /// <summary>
+    /// Whether a shipment recorded from Odoo is due to be marked delivered.
+    /// </summary>
+    /// <param name="shippedOnUtc">When Odoo shipped it (the shipment's shipped date); null when not shipped</param>
+    /// <param name="deliveredOnUtc">The shipment's delivery date; null when not delivered</param>
+    /// <param name="failedOnUtc">When marking it delivered last failed; null when it has not</param>
+    /// <param name="nowUtc">Now</param>
+    /// <param name="days">The delivered setting's days</param>
+    public static bool IsDueForDelivery(DateTime? shippedOnUtc, DateTime? deliveredOnUtc, DateTime? failedOnUtc,
+        DateTime nowUtc, int days) =>
+        shippedOnUtc.HasValue
+        && !deliveredOnUtc.HasValue
+        && shippedOnUtc.Value <= ShippedOnOrBefore(nowUtc, days)
+        && (!failedOnUtc.HasValue || failedOnUtc.Value <= FailedOnOrBefore(nowUtc));
 }

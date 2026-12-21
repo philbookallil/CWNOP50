@@ -1,6 +1,6 @@
 # Integration.Odoo: starter for the next chat
 
-2026-12-11. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
+2026-12-21. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
 stands and what comes next. It does not repeat the facts: each one lives in the document named. Update this file when
 a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 
@@ -10,13 +10,14 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
    Changes are handed over as FIND / REPLACE blocks with line numbers, bottom to top. Claude owns `Tests/CW.Tests`,
    `CWPlans/` and `References/`. The user builds, restarts and commits.
 2. `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md`. This is the one current reference.
-   - §7 holds the open items. The live ones are P17–P19 and P22–P28, plus what P20 leaves open (an order of services
-     alone is held). P28 (the department sync saves every department) is ours to build; the rest wait on answers.
+   - §7 holds the open items. The live ones are P17–P19, P22–P25, P27 and P30–P33. P30–P33 came from the answers of
+     2026-12-14.
    - §8 is the order send as built: payload, destination kinds, `Odoo_OrderSend` states, the scheduled task,
      settings, traps.
    - §9 is the status shown on nop's order pages and the shipments recorded from Odoo's deliveries.
    - §4 covers print name, branch addresses, the PO number and shipping (§4.7).
    - §10 is the API key protected with Data Protection and the branch sync saving only real changes.
+   - §11 is the department sync saving only real changes, and shipments shipped first and delivered later.
 3. `CWPlans/Odoo_Integration_Guide.md`. Section 1 gives the state on one page. Sections 2 and 9 cover Odoo for
    newcomers, with SQL and PowerShell to call Odoo yourself. Section 7 has the CW business rules the send respects.
 4. `CWPlans/Odoo_Open_Questions_For_Manager.md`. These are the questions still open with the manager, the client,
@@ -27,10 +28,10 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `Exchange_PrintName_And_Odoo_Prep_Spec.md`,
 `Handover/`). Read them only for the history of a decision.
 
-## 2. Where it stands (2026-12-11)
+## 2. Where it stands (2026-12-21)
 
-- Plugin version: `2026_12_09_DATA_2.3`.
-- Committed through `c75a592` (P21); P1 / P12 / P13 is the commit after it.
+- Plugin version: `2026_12_14_DATA_2.4`.
+- Committed through `6ce9277` (P1 / P12 / P13); P28 / P29 is the commit after it.
 - The catalogue syncs (stores, departments, products, branches) work against the staging addon.
 - The order send works on staging, through `estore_import_order` plus the scheduled task. Test sales orders on staging:
   S00139–S00149.
@@ -45,18 +46,28 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
   - a synced branch's address belongs to Odoo (no code).
 
   The dev-site run passed T0–T8 (reference §10.4). T9, typing the key on Configure, is Eduardo's.
+- P28 and P29 closed on 2026-12-21 (reference §11):
+  - the department sync saves and counts only real changes;
+  - a shipment recorded from Odoo is shipped first, and the scheduled task marks it delivered 3 days after Odoo shipped
+    it (*Mark delivered after (days)*);
+  - the token `%Shipment.TrackingLinks%` shows the con notes in the "Shipped" e-mail. **Go-live step:** add it to the
+    template on each site (reference §11.5).
+
+  The dev-site run passed T0–T13 (reference §11.6).
 
 ## 3. Next
 
-Ready to build: **P28**, the department sync counting only real changes, with the missing-role repair kept apart
-(reference §7 P28). It needs a spec (Tier 2) like P12's.
+Nothing is ready to build in this plugin without an answer first. The manager answered most questions on 2026-12-14,
+and the Odoo team's ten questions in a second message the same day: see the last two sections of
+`Odoo_Open_Questions_For_Manager.md` for what each settled and what is still open. Two research tasks came from the
+second message, Odoo 20's standard order cancel (P22) and its returns (P31). The research is done:
+`CWPlans/Odoo_Cancel_And_Returns_Research.md`, with 11 questions for the Odoo team. P22, P27 and P31 in the reference do
+not carry its results yet.
 
 The rest waits mostly on answers:
-- Q18–Q21 in `Odoo_Open_Questions_For_Manager.md`, added 2026-12-04:
-  - Q18: option A against Q9's "show only";
-  - Q19: returns of on-account orders (P26);
-  - Q20: return transfers among the deliveries (P27);
-  - Q21: the USD invoices on staging.
+- P33: the name and format of Odoo's delivered date (proposed `date_delivered`).
+- P27: the direction of a transfer (`picking_type_code`), before returns go into Odoo.
+- P30: the field Odoo adds for the order-level PO number; the checkout box is CW.Core work.
 - The older open items:
   - P17: no `contract_version`;
   - P18: kind E held;
@@ -76,7 +87,7 @@ When an answer turns into work:
 
 ## 4. Dev-site facts the last runs left in place
 
-The local database and site are in `CLAUDE.local.md`. These facts were true on 2026-12-11. Check them before relying
+The local database and site are in `CLAUDE.local.md`. These facts were true on 2026-12-21. Check them before relying
 on them.
 
 | What | State |
@@ -90,8 +101,12 @@ on them.
 | Test data left on purpose | Order NOP-5057 with shipment 3013 (sent as S00149). The synced products stay shipped |
 | The scheduled task *Odoo: send orders and read their status* | Enabled (switched back on during the P21 run). It reads the status of every *Sent* order on its schedule, which records shipments for new done deliveries |
 | `Odoo_OrderSend` | The *Sent* rows 5046 and 5049–5057 carry `OdooStoreId` 2 (set by hand: they were sent before the column existed) |
-| `Odoo_OrderShipment` and nop shipments | 5054 `WH/OUT/00148` → shipment 3015; 5055 `WH/OUT/00149` → none (an admin's hand shipment 3014 already held its item), `WH/OUT/00150` → 3016, `WH/OUT/00153` → 3017. Leave them as they are: a removed row makes the next read look at that delivery again |
+| `Odoo_OrderShipment` and nop shipments | 5054 `WH/OUT/00148` → shipment 4019; 5055 `WH/OUT/00149` → none (an admin's hand shipment 3014 already held its item), `WH/OUT/00150` → 4016, `WH/OUT/00153` → 4017 (recorded again on 2026-12-21; both orders *Delivered*). Leave them as they are: a removed row makes the next read look at that delivery again |
 | *Courier tracking addresses* | Empty |
+| *Mark delivered after (days)* | 3 |
+| A hand shipment | 4020 on NOP-5047, shipped and never delivered on purpose: the delivered step must leave it alone |
+| The "Shipped" template (*ShipmentSent.CustomerNotification*) | Carries `Tracking: %Shipment.TrackingLinks%` |
+| E-mails | Queued only; this site has never sent one |
 | *Return requests for completed orders only* (nop's order settings) | On, so on-account orders offer no returns (P26) |
 | The API key | Stored protected only (`odoosettings.apikeyprotected`, 180 characters); there is no `odoosettings.apikey` row. Moving the site folder or losing `App_Data/DataProtectionKeys` makes it unreadable: type it again on Configure |
 | Odoo branches | Eleven: branches 17–26, and branch 27 *Southside* (`ODOO_129`, partner 129, made by the 2026-12-11 sync) |

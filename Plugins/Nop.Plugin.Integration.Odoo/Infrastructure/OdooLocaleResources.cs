@@ -88,6 +88,11 @@ public static class OdooLocaleResources
         [$"{Prefix}.Fields.CourierTrackingUrls"] = "Courier tracking addresses",
         [$"{Prefix}.Fields.CourierTrackingUrls.Hint"] = "One courier per line, written: Courier name | https://…{0}… — {0} takes the con note number. Used for a con note Odoo sent no link for, matched on the delivery's carrier as Odoo names it. Only https:// or http:// addresses are accepted. Empty: such con notes show without a link.",
 
+        // When a shipment recorded from Odoo is marked delivered (Configure page)
+        [$"{Prefix}.Fields.MarkDeliveredAfterDays"] = "Mark delivered after (days)",
+        [$"{Prefix}.Fields.MarkDeliveredAfterDays.Hint"] = "Odoo reports when a delivery leaves the warehouse, not when it arrives. A shipment recorded from Odoo is marked shipped at once (the customer gets the \"Shipped\" e-mail) and delivered this many days after Odoo shipped it (the \"Delivered\" e-mail). 0: delivered at once. Pickup orders are ready and collected at once. To show the con notes in the \"Shipped\" e-mail, add %Shipment.TrackingLinks% to the body of its message template.",
+        [$"{Prefix}.Fields.MarkDeliveredAfterDays.Range"] = "Mark delivered after (days) must be from 0 to 60.",
+
         // The Odoo card of an order (admin and storefront) and the badges of the admin order lists
         [$"{Prefix}.Order.Title"] = "Odoo",
         [$"{Prefix}.Order.Public.Title"] = "Delivery progress",

@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Plugin.Integration.Odoo.Services;
 using NUnit.Framework;
@@ -130,4 +131,65 @@ public class OdooOrderShipmentRulesTests
         OdooOrderShipmentRules.TrackingNumber(new OdooOrderStatusDelivery { Tracking = " TRK " }).Should().Be("TRK");
         OdooOrderShipmentRules.TrackingNumber(new OdooOrderStatusDelivery()).Should().BeNull();
     }
+
+    #region Delivered later
+
+    private static readonly DateTime Now = new(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc);
+
+    [TestCase(-1, false)]
+    [TestCase(0, true)]
+    [TestCase(3, true)]
+    [TestCase(60, true)]
+    [TestCase(61, false)]
+    public void The_days_to_wait_run_from_0_to_60(int days, bool valid)
+    {
+        OdooOrderShipmentRules.IsValidDeliveredAfterDays(days).Should().Be(valid);
+    }
+
+    [TestCase(3, 3)]
+    [TestCase(-5, 0)]
+    [TestCase(400, 60)]
+    public void The_days_saved_out_of_range_are_kept_to_0_to_60(int saved, int used)
+    {
+        OdooOrderShipmentRules.DeliveredAfterDays(new OdooSettings { MarkDeliveredAfterDays = saved }).Should().Be(used);
+    }
+
+    [Test]
+    public void A_shipment_is_due_once_the_days_have_passed_since_Odoo_shipped_it()
+    {
+        OdooOrderShipmentRules.IsDueForDelivery(Now.AddDays(-3), null, null, Now, 3).Should().BeTrue();
+        OdooOrderShipmentRules.IsDueForDelivery(Now.AddDays(-3).AddSeconds(1), null, null, Now, 3).Should().BeFalse();
+        OdooOrderShipmentRules.IsDueForDelivery(Now, null, null, Now, 0).Should().BeTrue("0 days delivers at once");
+    }
+
+    [Test]
+    public void A_shipment_not_shipped_or_already_delivered_is_never_due()
+    {
+        OdooOrderShipmentRules.IsDueForDelivery(null, null, null, Now, 3).Should().BeFalse();
+        OdooOrderShipmentRules.IsDueForDelivery(Now.AddDays(-9), Now.AddDays(-1), null, Now, 3).Should().BeFalse();
+    }
+
+    [Test]
+    public void A_shipment_that_failed_waits_six_hours()
+    {
+        OdooOrderShipmentRules.IsDueForDelivery(Now.AddDays(-9), null, Now.AddHours(-5), Now, 3).Should().BeFalse();
+        OdooOrderShipmentRules.IsDueForDelivery(Now.AddDays(-9), null, Now.AddHours(-6), Now, 3).Should().BeTrue();
+    }
+
+    [Test]
+    public void The_delivered_note_says_when_Odoo_shipped_it_and_why_it_is_taken_as_delivered()
+    {
+        OdooOrderShipmentRules.DeliveredNote(901, new DateTime(2026, 12, 4, 21, 29, 18, DateTimeKind.Utc), 3).Should().Be(
+            "Shipment# 901 marked delivered: Odoo shipped it on 2026-12-04 21:29 UTC; after the 3-day wait it is taken as delivered. Odoo has not reported the delivery.");
+        OdooOrderShipmentRules.DeliveredNote(901, new DateTime(2026, 12, 4, 21, 29, 18, DateTimeKind.Utc), 0).Should().Be(
+            "Shipment# 901 marked delivered: Odoo shipped it on 2026-12-04 21:29 UTC; Odoo's shipments are taken as delivered at once. Odoo has not reported the delivery.");
+    }
+
+    [Test]
+    public void The_lock_key_is_the_order_one_shared_with_the_recording()
+    {
+        OdooOrderShipmentRules.LockKey(5054).Should().Be("Odoo.OrderShipments.5054");
+    }
+
+    #endregion
 }

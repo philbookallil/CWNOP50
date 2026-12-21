@@ -43,4 +43,10 @@ public class OdooOrderShipment : BaseEntity
     /// Gets or sets the date and time of creation (UTC).
     /// </summary>
     public DateTime CreatedOnUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets when marking the shipment delivered last failed (UTC); null when it has not, or succeeded since.
+    /// The scheduled task leaves the shipment alone for a while after a failure.
+    /// </summary>
+    public DateTime? DeliverFailedOnUtc { get; set; }
 }

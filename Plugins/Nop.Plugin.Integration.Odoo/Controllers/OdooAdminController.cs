@@ -183,6 +183,7 @@ public class OdooAdminController : BasePluginController
         OnAccountPaymentMethods = settings.OnAccountPaymentMethods,
         OdooTakesDestinations = settings.OdooTakesDestinations,
         CourierTrackingUrls = settings.CourierTrackingUrls,
+        MarkDeliveredAfterDays = settings.MarkDeliveredAfterDays,
         PrintNameProductAttributeId = settings.PrintNameProductAttributeId,
         PrintNameChoiceProductAttributeId = settings.PrintNameChoiceProductAttributeId,
         AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource),
@@ -291,6 +292,11 @@ public class OdooAdminController : BasePluginController
         foreach (var problem in OdooTrackingLinks.ValidateTable(model.CourierTrackingUrls))
             ModelState.AddModelError(nameof(ConfigurationModel.CourierTrackingUrls), problem);
 
+        // A shipment recorded from Odoo is marked delivered this many days after Odoo shipped it
+        if (!OdooOrderShipmentRules.IsValidDeliveredAfterDays(model.MarkDeliveredAfterDays))
+            ModelState.AddModelError(nameof(ConfigurationModel.MarkDeliveredAfterDays),
+                await _localizationService.GetResourceAsync("Integration.Odoo.Fields.MarkDeliveredAfterDays.Range"));
+
         if (!ModelState.IsValid)
         {
             // The attribute lists are not posted back; without them the dropdowns would come back empty
@@ -331,6 +337,7 @@ public class OdooAdminController : BasePluginController
         settings.PrintNameChoiceProductAttributeId = Math.Max(model.PrintNameChoiceProductAttributeId, 0);
         settings.CourierTrackingUrls = string.Join(Environment.NewLine, (model.CourierTrackingUrls ?? string.Empty)
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        settings.MarkDeliveredAfterDays = model.MarkDeliveredAfterDays;
 
         // StoreId = 0 → global setting (not store-scoped)
         await _settingService.SaveSettingAsync(settings, storeId: 0);

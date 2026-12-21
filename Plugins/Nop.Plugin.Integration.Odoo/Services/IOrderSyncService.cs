@@ -76,6 +76,14 @@ public interface IOrderSyncService
     /// due. Writes a sync log event only when there is something to do.
     /// </summary>
     Task RunScheduledAsync();
+
+    /// <summary>
+    /// The scheduled task's other step: marks delivered the shipments recorded from Odoo whose days have passed
+    /// (<see cref="Domain.OdooSettings.MarkDeliveredAfterDays"/>; with 0, every one still waiting). Calls nothing in
+    /// Odoo, so it runs whatever the connection settings say. Writes a sync log event only when something happened; a
+    /// shipment that fails is logged there, and only a sync log that cannot be written throws.
+    /// </summary>
+    Task MarkShipmentsDeliveredAsync();
 }
 
 /// <summary>
