@@ -93,11 +93,11 @@ public class OrderApprovalAdminController : BaseAdminController
 
     [HttpPost]
     [CheckPermission(CWPermissionConfigManager.ADMIN_MANAGE_ORDER_APPROVALS)]
-    public virtual async Task<IActionResult> Approve(int orderId)
+    public virtual async Task<IActionResult> Approve(int orderId, string poNumber)
     {
         var admin = await _workContext.GetCurrentCustomerAsync();
 
-        return await AnswerAsync(await _orderApprovalService.AcceptByAdminAsync(orderId, admin));
+        return await AnswerAsync(await _orderApprovalService.AcceptByAdminAsync(orderId, admin, poNumber));
     }
 
     [HttpPost]

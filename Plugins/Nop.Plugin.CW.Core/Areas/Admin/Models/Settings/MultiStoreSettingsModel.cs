@@ -17,6 +17,7 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
         BulkOrderAxisAttributeIds = new List<int>();
         ApprovalPaymentMethods = new List<string>();
         AvailableApprovalPaymentMethods = new List<SelectListItem>();
+        AvailableOrderPONumberAttributes = new List<SelectListItem>();
         RegistrationSubsidyIds = new List<int>();
         AvailableRegistrationFieldModes = new List<SelectListItem>();
         AvailableRegistrationSubsidies = new List<SelectListItem>();
@@ -274,6 +275,19 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
     [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.ApprovalExpiryDays")]
     public int ApprovalExpiryDays { get; set; }
     public bool ApprovalExpiryDays_OverrideForStore { get; set; }
+
+    #endregion
+
+    #region Order PO number
+
+    [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.OrderPONumberAttributeId")]
+    public int OrderPONumberAttributeId { get; set; }
+    public bool OrderPONumberAttributeId_OverrideForStore { get; set; }
+    public IList<SelectListItem> AvailableOrderPONumberAttributes { get; set; }
+
+    [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.OrderPONumberByApprover")]
+    public bool OrderPONumberByApprover { get; set; }
+    public bool OrderPONumberByApprover_OverrideForStore { get; set; }
 
     #endregion
 

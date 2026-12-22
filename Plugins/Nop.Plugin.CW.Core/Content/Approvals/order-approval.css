@@ -308,6 +308,26 @@
         background-color: var(--cws-primary-dark, var(--accent-blue-active-color, #248ece));
     }
 
+.order-approval-page .order-approval-po {
+    margin-bottom: 12px;
+    text-align: left;
+}
+
+    .order-approval-page .order-approval-po label {
+        display: block;
+        margin: 0 0 5px;
+    }
+
+    .order-approval-page .order-approval-po input {
+        display: block;
+        width: 100%;
+        height: auto;
+        padding: 10px;
+        border: 1px solid #ccd2d8;
+        border-radius: 4px;
+        font-size: 14px;
+    }
+
 .order-approval-page .order-approval-decline {
     margin-top: 10px;
 }
@@ -354,6 +374,7 @@
 
 .order-approval-page summary:focus-visible,
 .order-approval-page button:focus-visible,
+.order-approval-page input:focus-visible,
 .order-approval-page textarea:focus-visible {
     outline: 2px solid var(--cws-primary, var(--accent-blue-color, #4ab2f1));
     outline-offset: 2px;

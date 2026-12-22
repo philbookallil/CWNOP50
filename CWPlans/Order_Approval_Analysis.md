@@ -1,6 +1,6 @@
 # Order Approval — Analysis and Options for 5.00
 
-Status: **the engine is applied** (Part 1, 2026-11-17) **and aligned with 4.1** (2026-11-23, §10; run on the dev site the same day: A1–A18 pass, two with a note, §10.6). Part 2, the screens, is applied (2026-11-23) and run on the dev site (2026-11-24, B1–B20 pass, §11). The approver's page was redesigned and run on the dev site on 2026-11-24 (C1–C11 pass, §12). The lists of orders and approvers, and the labels of the subsidy and store credit histories, are applied and run on the dev site (2026-11-24, D1–D16 pass, §13). §1–§8 are the original analysis: where they differ, §10 holds.
+Status: **the engine is applied** (Part 1, 2026-11-17) **and aligned with 4.1** (2026-11-23, §10; run on the dev site the same day: A1–A18 pass, two with a note, §10.6). Part 2, the screens, is applied (2026-11-23) and run on the dev site (2026-11-24, B1–B20 pass, §11). The approver's page was redesigned and run on the dev site on 2026-11-24 (C1–C11 pass, §12). The lists of orders and approvers, and the labels of the subsidy and store credit histories, are applied and run on the dev site (2026-11-24, D1–D16 pass, §13). The order's PO number, which the approver can enter, is applied and run on the dev site (2026-12-22, §14). §1–§8 are the original analysis: where they differ, §10 holds.
 Gap analysis item C3 / OI 2.2.1
 (`LegacyVersions/NOP41_To_500_Gap_Analysis.md`).
 
@@ -835,3 +835,89 @@ next save works.
 
 Fixed after the run and seen on 2026-11-25: nop's "incl tax" beside every amount of the two lists; the message for a name or address that
 is not valid.
+
+---
+
+## 14. The order's PO number (2026-12-22)
+
+One PO number for the whole order, as 4.6 had it, beside the number each packname keeps on its lines. The number is one
+of nop's checkout attributes, chosen per store: nop asks for it, checks it and prints it on the order pages, the invoice
+and the order e-mails. `IOrderPONumberService` (`Services/Orders`) adds what nop does not have: filling it in from the
+packname, leaving it for the approver, and writing it on an order already placed. The rules that need no database are in
+`Helpers/OrderPONumberHelper`. Plugin version `2026_12_22_DATA_0.9`.
+
+### 14.1 Settings
+
+The *Order PO number* card on Manage Store › Store Settings and on CW Admin › Default settings:
+
+| `MultiStoreSettings` | Default | Meaning |
+|---|---|---|
+| `OrderPONumberAttributeId` | 0 | The checkout attribute; 0 = the store has no order PO number |
+| `OrderPONumberByApprover` | off | The approver can enter it. Shown only with an attribute chosen and Approvals on |
+
+Whether the number is required is set on the attribute. Only a one-line text box that shows on every order can be chosen
+(not limited to shippable products, no condition). An attribute that is deleted, changed or limited to other stores
+afterwards counts as none. Stores with different rules use one attribute each, limited to the store.
+
+### 14.2 At checkout
+
+| Situation | The box |
+|---|---|
+| Every line is for one packname, its PO number field is on (`POEntryEnabled`) and filled | Filled in with that number |
+| The customer picks another packname before typing | Follows the new packname |
+| Several packnames, a line of no packname, or a packname without a number | What was filled in is taken out |
+| The customer typed a number | Left as it is |
+| The customer emptied a box that was filled in | Stays empty until the packname's number changes |
+| The customer signs in again, or the order is placed | Starts afresh |
+
+The customer attribute `CW_OrderPONumberPrefill` remembers what was filled in last; that is how a typed number is told
+from one that follows the packname.
+
+A required box shows as optional, with "(or leave it empty for your approver to enter)", when the approver may enter it
+and an active rule with an active approver covers the customer's branch or department
+(`IOrderApprovalRuleService.CustomerHasRuleAsync`). For everybody else nop asks for it as usual. A number that is typed
+is always checked for its length.
+
+### 14.3 The approver
+
+- The approver's page and the admin Approval card show a box with the order's number.
+- Accept checks the entry before anything is decided. With no number on a required attribute the order keeps waiting and
+  the page says why. An empty box never removes a number the order has.
+- A new or changed number is saved on the order with an order note naming who entered it.
+- Decline never asks for it. If the release fails after an accept, the number stays on the order for the next try.
+- With the setting off the page shows the number, cannot change it, and requires nothing.
+
+### 14.4 Exchanges and re-orders
+
+A replacement order the system places itself takes the number of the original order, never that of the customer's cart of
+the day. A replacement ordered through the cart takes the number in the cart. A re-order, or an order declined and put
+back in the cart, brings its number along.
+
+### 14.5 Limits, by choice
+
+- A customer with a rule who leaves the number empty can still place an order that is not held (below the rule's amount,
+  paid by card, or the replacement of a return). That order has no number. Asking again at placement would mean checking
+  the rule before the order exists. The setting's hint says so.
+- A default value on the attribute counts as typed: it is never replaced, and it satisfies "required". Leave it empty.
+- With the checkout open in two tabs, the older tab posts the number it was drawn with, and that then counts as typed.
+- The e-mails sent at placement do not have a number the approver enters later.
+- Nothing stops an admin deleting the chosen attribute (4.6 had a filter). The store then has no order PO number, and
+  orders already placed keep the text on their pages.
+- The number is not sent to Odoo yet (`Odoo_Plugin_Reference.md` §7, P30).
+
+### 14.6 Traps
+
+| Trap | What actually happens |
+|---|---|
+| nop's attribute parser `AddAttribute` | adds a second value instead of replacing the first, and answers an empty string for a value XML cannot hold, which loses the order's other attributes. The number is cleaned and the old value removed first |
+| `Order.CheckoutAttributeDescription` | is written in the customer's language at placement. Writing it again would translate and re-price the other rows, so only the number's own row changes |
+| nop's "required" and "too short" messages | carry no attribute id. `ShoppingCartOverrideService.RemoveOrderPONumberWarningsAsync` recognises them by their text, built from the same resources. A unit test runs nop's own check and fails if nop writes them differently |
+| The packname checkout asks for the lines and the attribute boxes at the same time | only the request that draws the boxes fills the number in; both would save it at once and leave two rows |
+| Signing in | `MigrateShoppingCartAsync` replaces the customer's checkout attributes with the visitor's, so what was filled in is forgotten with them |
+
+### 14.7 Test run (2026-12-22, dev site, store 1)
+
+23 of 24 steps pass; none fails. PayPal with the number left empty was not run: PayPal is not set up on that site. An
+override was cleared to a default of None only. Orders 6058–6066 and return 4008 are the run's.
+Unit tests: `Tests/CW.Tests/Core` (`OrderPONumber*Tests`, `OrderApproval*PONumberTests`).
+The spec, with the 24 steps: `Deprecated/OrderPONumber_Spec.md`.

@@ -55,6 +55,7 @@ public class ShoppingCartOverrideModelFactory : ShoppingCartModelFactory, IShopp
     protected readonly IPackNameService _packNameService;
     protected readonly ISettingService _settingService;
     protected new readonly IOrderTotalCalculationOverrideService _orderTotalCalculationService;
+    protected readonly IOrderPONumberService _orderPONumberService;
 
     #endregion
 
@@ -113,7 +114,8 @@ public class ShoppingCartOverrideModelFactory : ShoppingCartModelFactory, IShopp
         IPackNameContext packNameContext,
         IExchangeService exchangeService,
         IPackNameService packNameService,
-        ISettingService settingService) : base(addressSettings,
+        ISettingService settingService,
+        IOrderPONumberService orderPONumberService) : base(addressSettings,
                                                 captchaSettings,
                                                 catalogSettings,
                                                 commonSettings,
@@ -170,11 +172,48 @@ public class ShoppingCartOverrideModelFactory : ShoppingCartModelFactory, IShopp
         _packNameService = packNameService;
         _settingService = settingService;
         _orderTotalCalculationService = orderTotalCalculationService;
+        _orderPONumberService = orderPONumberService;
     }
 
     #endregion
 
     #region Utilities
+
+    /// <summary>
+    /// Fills in the order's PO number from the packname, before nop reads the checkout attributes the cart has
+    /// </summary>
+    /// <param name="cart">The cart shown</param>
+    protected virtual async Task PrefillOrderPONumberAsync(IList<ShoppingCartItem> cart)
+        => await _orderPONumberService.PrefillAsync(await _workContext.GetCurrentCustomerAsync(),
+            (await _storeContext.GetCurrentStoreAsync()).Id, cart);
+
+    /// <summary>
+    /// nop's checkout attribute boxes, with the order's PO number shown as optional to a customer who may leave it for
+    /// the approver
+    /// </summary>
+    /// <param name="cart">The cart shown</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the boxes
+    /// </returns>
+    protected override async Task<IList<ShoppingCartModel.CheckoutAttributeModel>> PrepareCheckoutAttributeModelsAsync(IList<ShoppingCartItem> cart)
+    {
+        var models = await base.PrepareCheckoutAttributeModelsAsync(cart);
+
+        var storeId = (await _storeContext.GetCurrentStoreAsync()).Id;
+        var attributeId = (await _orderPONumberService.GetAttributeAsync(storeId))?.Id;
+        var model = attributeId == null ? null : models.FirstOrDefault(attribute => attribute.Id == attributeId);
+
+        if (model is { IsRequired: true }
+            && await _orderPONumberService.CanLeaveForApproverAsync((await _workContext.GetCurrentCustomerAsync()).Id, storeId))
+        {
+            model.IsRequired = false;
+            model.TextPrompt = string.Format(await _localizationService.GetResourceAsync("Plugins.CW.Core.OrderPONumber.LeaveForApprover"),
+                !string.IsNullOrEmpty(model.TextPrompt) ? model.TextPrompt : model.Name);
+        }
+
+        return models;
+    }
 
     protected static bool ShouldInject()
     {
@@ -664,6 +703,10 @@ public class ShoppingCartOverrideModelFactory : ShoppingCartModelFactory, IShopp
         bool validateCheckoutAttributes = false,
         bool prepareAndDisplayOrderReviewData = false)
     {
+        //the cart page; the order summary of the checkout pages has no boxes
+        if (isEditable)
+            await PrefillOrderPONumberAsync(cart);
+
         var modelResult = await base.PrepareShoppingCartModelAsync(model, cart, isEditable, validateCheckoutAttributes, prepareAndDisplayOrderReviewData);
 
         if (!prepareAndDisplayOrderReviewData && !ShouldInject())
@@ -721,6 +764,11 @@ public class ShoppingCartOverrideModelFactory : ShoppingCartModelFactory, IShopp
 
         var cart = packNameCart.Cast<ShoppingCartItem>().ToList();
 
+        //the cart lines are asked for beside the attribute boxes, so that request does not fill anything in: both would
+        //save the number at once
+        if (!loadItems)
+            await PrefillOrderPONumberAsync(cart);
+
         await base.PrepareShoppingCartModelAsync(model, cart, isEditable, validateCheckoutAttributes, prepareAndDisplayOrderReviewData);
         model.HasItems = cart.Count != 0;
 
@@ -755,6 +803,8 @@ public class ShoppingCartOverrideModelFactory : ShoppingCartModelFactory, IShopp
     public virtual async Task<IList<ShoppingCartModel.CheckoutAttributeModel>> PreparePackNameCheckoutAttributeModelsAsync(
         IList<ShoppingCartItem> cart)
     {
+        await PrefillOrderPONumberAsync(cart);
+
         return await PrepareCheckoutAttributeModelsAsync(cart);
     }
 

@@ -47,6 +47,7 @@ public class OrderApprovalReviewModelTests
     private List<OrderItem> _items = null!;
     private List<PackNameOrderGroupDTO> _groups = null!;
     private List<PackName> _packNames = null!;
+    private OrderPONumberEntry? _poNumber;
     private OrderApprovalModelFactory _factory = null!;
 
     #endregion
@@ -65,6 +66,10 @@ public class OrderApprovalReviewModelTests
         _items = [];
         _groups = [];
         _packNames = [];
+        _poNumber = null;
+
+        var poNumberService = new Mock<IOrderPONumberService>();
+        poNumberService.Setup(mock => mock.GetApproverEntryAsync(_order)).ReturnsAsync(() => _poNumber!);
 
         var approvalService = new Mock<IOrderApprovalService>();
         approvalService.Setup(mock => mock.GetByTokenAsync(Token)).ReturnsAsync(() => (_approval, _request));
@@ -124,6 +129,7 @@ public class OrderApprovalReviewModelTests
             new Mock<IDateTimeHelper>().Object,
             localizationService.Object,
             approvalService.Object,
+            poNumberService.Object,
             orderService.Object,
             packNameService.Object,
             priceFormatter.Object,
@@ -148,6 +154,45 @@ public class OrderApprovalReviewModelTests
 
         group.Items.Add(item);
         setUp?.Invoke(group);
+    }
+
+    #endregion
+
+    #region PO number
+
+    [Test]
+    public async Task The_page_shows_the_PO_number_and_whether_it_can_be_entered()
+    {
+        (await PrepareAsync()).PONumberName.Should().BeNull("the store uses none");
+
+        _poNumber = new OrderPONumberEntry("PO number", "4500", true, true, 20);
+        var model = await PrepareAsync();
+
+        (model.PONumberName, model.PONumber, model.CanEnterPONumber, model.PONumberRequired, model.PONumberMaxLength).Should().Be(("PO number", "4500", true, true, 20));
+    }
+
+    [Test]
+    public async Task A_link_that_no_longer_decides_does_not_show_the_PO_number()
+    {
+        _poNumber = new OrderPONumberEntry("PO number", "4500", true, true, 20);
+        _approval.Status = OrderApprovalStatus.Approved;
+
+        var model = await PrepareAsync();
+
+        model.CanEnterPONumber.Should().BeFalse();
+        model.PONumber.Should().BeNull();
+    }
+
+    [TestCase(OrderApprovalResult.PONumberRequired)]
+    [TestCase(OrderApprovalResult.PONumberInvalid)]
+    public async Task A_refused_number_says_why(OrderApprovalResult result)
+    {
+        var model = await _factory.PrepareReviewModelAsync(Token, result);
+
+        model.CanDecide.Should().BeTrue();
+        model.MessageIsError.Should().BeTrue();
+        model.Message.Should().Be($"Plugins.CW.Core.OrderApproval.Result.{result}");
+        OrderPONumberLocaleResources.Resources.Should().ContainKey(model.Message);
     }
 
     #endregion

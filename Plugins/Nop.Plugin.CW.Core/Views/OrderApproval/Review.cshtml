@@ -51,6 +51,10 @@
                 }
                 <span>@T("Plugins.CW.Core.OrderApproval.Items") <strong>@Model.ItemCount</strong></span>
                 <span>@T("Plugins.CW.Core.OrderApproval.Totals.Payable") <strong>@Model.Payable</strong></span>
+                @if (!Model.CanEnterPONumber && !string.IsNullOrEmpty(Model.PONumber))
+                {
+                    <span>@Model.PONumberName <strong>@Model.PONumber</strong></span>
+                }
                 @if (!Model.GroupsOpen)
                 {
                     @*works only with the script, which shows it*@
@@ -155,6 +159,19 @@
 
                 <div class="order-approval-decision">
                     <form asp-route="@OrderApprovalDefaults.AcceptRouteName" asp-route-token="@Model.Token" method="post">
+                        @if (Model.CanEnterPONumber)
+                        {
+                            <div class="order-approval-po">
+                                <label for="poNumber">
+                                    @Model.PONumberName
+                                    @if (Model.PONumberRequired)
+                                    {
+                                        <span class="required">*</span>
+                                    }
+                                </label>
+                                <input type="text" id="poNumber" name="poNumber" value="@Model.PONumber" maxlength="@Model.PONumberMaxLength" required="@Model.PONumberRequired" autocomplete="off" />
+                            </div>
+                        }
                         <button type="submit" class="order-approval-accept">@T("Plugins.CW.Core.OrderApproval.Accept")</button>
                     </form>
 

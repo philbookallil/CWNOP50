@@ -1,6 +1,6 @@
 # Integration.Odoo: starter for the next chat
 
-2026-12-21. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
+2026-12-22. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
 stands and what comes next. It does not repeat the facts: each one lives in the document named. Update this file when
 a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 
@@ -28,10 +28,10 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `Exchange_PrintName_And_Odoo_Prep_Spec.md`,
 `Handover/`). Read them only for the history of a decision.
 
-## 2. Where it stands (2026-12-21)
+## 2. Where it stands (2026-12-22)
 
 - Plugin version: `2026_12_14_DATA_2.4`.
-- Committed through `6ce9277` (P1 / P12 / P13); P28 / P29 is the commit after it.
+- Committed through `a242308` (P28 / P29).
 - The catalogue syncs (stores, departments, products, branches) work against the staging addon.
 - The order send works on staging, through `estore_import_order` plus the scheduled task. Test sales orders on staging:
   S00139–S00149.
@@ -57,7 +57,9 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 3. Next
 
-Nothing is ready to build in this plugin without an answer first. The manager answered most questions on 2026-12-14,
+One thing can be built without an answer: P18, on the CW.Core side. A plain order of a store that sends to Odoo would ship
+only to its branch's address, so kind E stops happening and its hold stays as a safety net. Everything else needs an
+answer first. The manager answered most questions on 2026-12-14,
 and the Odoo team's ten questions in a second message the same day: see the last two sections of
 `Odoo_Open_Questions_For_Manager.md` for what each settled and what is still open. Two research tasks came from the
 second message, Odoo 20's standard order cancel (P22) and its returns (P31). The research is done:
@@ -67,7 +69,8 @@ not carry its results yet.
 The rest waits mostly on answers:
 - P33: the name and format of Odoo's delivered date (proposed `date_delivered`).
 - P27: the direction of a transfer (`picking_type_code`), before returns go into Odoo.
-- P30: the field Odoo adds for the order-level PO number; the checkout box is CW.Core work.
+- P30: the name of the field Odoo adds for the order-level PO number. The number itself is on the nop order since
+  2026-12-22 (CW.Core, `Order_Approval_Analysis.md` §14); `IOrderPONumberService.GetOrderPONumberAsync` reads it.
 - The older open items:
   - P17: no `contract_version`;
   - P18: kind E held;

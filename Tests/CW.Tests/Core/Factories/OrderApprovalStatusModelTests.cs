@@ -63,6 +63,7 @@ public class OrderApprovalStatusModelTests
             new Mock<IDateTimeHelper>().Object,
             localizationService.Object,
             approvalService.Object,
+            new Mock<IOrderPONumberService>().Object,
             new Mock<IOrderService>().Object,
             new Mock<IPackNameService>().Object,
             new Mock<IPriceFormatter>().Object,

@@ -208,6 +208,21 @@ the same way. Nothing in nop sends to a shipping address; the Odoo send puts it 
 (`References/Odoo_Plugin_Reference.md` of Integration.Odoo, §8.5). Tests:
 `Tests/CW.Tests/Core/Services/Orders/PackNameDeliveryAddressEmailTests.cs`; dev-site run 2026-12-02, order 5052.
 
+### 3.8 The order's PO number and the lines' (2026-12-22)
+
+An order can carry two kinds of PO number, and neither replaces the other:
+
+| Number | Where | Whose |
+|---|---|---|
+| The line's | `PackNameOrderItem.POEntry`, a snapshot taken at placement | the packname's own |
+| The order's | a checkout attribute the store chooses, in nop's `Order.CheckoutAttributesXml` and its description | typed at checkout, filled in when the order is for one packname, or entered by the approver |
+
+The order's number is described in `Order_Approval_Analysis.md` §14. A replacement order the system places itself takes
+the original order's number (`IOrderPONumberService.CopyOrderPONumberAsync`), as its line takes the returned line's.
+
+The packname card of the admin order page now lists the order's checkout attributes, whichever they are: CW's card
+stands in for nop's products card, which is where nop prints them, so a packname order showed none before.
+
 ---
 
 ## 4. Traps worth remembering

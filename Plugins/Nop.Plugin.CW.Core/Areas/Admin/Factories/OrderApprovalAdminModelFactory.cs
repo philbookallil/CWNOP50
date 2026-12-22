@@ -3,6 +3,7 @@ using Nop.Plugin.CW.Core.Areas.Admin.Models.Approvals;
 using Nop.Plugin.CW.Core.Domain.Approvals;
 using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Services.Approvals;
+using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.CW.Core.Services.Security;
 using Nop.Services.Catalog;
 using Nop.Services.Directory;
@@ -26,6 +27,7 @@ public class OrderApprovalAdminModelFactory : IOrderApprovalAdminModelFactory
     protected readonly IDateTimeHelper _dateTimeHelper;
     protected readonly ILocalizationService _localizationService;
     protected readonly IOrderApprovalService _orderApprovalService;
+    protected readonly IOrderPONumberService _orderPONumberService;
     protected readonly IOrderService _orderService;
     protected readonly IPermissionService _permissionService;
     protected readonly IPriceFormatter _priceFormatter;
@@ -40,6 +42,7 @@ public class OrderApprovalAdminModelFactory : IOrderApprovalAdminModelFactory
         IDateTimeHelper dateTimeHelper,
         ILocalizationService localizationService,
         IOrderApprovalService orderApprovalService,
+        IOrderPONumberService orderPONumberService,
         IOrderService orderService,
         IPermissionService permissionService,
         IPriceFormatter priceFormatter)
@@ -50,6 +53,7 @@ public class OrderApprovalAdminModelFactory : IOrderApprovalAdminModelFactory
         _dateTimeHelper = dateTimeHelper;
         _localizationService = localizationService;
         _orderApprovalService = orderApprovalService;
+        _orderPONumberService = orderPONumberService;
         _orderService = orderService;
         _permissionService = permissionService;
         _priceFormatter = priceFormatter;
@@ -93,10 +97,19 @@ public class OrderApprovalAdminModelFactory : IOrderApprovalAdminModelFactory
 
         if (model.IsPending && model.CanManage)
         {
-            var storeId = (await _orderService.GetOrderByIdAsync(orderId))?.StoreId ?? 0;
+            var order = await _orderService.GetOrderByIdAsync(orderId);
 
-            if (storeId > 0)
-                model.Suggestions = ApproverSuggestionModel.From(await _approverService.SearchApproversAsync(storeId));
+            if (order?.StoreId > 0)
+                model.Suggestions = ApproverSuggestionModel.From(await _approverService.SearchApproversAsync(order.StoreId));
+
+            if (order != null && await _orderPONumberService.GetApproverEntryAsync(order) is { CanEnter: true } entry)
+            {
+                model.CanEnterPONumber = true;
+                model.PONumberName = entry.Name;
+                model.PONumber = entry.PONumber;
+                model.PONumberRequired = entry.Required;
+                model.PONumberMaxLength = entry.MaxLength;
+            }
         }
 
         foreach (var request in await _orderApprovalService.GetRequestsAsync(approval.Id))

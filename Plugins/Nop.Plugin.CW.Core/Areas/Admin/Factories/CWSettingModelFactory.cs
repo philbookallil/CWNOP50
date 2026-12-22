@@ -2,6 +2,7 @@
 using Nop.Core.Domain.Customers;
 using Nop.Plugin.CW.Core.Areas.Admin.Models.Settings;
 using Nop.Plugin.CW.Core.Domain.Settings;
+using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.CW.Core.Services.Shipping;
 using Nop.Plugin.CW.Core.Services.Subsidies;
 using Nop.Services.Catalog;
@@ -21,6 +22,7 @@ public class CWSettingModelFactory : ICWSettingModelFactory
     protected readonly IProductAttributeService _productAttributeService;
     protected readonly ICustomerService _customerService;
     protected readonly ILocalizationService _localizationService;
+    protected readonly IOrderPONumberService _orderPONumberService;
     protected readonly IPackNameShippingMethodService _packNameShippingMethodService;
     protected readonly IPaymentPluginManager _paymentPluginManager;
     protected readonly ISubsidyService _subsidyService;
@@ -33,6 +35,7 @@ public class CWSettingModelFactory : ICWSettingModelFactory
         IProductAttributeService productAttributeService,
         ICustomerService customerService,
         ILocalizationService localizationService,
+        IOrderPONumberService orderPONumberService,
         IPackNameShippingMethodService packNameShippingMethodService,
         IPaymentPluginManager paymentPluginManager,
         ISubsidyService subsidyService)
@@ -41,6 +44,7 @@ public class CWSettingModelFactory : ICWSettingModelFactory
         _productAttributeService = productAttributeService;
         _customerService = customerService;
         _localizationService = localizationService;
+        _orderPONumberService = orderPONumberService;
         _packNameShippingMethodService = packNameShippingMethodService;
         _paymentPluginManager = paymentPluginManager;
         _subsidyService = subsidyService;
@@ -202,6 +206,9 @@ public class CWSettingModelFactory : ICWSettingModelFactory
             model.ApprovalSecondReminderDays_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.ApprovalSecondReminderDays, storeId);
             model.ApprovalExpiryDays_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.ApprovalExpiryDays, storeId);
 
+            model.OrderPONumberAttributeId_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.OrderPONumberAttributeId, storeId);
+            model.OrderPONumberByApprover_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.OrderPONumberByApprover, storeId);
+
             model.RegistrationSubsidyIds = storeSettings.RegistrationSubsidyIds;
             model.RegistrationDepartmentMode_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.RegistrationDepartmentMode, storeId);
             model.RegistrationSubsidyMode_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.RegistrationSubsidyMode, storeId);
@@ -223,6 +230,15 @@ public class CWSettingModelFactory : ICWSettingModelFactory
                 Value = paymentMethod.PluginDescriptor.SystemName,
                 Text = paymentMethod.PluginDescriptor.FriendlyName
             });
+
+        //the attributes that can hold the PO number; one that no longer can drops off the picker, so the next save forgets it
+        model.AvailableOrderPONumberAttributes.Add(new SelectListItem
+        {
+            Value = "0",
+            Text = await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.MultiStores.Settings.OrderPONumberAttributeId.None")
+        });
+        foreach (var attribute in await _orderPONumberService.GetUsableAttributesAsync(storeId))
+            model.AvailableOrderPONumberAttributes.Add(new SelectListItem { Value = attribute.Id.ToString(), Text = attribute.Name });
 
         //how the registration form shows the department and the subsidy
         foreach (var mode in Enum.GetValues<RegistrationFieldMode>())

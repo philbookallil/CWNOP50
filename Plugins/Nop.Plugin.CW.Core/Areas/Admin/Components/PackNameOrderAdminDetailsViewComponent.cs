@@ -23,6 +23,8 @@ public class PackNameOrderAdminDetailsViewComponent : NopViewComponent
         if (!model.HasPackNameItems)
             return Content(string.Empty);
 
+        model.CheckoutAttributeInfo = orderModel.IsLoggedInAsVendor ? null : orderModel.CheckoutAttributeInfo;
+
         return View(model);
     }
 }

@@ -72,10 +72,14 @@ public class OrderApprovalController : BasePublicController
     [HttpPost]
     [CheckAccessPublicStore(ignore: true)]
     [CheckAccessClosedStore(ignore: true)]
-    public virtual async Task<IActionResult> Accept(string token)
+    public virtual async Task<IActionResult> Accept(string token, string poNumber)
     {
-        var result = await _orderApprovalService.AcceptByTokenAsync(token);
+        var result = await _orderApprovalService.AcceptByTokenAsync(token, poNumber);
         var model = await _orderApprovalModelFactory.PrepareReviewModelAsync(token, result);
+
+        //an order not accepted keeps what was typed in the box
+        if (model.CanEnterPONumber && !string.IsNullOrWhiteSpace(poNumber))
+            model.PONumber = poNumber;
 
         return ReviewView(model);
     }

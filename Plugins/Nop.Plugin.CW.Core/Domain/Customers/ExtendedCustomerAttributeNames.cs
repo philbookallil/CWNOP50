@@ -10,4 +10,10 @@ public static class ExtendedCustomerAttributeNames
     /// attribute removed, the first time the account is seen active
     /// </summary>
     public static string PackNameAwaitsAccount = "CW_PackNameAwaitsAccount";
+
+    /// <summary>
+    /// The PO number the checkout filled in last from the packname ordered for, by store: it tells a number the customer
+    /// typed from one that follows the packname. Removed with the checkout attributes once the order is placed
+    /// </summary>
+    public static string OrderPONumberPrefill = "CW_OrderPONumberPrefill";
 }

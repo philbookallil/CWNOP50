@@ -58,6 +58,7 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     protected readonly ISubsidyOrderingService _subsidyOrderingService;
     protected readonly Lazy<ISubsidyAllocationService> _subsidyAllocationService;
     protected readonly Lazy<IExchangeService> _exchangeService;
+    protected readonly IOrderPONumberService _orderPONumberService;
 
     #endregion
 
@@ -108,7 +109,8 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     IRepository<ReturnRequest> returnRequestRepository,
     ISubsidyOrderingService subsidyOrderingService,
     Lazy<ISubsidyAllocationService> subsidyAllocationService,
-    Lazy<IExchangeService> exchangeService) : base(catalogSettings,
+    Lazy<IExchangeService> exchangeService,
+    IOrderPONumberService orderPONumberService) : base(catalogSettings,
         aclService,
         checkoutAttributeParser,
         checkoutAttributeService,
@@ -155,6 +157,7 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
         _subsidyOrderingService = subsidyOrderingService;
         _subsidyAllocationService = subsidyAllocationService;
         _exchangeService = exchangeService;
+        _orderPONumberService = orderPONumberService;
     }
 
     #endregion
@@ -415,6 +418,41 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
         return SubsidyQuantityCapHelper.GetQuantityLeft(packNameCredit, productId, cartUnits);
     }
 
+    /// <summary>
+    /// Takes out nop's messages about an empty order PO number when the customer may leave it for the approver: that it
+    /// is required, and that it is too short. A number that was typed is checked as nop checks it.
+    /// </summary>
+    /// <param name="warnings">The cart's warnings</param>
+    /// <param name="customerId">The customer the cart belongs to</param>
+    /// <param name="checkoutAttributesXml">The checkout attributes checked</param>
+    protected virtual async Task RemoveOrderPONumberWarningsAsync(IList<string> warnings, int customerId, string checkoutAttributesXml)
+    {
+        var storeId = (await _storeContext.GetCurrentStoreAsync()).Id;
+        var attribute = await _orderPONumberService.GetAttributeAsync(storeId);
+
+        if (attribute == null
+            || _checkoutAttributeParser.ParseValues(checkoutAttributesXml, attribute.Id).Any(value => !string.IsNullOrWhiteSpace(value))
+            || !await _orderPONumberService.CanLeaveForApproverAsync(customerId, storeId))
+        {
+            return;
+        }
+
+        var name = await _localizationService.GetLocalizedAsync(attribute, entity => entity.Name);
+
+        //the messages are written as nop writes them; one copy is taken out, so the same message of another attribute stays
+        if (attribute.IsRequired)
+        {
+            var textPrompt = await _localizationService.GetLocalizedAsync(attribute, entity => entity.TextPrompt);
+
+            warnings.Remove(!string.IsNullOrEmpty(textPrompt)
+                ? textPrompt
+                : string.Format(await _localizationService.GetResourceAsync("ShoppingCart.SelectAttribute"), name));
+        }
+
+        if (attribute.ValidationMinLength > 0)
+            warnings.Remove(string.Format(await _localizationService.GetResourceAsync("ShoppingCart.TextboxMinimumLength"), name, attribute.ValidationMinLength.Value));
+    }
+
     #endregion
 
     #region Overrides
@@ -533,7 +571,36 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     }
 
     /// <summary>
-    /// nop's whole-cart checks, with the line limit counted per packname.
+    /// nop's reset; when it clears the checkout attributes, what was filled in for the order's PO number is forgotten
+    /// with them, so the next cart is filled in again
+    /// </summary>
+    public override async Task ResetCheckoutDataAsync(Customer customer, int storeId,
+        bool clearCouponCodes = false, bool clearCheckoutAttributes = false,
+        bool clearRewardPoints = true, bool clearShippingMethod = true,
+        bool clearPaymentMethod = true)
+    {
+        await base.ResetCheckoutDataAsync(customer, storeId, clearCouponCodes, clearCheckoutAttributes,
+            clearRewardPoints, clearShippingMethod, clearPaymentMethod);
+
+        if (clearCheckoutAttributes)
+            await _orderPONumberService.ForgetPrefillAsync(customer, storeId);
+    }
+
+    /// <summary>
+    /// nop's move of a visitor's cart at sign-in. It replaces the customer's checkout attributes with the visitor's, so
+    /// what was filled in for the order's PO number is forgotten with them
+    /// </summary>
+    public override async Task MigrateShoppingCartAsync(Customer fromCustomer, Customer toCustomer, bool includeCouponCodes)
+    {
+        await base.MigrateShoppingCartAsync(fromCustomer, toCustomer, includeCouponCodes);
+
+        if (fromCustomer.Id != toCustomer.Id)
+            await _orderPONumberService.ForgetPrefillAsync(toCustomer, (await _storeContext.GetCurrentStoreAsync()).Id);
+    }
+
+    /// <summary>
+    /// nop's whole-cart checks, with the line limit counted per packname, and without asking for an order PO number the
+    /// customer may leave for the approver.
     /// </summary>
     /// <remarks>
     /// A packname cart is ordered as one basket per packname, and AddToCartAsync already applies
@@ -545,6 +612,9 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
         string checkoutAttributesXml, bool validateCheckoutAttributes)
     {
         var warnings = await base.GetShoppingCartWarningsAsync(shoppingCart, checkoutAttributesXml, validateCheckoutAttributes);
+
+        if (validateCheckoutAttributes && warnings.Count > 0 && shoppingCart.Count > 0)
+            await RemoveOrderPONumberWarningsAsync(warnings, shoppingCart[0].CustomerId, checkoutAttributesXml);
 
         if (shoppingCart.Count <= _shoppingCartSettings.MaximumShoppingCartItems)
             return warnings;

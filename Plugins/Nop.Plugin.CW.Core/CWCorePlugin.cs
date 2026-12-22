@@ -10,6 +10,7 @@ using Nop.Plugin.CW.Core.Domain.Messages;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.DataBase;
+using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.CW.Core.Services.Registration;
 using Nop.Plugin.CW.Core.Services.Subsidies;
 using Nop.Services.Cms;
@@ -2330,6 +2331,7 @@ public class CWCorePlugin : BasePlugin, IWidgetPlugin
 
         await _localizationService.AddOrUpdateLocaleResourceAsync(OrderApprovalLocaleResources.Resources);
         await _localizationService.AddOrUpdateLocaleResourceAsync(SelfRegistrationLocaleResources.Resources);
+        await _localizationService.AddOrUpdateLocaleResourceAsync(OrderPONumberLocaleResources.Resources);
     }
 
     #endregion

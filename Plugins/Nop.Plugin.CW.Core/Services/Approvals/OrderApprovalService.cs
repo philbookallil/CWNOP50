@@ -42,6 +42,7 @@ public class OrderApprovalService : IOrderApprovalService
     protected readonly ILogger _logger;
     protected readonly IOrderApprovalRuleService _orderApprovalRuleService;
     protected readonly IOrderApprovalWorkflowMessageService _messageService;
+    protected readonly IOrderPONumberService _orderPONumberService;
     protected readonly IOrderProcessingOverrideService _orderProcessingService;
     protected readonly IOrderService _orderService;
     protected readonly IRepository<Approver> _approverRepository;
@@ -60,6 +61,7 @@ public class OrderApprovalService : IOrderApprovalService
         ILogger logger,
         IOrderApprovalRuleService orderApprovalRuleService,
         IOrderApprovalWorkflowMessageService messageService,
+        IOrderPONumberService orderPONumberService,
         IOrderProcessingOverrideService orderProcessingService,
         IOrderService orderService,
         IRepository<Approver> approverRepository,
@@ -74,6 +76,7 @@ public class OrderApprovalService : IOrderApprovalService
         _logger = logger;
         _orderApprovalRuleService = orderApprovalRuleService;
         _messageService = messageService;
+        _orderPONumberService = orderPONumberService;
         _orderProcessingService = orderProcessingService;
         _orderService = orderService;
         _approverRepository = approverRepository;
@@ -321,6 +324,41 @@ public class OrderApprovalService : IOrderApprovalService
     }
 
     /// <summary>
+    /// Puts the PO number entered by who accepts on the order, with a note saying who entered it. The number stays if
+    /// the order then cannot be released: it is still the order's number at the next try.
+    /// </summary>
+    /// <param name="order">The order</param>
+    /// <param name="poNumber">The number entered</param>
+    /// <param name="decidedBy">Who accepts</param>
+    /// <returns>Why the order cannot be accepted; null when it can</returns>
+    protected virtual async Task<OrderApprovalResult?> SetPONumberAsync(Order order, string poNumber, string decidedBy)
+    {
+        var previous = await _orderPONumberService.GetOrderPONumberAsync(order);
+
+        switch (await _orderPONumberService.SetByApproverAsync(order, poNumber))
+        {
+            case OrderPONumberResult.Required:
+                return OrderApprovalResult.PONumberRequired;
+
+            case OrderPONumberResult.Invalid:
+                return OrderApprovalResult.PONumberInvalid;
+
+            case OrderPONumberResult.Changed:
+                await _orderService.UpdateOrderAsync(order);
+
+                var current = await _orderPONumberService.GetOrderPONumberAsync(order);
+                await AddOrderNoteAsync(order, previous == null
+                    ? string.Format(await _localizationService.GetResourceAsync("Plugins.CW.Core.OrderPONumber.Note.Entered"), current, decidedBy)
+                    : string.Format(await _localizationService.GetResourceAsync("Plugins.CW.Core.OrderPONumber.Note.Changed"), previous, current, decidedBy));
+
+                return null;
+
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
     /// Decides a pending approval: accepted, declined or expired
     /// </summary>
     /// <param name="orderId">Order identifier</param>
@@ -330,8 +368,9 @@ public class OrderApprovalService : IOrderApprovalService
     /// <param name="adminCustomerId">The admin who decided, if one did</param>
     /// <param name="comment">The reason of a decline or an expiry</param>
     /// <param name="requestId">The link used, which must still be live</param>
+    /// <param name="poNumber">The PO number entered by who accepts</param>
     protected virtual Task<OrderApprovalResult> DecideAsync(int orderId, OrderApprovalStatus outcome, string decidedBy,
-        int? approverId, int? adminCustomerId, string comment, int? requestId)
+        int? approverId, int? adminCustomerId, string comment, int? requestId, string poNumber = null)
     {
         return RunLockedAsync(orderId, async () =>
         {
@@ -353,6 +392,10 @@ public class OrderApprovalService : IOrderApprovalService
                 await EndAsCancelledAsync(approval);
                 return OrderApprovalResult.AlreadyDecided;
             }
+
+            //the number is checked before anything is decided, so a refusal leaves the order waiting as it was
+            if (outcome == OrderApprovalStatus.Approved && await SetPONumberAsync(order, poNumber, decidedBy) is OrderApprovalResult refusal)
+                return refusal;
 
             //the approval is decided before the order moves, so the status-change guard sees an order no longer held
             approval.Status = outcome;
@@ -659,7 +702,7 @@ public class OrderApprovalService : IOrderApprovalService
 
     #region Decisions
 
-    public virtual async Task<OrderApprovalResult> AcceptByTokenAsync(string token)
+    public virtual async Task<OrderApprovalResult> AcceptByTokenAsync(string token, string poNumber)
     {
         var (approval, request) = await GetByTokenAsync(token);
 
@@ -667,7 +710,7 @@ public class OrderApprovalService : IOrderApprovalService
             return OrderApprovalResult.NotFound;
 
         return await DecideAsync(approval.OrderId, OrderApprovalStatus.Approved,
-            await DecidedByAsync(request), request.ApproverId, null, null, request.Id);
+            await DecidedByAsync(request), request.ApproverId, null, null, request.Id, poNumber);
     }
 
     public virtual async Task<OrderApprovalResult> DeclineByTokenAsync(string token, string reason)
@@ -686,11 +729,11 @@ public class OrderApprovalService : IOrderApprovalService
             await DecidedByAsync(request), request.ApproverId, null, reason, request.Id);
     }
 
-    public virtual async Task<OrderApprovalResult> AcceptByAdminAsync(int orderId, Customer admin)
+    public virtual async Task<OrderApprovalResult> AcceptByAdminAsync(int orderId, Customer admin, string poNumber)
     {
         ArgumentNullException.ThrowIfNull(admin);
 
-        return await DecideAsync(orderId, OrderApprovalStatus.Approved, await AdminNameAsync(admin), null, admin.Id, null, null);
+        return await DecideAsync(orderId, OrderApprovalStatus.Approved, await AdminNameAsync(admin), null, admin.Id, null, null, poNumber);
     }
 
     public virtual async Task<OrderApprovalResult> DeclineByAdminAsync(int orderId, Customer admin, string reason)

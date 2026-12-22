@@ -122,11 +122,12 @@ public interface IOrderApprovalService
     /// Accepts an order from an approver's link: the order is released and the customer told
     /// </summary>
     /// <param name="token">The token from the link</param>
+    /// <param name="poNumber">The order's PO number as entered; empty keeps the one the order has</param>
     /// <returns>
     /// A task that represents the asynchronous operation
     /// The task result contains what happened
     /// </returns>
-    Task<OrderApprovalResult> AcceptByTokenAsync(string token);
+    Task<OrderApprovalResult> AcceptByTokenAsync(string token, string poNumber);
 
     /// <summary>
     /// Declines an order from an approver's link: the order is cancelled, its lines go back to the customer's cart
@@ -145,11 +146,12 @@ public interface IOrderApprovalService
     /// </summary>
     /// <param name="orderId">Order identifier</param>
     /// <param name="admin">The admin deciding</param>
+    /// <param name="poNumber">The order's PO number as entered; empty keeps the one the order has</param>
     /// <returns>
     /// A task that represents the asynchronous operation
     /// The task result contains what happened
     /// </returns>
-    Task<OrderApprovalResult> AcceptByAdminAsync(int orderId, Customer admin);
+    Task<OrderApprovalResult> AcceptByAdminAsync(int orderId, Customer admin, string poNumber);
 
     /// <summary>
     /// Declines an order on the approvers' behalf

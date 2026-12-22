@@ -2,7 +2,7 @@
   "Group": "CW",
   "FriendlyName": "CW Core Plugin",
   "SystemName": "CW.Core",
-  "Version": "2026_12_14_DATA_0.8",
+  "Version": "2026_12_22_DATA_0.9",
   "SupportedVersions": [ "5.00" ],
   "Author": "CW Team",
   "DisplayOrder": 1,

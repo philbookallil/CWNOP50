@@ -15,6 +15,15 @@
     var hidePackNameBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hidePackNameBlockAttributeName);
 }
 
+@if (!string.IsNullOrEmpty(Model.CheckoutAttributeInfo))
+{
+    <nop-card asp-name="packname-order-checkout-attributes" asp-icon="fas fa-list-ul" asp-title="@T("Plugins.CW.Core.PackNameCheckout.CheckoutAttributes")" asp-hide-block-attribute-name="@hidePackNameBlockAttributeName" asp-hide="@hidePackNameBlock" asp-advanced="false">
+        <div class="card-body">
+            @Html.Raw(Model.CheckoutAttributeInfo)
+        </div>
+    </nop-card>
+}
+
 @foreach (var group in Model.Groups)
 {
     <nop-card asp-name="packname-order-@group.PackNameId" asp-icon="fas fa-user-tag" asp-title="@group.PackName" asp-hide-block-attribute-name="@hidePackNameBlockAttributeName" asp-hide="@hidePackNameBlock" asp-advanced="false">

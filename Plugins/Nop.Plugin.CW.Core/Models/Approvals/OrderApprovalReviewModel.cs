@@ -91,6 +91,25 @@ public record OrderApprovalReviewModel : BaseNopModel
     public string Payable { get; set; }
 
     /// <summary>
+    /// Gets or sets the name of the order's PO number; null when the store uses none
+    /// </summary>
+    public string PONumberName { get; set; }
+
+    /// <summary>
+    /// Gets or sets the order's PO number, or what the approver typed when the order could not be accepted
+    /// </summary>
+    public string PONumber { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the approver can enter or correct the PO number
+    /// </summary>
+    public bool CanEnterPONumber { get; set; }
+
+    public bool PONumberRequired { get; set; }
+
+    public int PONumberMaxLength { get; set; }
+
+    /// <summary>
     /// Gets or sets the reason the approver gives when declining
     /// </summary>
     public string DeclineReason { get; set; }

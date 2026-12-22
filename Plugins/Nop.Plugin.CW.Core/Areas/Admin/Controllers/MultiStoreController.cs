@@ -2989,6 +2989,9 @@ public class MultiStoreController : BaseAdminController
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.ApprovalSecondReminderDays, model.ApprovalSecondReminderDays_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.ApprovalExpiryDays, model.ApprovalExpiryDays_OverrideForStore, storeId, false);
 
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.OrderPONumberAttributeId, model.OrderPONumberAttributeId_OverrideForStore, storeId, false);
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.OrderPONumberByApprover, model.OrderPONumberByApprover_OverrideForStore, storeId, false);
+
             model.DefaultPackNameCustomerRoleIds ??= [];
 
             storeSettings.DefaultPackNameCustomerRoleIds = model.DefaultPackNameCustomerRoleIds.ToList();
@@ -3274,6 +3277,9 @@ public class MultiStoreController : BaseAdminController
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.ApprovalFirstReminderDays, model.ApprovalFirstReminderDays_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.ApprovalSecondReminderDays, model.ApprovalSecondReminderDays_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.ApprovalExpiryDays, model.ApprovalExpiryDays_OverrideForStore, storeId, false);
+
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.OrderPONumberAttributeId, model.OrderPONumberAttributeId_OverrideForStore, storeId, false);
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.OrderPONumberByApprover, model.OrderPONumberByApprover_OverrideForStore, storeId, false);
 
             if (clearPreSelectedShippingAddress)
             {

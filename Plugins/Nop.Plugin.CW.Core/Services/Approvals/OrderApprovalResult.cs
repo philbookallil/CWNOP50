@@ -53,5 +53,15 @@ public enum OrderApprovalResult
     /// <summary>
     /// The approvers are not the ones the change started from: somebody else changed them
     /// </summary>
-    ChangedMeanwhile = 90
+    ChangedMeanwhile = 90,
+
+    /// <summary>
+    /// The order must have a PO number before it is accepted, and has none
+    /// </summary>
+    PONumberRequired = 100,
+
+    /// <summary>
+    /// The PO number entered is shorter or longer than the store allows
+    /// </summary>
+    PONumberInvalid = 110
 }

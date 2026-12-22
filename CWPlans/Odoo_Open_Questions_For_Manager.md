@@ -274,7 +274,8 @@ answer carry a delivered date per delivery?
 completed orders only* is unticked on the packname stores. Nothing to build.
 
 **Q16. The order PO number.** *Answer:* yes. **Settled.** We ask the Odoo team for the optional order-level PO number
-field, and build the 4.6 box at checkout (reference P30).
+field, and build the 4.6 box at checkout (reference P30). **2026-12-22:** the box at checkout and the approver's entry
+are built. The number reaches Odoo once the Odoo team names the field.
 
 **Q13. Customers without a branch.** *Answer:* yes, stores will let people register. The registration screen offers a
 choice of branch and department, as the 4.1 eStore did, and optionally a choice of subsidy (switched on per store,

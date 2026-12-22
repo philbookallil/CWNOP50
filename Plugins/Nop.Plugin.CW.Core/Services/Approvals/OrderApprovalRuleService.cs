@@ -103,6 +103,25 @@ public class OrderApprovalRuleService : IOrderApprovalRuleService
     }
 
     /// <summary>
+    /// The active rules that cover a customer, with the branch and departments they were found by
+    /// </summary>
+    /// <param name="customerId">The customer who places the orders</param>
+    /// <param name="storeId">Store identifier</param>
+    protected virtual async Task<(int BranchId, int[] DepartmentIds, IList<ApprovalRule> Rules)> GetRulesAsync(int customerId, int storeId)
+    {
+        var branchId = (await _branchService.GetBranchByCustomerIdAsync(customerId))?.Id ?? 0;
+        var departmentIds = await GetDepartmentIdsAsync(customerId, storeId);
+
+        var rules = await _approvalRuleRepository.Table
+            .Where(rule => rule.StoreId == storeId && rule.Active
+                && ((rule.ScopeTypeId == (int)ApprovalScopeType.Branch && rule.ScopeId == branchId)
+                    || (rule.ScopeTypeId == (int)ApprovalScopeType.Department && departmentIds.Contains(rule.ScopeId))))
+            .ToListAsync();
+
+        return (branchId, departmentIds, rules);
+    }
+
+    /// <summary>
     /// Whether any item of an order replaces an item of an exchange
     /// </summary>
     /// <param name="order">The order</param>
@@ -152,14 +171,7 @@ public class OrderApprovalRuleService : IOrderApprovalRuleService
         if (!await IsOnWaitingPaymentMethodAsync(order))
             return OrderApprovalRequirement.NotRequired;
 
-        var branchId = (await _branchService.GetBranchByCustomerIdAsync(order.CustomerId))?.Id ?? 0;
-        var departmentIds = await GetDepartmentIdsAsync(order.CustomerId, order.StoreId);
-
-        var rules = await _approvalRuleRepository.Table
-            .Where(rule => rule.StoreId == order.StoreId && rule.Active
-                && ((rule.ScopeTypeId == (int)ApprovalScopeType.Branch && rule.ScopeId == branchId)
-                    || (rule.ScopeTypeId == (int)ApprovalScopeType.Department && departmentIds.Contains(rule.ScopeId))))
-            .ToListAsync();
+        var (branchId, departmentIds, rules) = await GetRulesAsync(order.CustomerId, order.StoreId);
 
         if (rules.Count == 0)
             return OrderApprovalRequirement.NotRequired;
@@ -176,6 +188,25 @@ public class OrderApprovalRuleService : IOrderApprovalRuleService
             return OrderApprovalRequirement.NotRequired;
 
         return requirement;
+    }
+
+    public virtual async Task<bool> CustomerHasRuleAsync(int customerId, int storeId)
+    {
+        if (!await _cwFeatureService.IsEnabledAsync(CWFeature.Approvals, storeId))
+            return false;
+
+        var (_, _, rules) = await GetRulesAsync(customerId, storeId);
+
+        if (rules.Count == 0)
+            return false;
+
+        var ruleIds = rules.Select(rule => rule.Id).ToArray();
+
+        return await (from mapping in _approvalRuleApproverRepository.Table
+                      join approver in _approverRepository.Table on mapping.ApproverId equals approver.Id
+                      where ruleIds.Contains(mapping.ApprovalRuleId) && approver.Active && !approver.Deleted
+                      select mapping.Id)
+            .AnyAsync();
     }
 
     #endregion

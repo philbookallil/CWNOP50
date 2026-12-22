@@ -13,6 +13,12 @@ public record AdminPackNameOrderDetailsModel : BaseNopModel
 
     public IList<AdminPackNameOrderGroupModel> Groups { get; set; } = new List<AdminPackNameOrderGroupModel>();
 
+    /// <summary>
+    /// Gets or sets the order's checkout attributes as nop wrote them (HTML, already encoded); null for a vendor, who
+    /// does not see them on nop's page either
+    /// </summary>
+    public string CheckoutAttributeInfo { get; set; }
+
     public AdminPackNameOrderSettlementModel SettlementTotals { get; set; }
 
     public bool HasSettlement => SettlementTotals != null;

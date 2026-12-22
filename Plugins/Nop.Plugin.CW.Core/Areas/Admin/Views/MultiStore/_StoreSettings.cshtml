@@ -23,6 +23,9 @@
 
     const string hideApprovalsBlockAttributeName = "MultiStoreSettings.HideApprovalsBlock";
     var hideApprovalsBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideApprovalsBlockAttributeName);
+
+    const string hideOrderPONumberBlockAttributeName = "MultiStoreSettings.HideOrderPONumberBlock";
+    var hideOrderPONumberBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideOrderPONumberBlockAttributeName);
 }
 
 <form id="multistore-settings-form" asp-controller="MultiStore" asp-action="StoreSettings" method="post">
@@ -620,6 +623,30 @@
                 </div>
             </div>
         </nop-card>
+        <nop-card asp-name="order-po-number-defaults" asp-icon="fas fa-file-invoice" asp-title="@T("Plugins.CW.Core.Admin.MultiStores.Settings.OrderPONumberSection")" asp-hide-block-attribute-name="@hideOrderPONumberBlockAttributeName" asp-hide="@hideOrderPONumberBlock" asp-advanced="false">
+            <div class="card-body">
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="OrderPONumberAttributeId_OverrideForStore" asp-input="OrderPONumberAttributeId" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="OrderPONumberAttributeId" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="OrderPONumberAttributeId" asp-items="Model.AvailableOrderPONumberAttributes" />
+                        <span asp-validation-for="OrderPONumberAttributeId"></span>
+                    </div>
+                </div>
+                <div class="form-group row" id="pnlOrderPONumberByApprover">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="OrderPONumberByApprover_OverrideForStore" asp-input="OrderPONumberByApprover" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="OrderPONumberByApprover" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-editor asp-for="OrderPONumberByApprover" />
+                        <span asp-validation-for="OrderPONumberByApprover"></span>
+                    </div>
+                </div>
+            </div>
+        </nop-card>
         <nop-card asp-name="register-defaults" asp-icon="fas fa-user" asp-title="@T("Plugins.CW.Core.Admin.MultiStores.Settings.Registration")" asp-hide-block-attribute-name="@hideRegisterBlockAttributeName" asp-hide="@hideRegisterBlock" asp-advanced="false">
             <div class="card-body">
                 <div class="form-group row pnlPackNameOnly">
@@ -685,7 +712,8 @@
         ["bulkOrderEnable"]              = Html.IdFor(model => model.BulkOrderEnable).ToString(),
         ["bulkOrderShowProductImages"]   = Html.IdFor(model => model.BulkOrderShowProductImages).ToString(),
         ["bulkOrderShowAttributeImages"] = Html.IdFor(model => model.BulkOrderShowAttributeImages).ToString(),
-        ["approvalsEnable"]              = Html.IdFor(model => model.ApprovalsEnable).ToString()
+        ["approvalsEnable"]              = Html.IdFor(model => model.ApprovalsEnable).ToString(),
+        ["orderPONumberAttribute"]       = Html.IdFor(model => model.OrderPONumberAttributeId).ToString()
     };
 }
 
@@ -767,6 +795,9 @@
 
         //Order approvals card
         toggleRow('#pnlApprovalSettings', isChecked('approvalsEnable'));
+
+        //Order PO number card
+        toggleRow('#pnlOrderPONumberByApprover', isChecked('approvalsEnable') && Number($('#' + ids.orderPONumberAttribute).val()) > 0);
     }
 
     //ONE GENERATOR FOR BOTH BUTTONS. The two markup scripts were the same twenty lines with three
@@ -852,6 +883,7 @@
     //showElement/hideElement are just removeClass/addClass('d-none'), so two
     //independent togglers fighting over one element is last-writer-wins.
     $panel.on('change.stset', FORM + ' input[type=checkbox]', applySettingVisibility);
+    $panel.on('change.stset', '#' + ids.orderPONumberAttribute, applySettingVisibility);
 
     //UseStaffAsPackName forces UseBranchesAsPackNameList. That is a value rule,
     //not a visibility rule, so it stays separate from applySettingVisibility().

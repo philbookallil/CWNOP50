@@ -173,6 +173,22 @@ public class MultiStoreSettings : ISettings
 
     #endregion
 
+    #region Order PO number
+
+    /// <summary>
+    /// The checkout attribute that holds the PO number of the whole order; 0 when the store does not use one. An
+    /// attribute that no longer fits (deleted, not a one-line text box, not offered in the store) counts as 0.
+    /// </summary>
+    public int OrderPONumberAttributeId { get; set; }
+
+    /// <summary>
+    /// Whether the approver of a held order can enter its PO number. A customer whose orders may need approval can then
+    /// leave a required number for the approver.
+    /// </summary>
+    public bool OrderPONumberByApprover { get; set; }
+
+    #endregion
+
     #region Self-registration
 
     /// <summary>

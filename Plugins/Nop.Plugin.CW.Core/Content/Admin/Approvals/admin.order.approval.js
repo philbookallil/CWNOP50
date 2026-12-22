@@ -46,7 +46,13 @@
         }
 
         $card.on('click.cwapproval', '.cw-approval-approve', function () {
-            post($cfg.data('approveUrl'), {}, $cfg.data('confirmApprove'));
+            post($cfg.data('approveUrl'), { poNumber: $('#cw-approval-po-number').val() || '' }, $cfg.data('confirmApprove'));
+        });
+
+        //Enter would press the first button of nop's order form
+        $card.on('keydown.cwapproval', '#cw-approval-po-number', function (e) {
+            if (e.key === 'Enter')
+                e.preventDefault();
         });
 
         $card.on('click.cwapproval', '.cw-approval-decline', function () {

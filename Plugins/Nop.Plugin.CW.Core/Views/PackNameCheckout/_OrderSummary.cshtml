@@ -170,11 +170,7 @@
                         }
                     }
 
-                    PackNameCheckout.startRequest();
-                    $(".packname-checkout-attributes").load('@Url.Action("CheckoutAttributes", "PackNameCheckout")',
-                        function () {
-                            PackNameCheckout.endRequest();
-                        });
+                    reloadCheckoutAttributes();
 
                     if ($('.total-info').length > 0 && data.totalssectionhtml) {
                         $('.total-info').replaceWith(data.totalssectionhtml);
@@ -189,6 +185,29 @@
                 }
             });
         }
+    }
+
+    //Text boxes are saved with the form, not while they are typed in, so what was typed since the page was drawn is
+    //carried over to the new boxes. The new boxes then post the form themselves, which saves it.
+    function reloadCheckoutAttributes() {
+        var $attributes = $('.packname-checkout-attributes');
+        var typed = [];
+
+        $attributes.find('input[type=text], textarea').each(function () {
+            if (this.id && this.value !== this.defaultValue)
+                typed.push({ id: this.id, value: this.value });
+        });
+
+        PackNameCheckout.startRequest();
+        $attributes.load('@Url.Action("CheckoutAttributes", "PackNameCheckout")', function (response, status) {
+            if (status !== 'error') {
+                $.each(typed, function (i, box) {
+                    $(document.getElementById(box.id)).val(box.value);
+                });
+            }
+
+            PackNameCheckout.endRequest();
+        });
     }
 
     function updateShoppingCart(itemId) {
@@ -230,11 +249,7 @@
                     }
                 }
 
-                PackNameCheckout.startRequest();
-                $(".packname-checkout-attributes").load('@Url.Action("CheckoutAttributes", "PackNameCheckout")',
-                    function () {
-                        PackNameCheckout.endRequest();
-                    });
+                reloadCheckoutAttributes();
 
                 if ($('.total-info').length > 0 && data.totalssectionhtml) {
                     $('.total-info').replaceWith(data.totalssectionhtml);
@@ -274,11 +289,7 @@
                     loadCartItems(true);
                     loadPaymentMethods();
 
-                    PackNameCheckout.startRequest();
-                    $(".packname-checkout-attributes").load('@Url.Action("CheckoutAttributes", "PackNameCheckout")',
-                        function () {
-                            PackNameCheckout.endRequest();
-                        });
+                    reloadCheckoutAttributes();
                 }
                 else {
                     displayBarNotification($('<span>').text(data.message).html(), 'error', 3500);
@@ -314,11 +325,7 @@
                     loadCartItems(true);
                     loadPaymentMethods();
 
-                    PackNameCheckout.startRequest();
-                    $(".packname-checkout-attributes").load('@Url.Action("CheckoutAttributes", "PackNameCheckout")',
-                        function () {
-                            PackNameCheckout.endRequest();
-                        });
+                    reloadCheckoutAttributes();
                 }
                 else {
                     displayBarNotification($('<span>').text(data.message).html(), 'error', 3500);

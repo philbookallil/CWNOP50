@@ -57,6 +57,7 @@ public class OrderApprovalModelFactory : IOrderApprovalModelFactory
     protected readonly IDateTimeHelper _dateTimeHelper;
     protected readonly ILocalizationService _localizationService;
     protected readonly IOrderApprovalService _orderApprovalService;
+    protected readonly IOrderPONumberService _orderPONumberService;
     protected readonly IOrderService _orderService;
     protected readonly IPackNameService _packNameService;
     protected readonly IPriceFormatter _priceFormatter;
@@ -74,6 +75,7 @@ public class OrderApprovalModelFactory : IOrderApprovalModelFactory
         IDateTimeHelper dateTimeHelper,
         ILocalizationService localizationService,
         IOrderApprovalService orderApprovalService,
+        IOrderPONumberService orderPONumberService,
         IOrderService orderService,
         IPackNameService packNameService,
         IPriceFormatter priceFormatter,
@@ -87,6 +89,7 @@ public class OrderApprovalModelFactory : IOrderApprovalModelFactory
         _dateTimeHelper = dateTimeHelper;
         _localizationService = localizationService;
         _orderApprovalService = orderApprovalService;
+        _orderPONumberService = orderPONumberService;
         _orderService = orderService;
         _packNameService = packNameService;
         _priceFormatter = priceFormatter;
@@ -284,6 +287,15 @@ public class OrderApprovalModelFactory : IOrderApprovalModelFactory
 
             await PrepareGroupsAsync(model, order, items, languageId);
             await PrepareTotalsAsync(model, order, items, languageId);
+
+            if (await _orderPONumberService.GetApproverEntryAsync(order) is OrderPONumberEntry entry)
+            {
+                model.PONumberName = entry.Name;
+                model.PONumber = entry.PONumber;
+                model.CanEnterPONumber = entry.CanEnter;
+                model.PONumberRequired = entry.Required;
+                model.PONumberMaxLength = entry.MaxLength;
+            }
         }
 
         //what the page says: what was just done, or why the link no longer decides
@@ -294,6 +306,8 @@ public class OrderApprovalModelFactory : IOrderApprovalModelFactory
             OrderApprovalResult.Busy => "Plugins.CW.Core.OrderApproval.Result.Busy",
             OrderApprovalResult.Failed => "Plugins.CW.Core.OrderApproval.Result.Failed",
             OrderApprovalResult.ReasonRequired => "Plugins.CW.Core.OrderApproval.Result.ReasonRequired",
+            OrderApprovalResult.PONumberRequired => "Plugins.CW.Core.OrderApproval.Result.PONumberRequired",
+            OrderApprovalResult.PONumberInvalid => "Plugins.CW.Core.OrderApproval.Result.PONumberInvalid",
             _ when approval.Status != OrderApprovalStatus.Pending => "Plugins.CW.Core.OrderApproval.Result.AlreadyDecided",
             _ when request.RevokedOnUtc != null => "Plugins.CW.Core.OrderApproval.Result.LinkReplaced",
             _ => null

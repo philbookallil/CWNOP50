@@ -34,6 +34,19 @@ public record OrderApprovalAdminModel : BaseNopModel
     public string DecisionComment { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the admin can enter the order's PO number when approving it
+    /// </summary>
+    public bool CanEnterPONumber { get; set; }
+
+    public string PONumberName { get; set; }
+
+    public string PONumber { get; set; }
+
+    public bool PONumberRequired { get; set; }
+
+    public int PONumberMaxLength { get; set; }
+
+    /// <summary>
     /// The addresses the order waits for, as the box that changes them shows them
     /// </summary>
     public string WaitingEmails { get; set; }

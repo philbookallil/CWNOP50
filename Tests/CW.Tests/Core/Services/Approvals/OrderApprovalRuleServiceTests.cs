@@ -113,6 +113,36 @@ public class OrderApprovalRuleServiceTests
 
     #endregion
 
+    #region Whether a customer has a rule
+
+    [Test]
+    public async Task A_customer_has_a_rule_whatever_the_amount_while_somebody_can_be_asked()
+    {
+        (await _service.CustomerHasRuleAsync(CustomerId, StoreId)).Should().BeFalse();
+
+        AddRule(ApprovalScopeType.Branch, BranchId, threshold: 1_000_000m);
+        (await _service.CustomerHasRuleAsync(CustomerId, StoreId)).Should().BeTrue();
+
+        _approvers[0].Active = false;
+        (await _service.CustomerHasRuleAsync(CustomerId, StoreId)).Should().BeFalse("nobody would be asked, so no order is held");
+    }
+
+    [Test]
+    public async Task A_department_rule_counts_and_an_inactive_one_or_Approvals_off_does_not()
+    {
+        AddRule(ApprovalScopeType.Department, DepartmentId);
+        (await _service.CustomerHasRuleAsync(CustomerId, StoreId)).Should().BeTrue();
+
+        _features[CWFeature.Approvals] = false;
+        (await _service.CustomerHasRuleAsync(CustomerId, StoreId)).Should().BeFalse();
+
+        _features[CWFeature.Approvals] = true;
+        _rules[0].Active = false;
+        (await _service.CustomerHasRuleAsync(CustomerId, StoreId)).Should().BeFalse();
+    }
+
+    #endregion
+
     #region Whose order
 
     [Test]

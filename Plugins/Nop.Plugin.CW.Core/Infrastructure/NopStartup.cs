@@ -93,6 +93,7 @@ public class NopStartup : INopStartup
         services.AddScoped<ISubsidyReminderService, SubsidyReminderService>();
 
         services.AddScoped<ICWOrderService, CWOrderService>();
+        services.AddScoped<IOrderPONumberService, OrderPONumberService>();
         services.AddScoped<ICWAddressService, CWAddressService>();
 
         services.AddScoped<IPackNameShippingAssignmentService, PackNameShippingAssignmentService>();

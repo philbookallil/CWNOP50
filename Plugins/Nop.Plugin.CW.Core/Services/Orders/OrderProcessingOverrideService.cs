@@ -77,6 +77,7 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
     protected readonly IMultiStoreService _multiStoreService;
     protected readonly OrderApprovalPlacementContext _orderApprovalPlacementContext;
     protected readonly IRepository<OrderApproval> _orderApprovalRepository;
+    protected readonly IOrderPONumberService _orderPONumberService;
 
     #endregion
 
@@ -148,7 +149,8 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         ICWFeatureService cwFeatureService,
         IMultiStoreService multiStoreService,
         OrderApprovalPlacementContext orderApprovalPlacementContext,
-        IRepository<OrderApproval> orderApprovalRepository) : base(currencySettings,
+        IRepository<OrderApproval> orderApprovalRepository,
+        IOrderPONumberService orderPONumberService) : base(currencySettings,
             addressService,
             affiliateService,
             checkoutAttributeFormatter,
@@ -217,6 +219,7 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         _multiStoreService = multiStoreService;
         _orderApprovalPlacementContext = orderApprovalPlacementContext;
         _orderApprovalRepository = orderApprovalRepository;
+        _orderPONumberService = orderPONumberService;
     }
 
     #endregion
@@ -286,6 +289,9 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
 
         //checkout attributes
         details.CheckoutAttributesXml = await _genericAttributeService.GetAttributeAsync<string>(details.Customer, NopCustomerDefaults.CheckoutAttributes, storeId);
+
+        //these are the attributes of the customer's cart of today; the PO number is the original order's, never that cart's
+        details.CheckoutAttributesXml = await _orderPONumberService.CopyOrderPONumberAsync(originalOrder, details.CheckoutAttributesXml);
         details.CheckoutAttributeDescription = await _checkoutAttributeFormatter.FormatAttributesAsync(details.CheckoutAttributesXml, details.Customer);
 
         //load a "fake" shopping cart using the items from the return request
@@ -1895,6 +1901,9 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         //set checkout attributes
         //comment the code below if you want to disable this functionality
         await _genericAttributeService.SaveAttributeAsync(customer, NopCustomerDefaults.CheckoutAttributes, order.CheckoutAttributesXml, order.StoreId);
+
+        //the PO number is now the order's, not one filled in for the cart that was open
+        await _orderPONumberService.ForgetPrefillAsync(customer, order.StoreId);
 
         return warnings;
 

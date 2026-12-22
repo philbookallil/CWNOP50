@@ -28,6 +28,9 @@
 
     const string hideApprovalsBlockAttributeName = "MultiStoreSettings.HideApprovalsBlock";
     var hideApprovalsBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideApprovalsBlockAttributeName);
+
+    const string hideOrderPONumberBlockAttributeName = "MultiStoreSettings.HideOrderPONumberBlock";
+    var hideOrderPONumberBlock = await genericAttributeService.GetAttributeAsync<bool>(customer, hideOrderPONumberBlockAttributeName);
 }
 
 <form id="cw-default-settings-form" asp-controller="MultiStore" asp-action="Settings" method="post">
@@ -480,6 +483,24 @@
                             </div>
                         </div>
                     </nop-card>
+                    <nop-card asp-name="order-po-number-defaults" asp-icon="fas fa-file-invoice" asp-title="@T("Plugins.CW.Core.Admin.MultiStores.Settings.OrderPONumberSection")" asp-hide-block-attribute-name="@hideOrderPONumberBlockAttributeName" asp-hide="@hideOrderPONumberBlock" asp-advanced="false">
+                        <div class="card-body">
+                            <div class="form-group row">
+                                <div class="col-md-3"><nop-label asp-for="OrderPONumberAttributeId" /></div>
+                                <div class="col-md-9">
+                                    <nop-select asp-for="OrderPONumberAttributeId" asp-items="Model.AvailableOrderPONumberAttributes" />
+                                    <span asp-validation-for="OrderPONumberAttributeId"></span>
+                                </div>
+                            </div>
+                            <div class="form-group row" id="pnlOrderPONumberByApprover">
+                                <div class="col-md-3"><nop-label asp-for="OrderPONumberByApprover" /></div>
+                                <div class="col-md-9">
+                                    <nop-editor asp-for="OrderPONumberByApprover" />
+                                    <span asp-validation-for="OrderPONumberByApprover"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </nop-card>
                 </nop-cards>
             </div>
         </div>
@@ -491,6 +512,7 @@
         //See _StoreSettings.cshtml for the rationale: one element, one visibility class,
         //one line in applySettingVisibility() carrying the complete predicate.
         $('#cw-default-settings-form').on('change', 'input[type=checkbox]', applySettingVisibility);
+        $('#@Html.IdFor(model => model.OrderPONumberAttributeId)').on('change', applySettingVisibility);
 
         $('#@Html.IdFor(model => model.UseStaffAsPackName)').on('change', function () {
             $('#@Html.IdFor(model => model.UseBranchesAsPackNameList)')
@@ -538,5 +560,6 @@
         toggleRow('#pnlBulkOrderAttributeImageSize', bulkOrder && isChecked('@Html.IdFor(model => model.BulkOrderShowAttributeImages)'));
 
         toggleRow('#pnlApprovalSettings', isChecked('@Html.IdFor(model => model.ApprovalsEnable)'));
+        toggleRow('#pnlOrderPONumberByApprover', isChecked('@Html.IdFor(model => model.ApprovalsEnable)') && Number($('#@Html.IdFor(model => model.OrderPONumberAttributeId)').val()) > 0);
     }
 </script>
