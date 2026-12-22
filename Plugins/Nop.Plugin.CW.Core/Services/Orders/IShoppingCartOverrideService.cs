@@ -119,6 +119,16 @@ public interface IShoppingCartOverrideService : IShoppingCartService
     Task DeletePackNameCartItemsAsync(int packNameId);
 
     /// <summary>
+    /// Puts the lines of a customer's own cart that belong to no packname into a packname's cart. Exchange replacement
+    /// lines are left alone.
+    /// </summary>
+    /// <param name="customer">The customer whose cart it is</param>
+    /// <param name="packNameId">Packname identifier</param>
+    /// <param name="storeId">The store of the packname</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    Task AssignUnmappedCartItemsAsync(Customer customer, int packNameId, int storeId);
+
+    /// <summary>
     /// Checks every line of a packname cart against the allocated-quantity cap as it stands now: a line that
     /// takes more of a product than the packname's subsidy allocation still allows gets a warning.
     /// </summary>

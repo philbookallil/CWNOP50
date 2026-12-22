@@ -3,6 +3,7 @@ using Nop.Core.Domain.Customers;
 using Nop.Plugin.CW.Core.Areas.Admin.Models.Settings;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Services.Shipping;
+using Nop.Plugin.CW.Core.Services.Subsidies;
 using Nop.Services.Catalog;
 using Nop.Services.Configuration;
 using Nop.Services.Customers;
@@ -22,6 +23,7 @@ public class CWSettingModelFactory : ICWSettingModelFactory
     protected readonly ILocalizationService _localizationService;
     protected readonly IPackNameShippingMethodService _packNameShippingMethodService;
     protected readonly IPaymentPluginManager _paymentPluginManager;
+    protected readonly ISubsidyService _subsidyService;
 
     #endregion
 
@@ -32,7 +34,8 @@ public class CWSettingModelFactory : ICWSettingModelFactory
         ICustomerService customerService,
         ILocalizationService localizationService,
         IPackNameShippingMethodService packNameShippingMethodService,
-        IPaymentPluginManager paymentPluginManager)
+        IPaymentPluginManager paymentPluginManager,
+        ISubsidyService subsidyService)
     {
         _settingService = settingService;
         _productAttributeService = productAttributeService;
@@ -40,6 +43,7 @@ public class CWSettingModelFactory : ICWSettingModelFactory
         _localizationService = localizationService;
         _packNameShippingMethodService = packNameShippingMethodService;
         _paymentPluginManager = paymentPluginManager;
+        _subsidyService = subsidyService;
     }
 
     #endregion
@@ -197,6 +201,11 @@ public class CWSettingModelFactory : ICWSettingModelFactory
             model.ApprovalFirstReminderDays_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.ApprovalFirstReminderDays, storeId);
             model.ApprovalSecondReminderDays_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.ApprovalSecondReminderDays, storeId);
             model.ApprovalExpiryDays_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.ApprovalExpiryDays, storeId);
+
+            model.RegistrationSubsidyIds = storeSettings.RegistrationSubsidyIds;
+            model.RegistrationDepartmentMode_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.RegistrationDepartmentMode, storeId);
+            model.RegistrationSubsidyMode_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.RegistrationSubsidyMode, storeId);
+            model.RegistrationSubsidyIds_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.RegistrationSubsidyIds, storeId);
         }
 
         //fill in additional values (not existing in the entity)
@@ -214,6 +223,18 @@ public class CWSettingModelFactory : ICWSettingModelFactory
                 Value = paymentMethod.PluginDescriptor.SystemName,
                 Text = paymentMethod.PluginDescriptor.FriendlyName
             });
+
+        //how the registration form shows the department and the subsidy
+        foreach (var mode in Enum.GetValues<RegistrationFieldMode>())
+            model.AvailableRegistrationFieldModes.Add(new SelectListItem
+            {
+                Value = ((int)mode).ToString(),
+                Text = await _localizationService.GetResourceAsync($"Plugins.CW.Core.Admin.MultiStores.Settings.RegistrationFieldMode.{mode}")
+            });
+
+        //the store's active subsidies; one switched off drops off the picker, so the next save forgets it
+        foreach (var subsidy in await _subsidyService.GetActiveSubsidiesByStoreIdAsync(storeId))
+            model.AvailableRegistrationSubsidies.Add(new SelectListItem { Value = subsidy.Id.ToString(), Text = subsidy.Name });
 
         return model;
     }

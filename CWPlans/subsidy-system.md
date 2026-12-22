@@ -125,6 +125,12 @@ One live assignment per (subsidy, packname), enforced the same way (`UX_CORE_SUB
 filtered on `Deleted = 0`). Re-assigning a subsidy to a packname is a new row — its top-ups start from zero, which is
 the only way to reset them (§8.5).
 
+**Where assignments come from.** The admin packname and customer pages, the manager's storefront add / edit form and the
+Excel import (`AllowSubsidySelection`), and, since 2026-12-21, the storefront registration form: on a store that
+approves each registration, the registrant may pick one of the store's `RegistrationSubsidyIds`, assigned to the
+packname registration creates (`CWPlans/MultiStore_Management_Reference.md` §8i). The packname stays switched off until
+an admin activates the account, so no subsidy is spent before the approval.
+
 ### 2.5 SubsidyVariation (`CORE_SUB_SubsidyVariation`)
 
 Overrides the global credit amount and/or period dates for a specific `SubsidyPackName`.

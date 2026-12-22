@@ -8,6 +8,7 @@ using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Domain.Subsidies;
 using Nop.Plugin.CW.Core.Helpers;
+using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Customers;
 using Nop.Plugin.CW.Core.Services.Messages;
 using Nop.Plugin.CW.Core.Services.MultiStores;
@@ -32,7 +33,8 @@ namespace Nop.Plugin.CW.Core.Services.PackNames;
 /// one. The customer account is registered first, so a refused registration (an e-mail already in use, say) rolls
 /// back and leaves nothing behind. Nobody is told the account's password: it is random and the welcome e-mail carries
 /// nop's link to set one. The account gets an address to bill: a copy of the packname's delivery address when one was
-/// given, otherwise one built from the profile fields when they make a valid address. A copy, not the same row: nop's
+/// given, otherwise one built from the profile fields when they make a valid address, otherwise a copy of the nearest
+/// branch address up the branch tree. A copy, not the same row: nop's
 /// own pages delete an account's address outright, and the packname's must not go with it. The branch's name is the
 /// Company of the account and of the addresses, whatever the form or the file holds. The e-mail goes last, once the
 /// packname and its subsidies exist to be named in it.
@@ -56,6 +58,7 @@ public partial class PackNameRegistrationService : IPackNameRegistrationService
     protected readonly IPackNameWorkflowMessageService _packNameWorkflowMessageService;
     protected readonly CustomerSettings _customerSettings;
     protected readonly AddressSettings _addressSettings;
+    protected readonly IBranchService _branchService;
 
     #endregion
 
@@ -75,7 +78,8 @@ public partial class PackNameRegistrationService : IPackNameRegistrationService
         ILocalizationService localizationService,
         IPackNameWorkflowMessageService packNameWorkflowMessageService,
         CustomerSettings customerSettings,
-        AddressSettings addressSettings)
+        AddressSettings addressSettings,
+        IBranchService branchService)
     {
         _packNameService = packNameService;
         _multiStoreService = multiStoreService;
@@ -92,6 +96,7 @@ public partial class PackNameRegistrationService : IPackNameRegistrationService
         _packNameWorkflowMessageService = packNameWorkflowMessageService;
         _customerSettings = customerSettings;
         _addressSettings = addressSettings;
+        _branchService = branchService;
     }
 
     #endregion
@@ -209,12 +214,15 @@ public partial class PackNameRegistrationService : IPackNameRegistrationService
     /// <summary>
     /// Gives a new account its address book entry and makes it the billing and shipping address: a copy of the
     /// packname's delivery address when there is one, otherwise an address built from the profile fields when they make
-    /// a valid address. Without one, the account's first checkout has no address to bill
+    /// a valid address, otherwise a copy of the nearest branch address up the branch tree, carrying the account's name
+    /// and e-mail. Profile fields that fall short of a valid address are not kept as one: the account takes the branch's.
+    /// Without any, the account's first checkout has no address to bill
     /// </summary>
     /// <param name="customer">The account just registered</param>
     /// <param name="packNameAddress">The packname's delivery address, already inserted; null when none was given</param>
     /// <param name="company">The Company an address carries</param>
-    protected virtual async Task SetCustomerAddressAsync(Customer customer, Address packNameAddress, string company)
+    /// <param name="branch">The packname's branch</param>
+    protected virtual async Task SetCustomerAddressAsync(Customer customer, Address packNameAddress, string company, Branch branch)
     {
         Address address;
 
@@ -245,7 +253,19 @@ public partial class PackNameRegistrationService : IPackNameRegistrationService
             };
 
             if (!await _addressService.IsAddressValidAsync(address))
-                return;
+            {
+                var branchAddress = await _branchService.GetNearestDefaultShipAddressAsync(branch);
+
+                if (branchAddress == null)
+                    return;
+
+                address = _addressService.CloneAddress(branchAddress);
+                address.FirstName = customer.FirstName;
+                address.LastName = customer.LastName;
+                address.Email = customer.Email;
+                address.Company = company;
+                address.CreatedOnUtc = customer.CreatedOnUtc;
+            }
 
             await _addressService.InsertAddressAsync(address);
         }
@@ -475,7 +495,7 @@ public partial class PackNameRegistrationService : IPackNameRegistrationService
         }
 
         if (customer != null)
-            await SetCustomerAddressAsync(customer, packNameAddress, addressCompany);
+            await SetCustomerAddressAsync(customer, packNameAddress, addressCompany, registration.Branch);
 
         var storeSettings = await _settingService.LoadSettingAsync<MultiStoreSettings>(registration.StoreId);
         var subsidyNames = await AssignSubsidiesAsync(packName, registration, storeSettings);

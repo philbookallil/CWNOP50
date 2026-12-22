@@ -282,7 +282,9 @@ limited to the subsidies a person may choose). **Settled:** this is CW.Core work
 registers has a branch, so their orders can go to Odoo. The 4.1 code is in `NOP41/Nop.Plugin.TIG.Base`
 (`BusinessLogic/Customers/RegisterLogic.cs`, `PrepareRegisterModel`; `Models/Customers/TIGRegisterModel.cs`;
 `Views/Customer/Register.cshtml`, `Views/_Registration.cshtml`). Store self-registration was deleted from 5.00 in
-phase 8 Part 1 (`CWPlans/LegacyVersions/NOP41_To_500_Gap_Analysis.md`), so it comes back as a new design (reference P32).
+phase 8 Part 1 (`CWPlans/LegacyVersions/NOP41_To_500_Gap_Analysis.md`), so it comes back as a new design (reference P32). **Done 2026-12-21:** the registration screen offers the branch
+(required whenever the store has an active branch), and on stores that approve each registration the department and a
+subsidy, switched on per store (`CWPlans/MultiStore_Management_Reference.md` §8i).
 
 **Service sold on its own.** *Answer:* none is planned. **Settled:** an order of services alone needs no rule
 (reference P20 closed).

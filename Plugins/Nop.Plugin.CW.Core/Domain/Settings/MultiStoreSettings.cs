@@ -172,4 +172,25 @@ public class MultiStoreSettings : ISettings
     public int ApprovalExpiryDays { get; set; }
 
     #endregion
+
+    #region Self-registration
+
+    /// <summary>
+    /// Whether the storefront registration form asks for a department (a RegistrationFieldMode value). Read only while
+    /// the store gives each branch customer a packname, since the department is the packname's
+    /// </summary>
+    public int RegistrationDepartmentMode { get; set; }
+
+    /// <summary>
+    /// Whether the storefront registration form offers a subsidy (a RegistrationFieldMode value). Read only while
+    /// subsidies are on and the store gives each branch customer a packname, since a subsidy is assigned to the packname
+    /// </summary>
+    public int RegistrationSubsidyMode { get; set; }
+
+    /// <summary>
+    /// The subsidies the registration form offers; one that is no longer active is left off the form
+    /// </summary>
+    public List<int> RegistrationSubsidyIds { get; set; } = new();
+
+    #endregion
 }

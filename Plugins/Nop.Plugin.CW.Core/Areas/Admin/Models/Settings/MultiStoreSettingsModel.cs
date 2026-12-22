@@ -17,6 +17,9 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
         BulkOrderAxisAttributeIds = new List<int>();
         ApprovalPaymentMethods = new List<string>();
         AvailableApprovalPaymentMethods = new List<SelectListItem>();
+        RegistrationSubsidyIds = new List<int>();
+        AvailableRegistrationFieldModes = new List<SelectListItem>();
+        AvailableRegistrationSubsidies = new List<SelectListItem>();
     }
 
     #endregion
@@ -271,6 +274,25 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
     [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.ApprovalExpiryDays")]
     public int ApprovalExpiryDays { get; set; }
     public bool ApprovalExpiryDays_OverrideForStore { get; set; }
+
+    #endregion
+
+    #region Self-registration
+
+    [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.RegistrationDepartmentMode")]
+    public int RegistrationDepartmentMode { get; set; }
+    public bool RegistrationDepartmentMode_OverrideForStore { get; set; }
+
+    [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.RegistrationSubsidyMode")]
+    public int RegistrationSubsidyMode { get; set; }
+    public bool RegistrationSubsidyMode_OverrideForStore { get; set; }
+
+    [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.RegistrationSubsidyIds")]
+    public IList<int> RegistrationSubsidyIds { get; set; }
+    public bool RegistrationSubsidyIds_OverrideForStore { get; set; }
+
+    public IList<SelectListItem> AvailableRegistrationFieldModes { get; set; }
+    public IList<SelectListItem> AvailableRegistrationSubsidies { get; set; }
 
     #endregion
 

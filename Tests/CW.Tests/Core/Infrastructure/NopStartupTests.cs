@@ -7,6 +7,7 @@ using Nop.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Filters;
 using Nop.Plugin.CW.Core.Infrastructure;
 using Nop.Plugin.CW.Core.Services.Orders;
+using Nop.Plugin.CW.Core.Services.Registration;
 using Nop.Services.Events;
 using NUnit.Framework;
 
@@ -100,7 +101,7 @@ public class NopStartupTests
             .Where(type => type.Assembly == typeof(NopStartup).Assembly)
             .ToList();
 
-        filterTypes.Should().Contain([typeof(ReturnRequestAdminFilter), typeof(PackNameCheckoutRedirectFilter), typeof(AddShipmentDestinationFilter), typeof(PackNameOrderAdminGuardFilter), typeof(ReturnRequestSubmitFilter), typeof(ReturnReasonActionDeleteGuardFilter), typeof(SubsidyRemindersSaveFilter)]);
+        filterTypes.Should().Contain([typeof(ReturnRequestAdminFilter), typeof(PackNameCheckoutRedirectFilter), typeof(AddShipmentDestinationFilter), typeof(PackNameOrderAdminGuardFilter), typeof(ReturnRequestSubmitFilter), typeof(ReturnReasonActionDeleteGuardFilter), typeof(SubsidyRemindersSaveFilter), typeof(SelfRegistrationFilter)]);
         MissingDependencies(filterTypes).Should().BeEmpty();
     }
 
@@ -213,5 +214,20 @@ public class NopStartupTests
             && descriptor.ImplementationType == typeof(Nop.Plugin.CW.Core.Factories.ExchangesModelFactory));
         registrations.Should().Contain(descriptor => descriptor.ServiceType == typeof(Nop.Plugin.CW.Core.Factories.IReturnRequestItemModelFactory)
             && descriptor.ImplementationType == typeof(Nop.Plugin.CW.Core.Factories.ReturnRequestItemModelFactory));
+    }
+
+    [Test]
+    public void The_self_registration_is_registered_with_one_context_per_request()
+    {
+        var registrations = Registrations();
+
+        registrations.Should().Contain(descriptor => descriptor.ServiceType == typeof(ISelfRegistrationService)
+            && descriptor.ImplementationType == typeof(SelfRegistrationService));
+        registrations.Should().Contain(descriptor => descriptor.ServiceType == typeof(Nop.Plugin.CW.Core.Factories.ISelfRegistrationModelFactory)
+            && descriptor.ImplementationType == typeof(Nop.Plugin.CW.Core.Factories.SelfRegistrationModelFactory));
+
+        //the filter leaves the choice for the event consumer in it, so both have to see the same one
+        registrations.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(SelfRegistrationContext)
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
     }
 }

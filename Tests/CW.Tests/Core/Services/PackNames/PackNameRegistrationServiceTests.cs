@@ -8,6 +8,7 @@ using Nop.Plugin.CW.Core.Domain.Branches;
 using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Domain.Subsidies;
+using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Customers;
 using Nop.Plugin.CW.Core.Services.Messages;
 using Nop.Plugin.CW.Core.Services.MultiStores;
@@ -45,6 +46,7 @@ public class PackNameRegistrationServiceTests
     private Mock<ISubsidyService> _subsidies;
     private Mock<ICWFeatureService> _features;
     private Mock<IPackNameWorkflowMessageService> _messages;
+    private Mock<IBranchService> _branches;
     private MultiStoreSettings _settings;
     private CustomerSettings _customerSettings;
     private AddressSettings _addressSettings;
@@ -64,7 +66,7 @@ public class PackNameRegistrationServiceTests
 
         return new PackNameRegistrationService(_packNames.Object, _multiStore.Object, _customers.Object, _registration.Object,
             _activity.Object, _addresses.Object, _subsidies.Object, settingService.Object, _features.Object, dateTimeHelper.Object,
-            new Mock<IEventPublisher>().Object, localization.Object, _messages.Object, _customerSettings, _addressSettings);
+            new Mock<IEventPublisher>().Object, localization.Object, _messages.Object, _customerSettings, _addressSettings, _branches.Object);
     }
 
     private PackNameRegistration Registration(PackNameCustomerRegistration customer = null, params PackNameSubsidyAssignment[] subsidies)
@@ -126,6 +128,7 @@ public class PackNameRegistrationServiceTests
         _features.Setup(service => service.IsEnabledAsync(CWFeature.Subsidy, 1)).ReturnsAsync(true);
 
         _messages = new Mock<IPackNameWorkflowMessageService>();
+        _branches = new Mock<IBranchService>();
     }
 
     #region The list rule
@@ -337,6 +340,7 @@ public class PackNameRegistrationServiceTests
         _customers.Verify(service => service.InsertCustomerAddressAsync(It.IsAny<Customer>(), address), Times.Never);
         _addresses.Verify(service => service.InsertAddressAsync(It.IsAny<Address>()), Times.Exactly(2));
         _addresses.Verify(service => service.IsAddressValidAsync(It.IsAny<Address>()), Times.Never);
+        _branches.Verify(service => service.GetNearestDefaultShipAddressAsync(It.IsAny<Branch>()), Times.Never);
     }
 
     [Test]
@@ -382,17 +386,48 @@ public class PackNameRegistrationServiceTests
             address.FirstName == "Ann" && address.LastName == "Lee" && address.Email == "ann@cw.test" && address.CountryId == null)), Times.Once);
         _customers.Verify(service => service.InsertCustomerAddressAsync(It.Is<Customer>(customer => customer.Id == 1060), It.Is<Address>(address => address.Id == 300)), Times.Once);
         _packNames.Verify(service => service.InsertPackNameAddressAsync(It.IsAny<PackName>(), It.IsAny<Address>()), Times.Never);
+        _branches.Verify(service => service.GetNearestDefaultShipAddressAsync(It.IsAny<Branch>()), Times.Never);
     }
 
     [Test]
-    public async Task A_profile_that_is_not_a_valid_address_leaves_the_account_without_one()
+    public async Task Without_a_valid_profile_the_account_gets_a_copy_of_the_nearest_branch_address()
+    {
+        _addressSettings.CompanyEnabled = true;
+        var branchAddress = new Address { Id = 22, FirstName = "Front", LastName = "Desk", Email = "desk@cw.test", Company = "Old", CountryId = 13 };
+        _branches.Setup(service => service.GetNearestDefaultShipAddressAsync(_branch)).ReturnsAsync(branchAddress);
+
+        var result = await Build().RegisterAsync(Registration(new PackNameCustomerRegistration { Email = "ann@cw.test", FirstName = "Ann", LastName = "Lee" }));
+
+        result.Customer.BillingAddressId.Should().Be(300);
+        result.Customer.ShippingAddressId.Should().Be(300);
+        _addresses.Verify(service => service.CloneAddress(branchAddress), Times.Once);
+        _addresses.Verify(service => service.InsertAddressAsync(It.Is<Address>(address => address != branchAddress && address.Id == 300 &&
+            address.FirstName == "Ann" && address.LastName == "Lee" && address.Email == "ann@cw.test" && address.Company == "Harbour" && address.CountryId == 13)), Times.Once);
+        _customers.Verify(service => service.InsertCustomerAddressAsync(It.Is<Customer>(customer => customer.Id == 1060), It.Is<Address>(address => address.Id == 300)), Times.Once);
+        _packNames.Verify(service => service.InsertPackNameAddressAsync(It.IsAny<PackName>(), It.IsAny<Address>()), Times.Never);
+    }
+
+    [Test]
+    public async Task A_profile_that_is_not_a_valid_address_and_no_branch_address_leave_the_account_without_one()
     {
         var result = await Build().RegisterAsync(Registration(new PackNameCustomerRegistration { Email = "ann@cw.test" }));
 
         result.Success.Should().BeTrue();
         result.Customer.BillingAddressId.Should().BeNull();
+        _branches.Verify(service => service.GetNearestDefaultShipAddressAsync(_branch), Times.Once);
         _addresses.Verify(service => service.InsertAddressAsync(It.IsAny<Address>()), Times.Never);
         _customers.Verify(service => service.InsertCustomerAddressAsync(It.IsAny<Customer>(), It.IsAny<Address>()), Times.Never);
+    }
+
+    [Test]
+    public async Task A_packname_without_an_account_asks_for_no_branch_address()
+    {
+        _branches.Setup(service => service.GetNearestDefaultShipAddressAsync(_branch)).ReturnsAsync(new Address { Id = 22 });
+
+        await Build().RegisterAsync(Registration());
+
+        _branches.Verify(service => service.GetNearestDefaultShipAddressAsync(It.IsAny<Branch>()), Times.Never);
+        _addresses.Verify(service => service.InsertAddressAsync(It.IsAny<Address>()), Times.Never);
     }
 
     [Test]

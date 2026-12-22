@@ -1,0 +1,67 @@
+@model Nop.Plugin.CW.Core.Models.Registration.SelfRegistrationFormModel
+
+@{
+    var registration = Model.CWRegistration;
+
+    if (registration.SubsidyMode != RegistrationFieldMode.Hidden)
+    {
+        NopHtml.AppendCssFileParts("~/Plugins/CW.Core/Content/Registration/self-registration.css");
+    }
+}
+
+<section class="fieldset">
+    <h2 class="title">
+        @T("Plugins.CW.Core.Registration.Title")
+    </h2>
+    <div class="form-fields">
+        <div class="inputs">
+            <label asp-for="CWRegistration.BranchId" asp-postfix=":"></label>
+            <select asp-for="CWRegistration.BranchId" asp-items="registration.AvailableBranches"></select>
+            <nop-required />
+            <span asp-validation-for="CWRegistration.BranchId"></span>
+        </div>
+        @if (registration.DepartmentMode != RegistrationFieldMode.Hidden)
+        {
+            <div class="inputs">
+                <label asp-for="CWRegistration.DepartmentId" asp-postfix=":"></label>
+                <select asp-for="CWRegistration.DepartmentId" asp-items="registration.AvailableDepartments"></select>
+                @if (registration.DepartmentMode == RegistrationFieldMode.Required)
+                {
+                    <nop-required />
+                }
+                <span asp-validation-for="CWRegistration.DepartmentId"></span>
+            </div>
+        }
+        @if (registration.SubsidyMode != RegistrationFieldMode.Hidden)
+        {
+            <div class="inputs">
+                <label for="cw-registration-subsidies">@T("Plugins.CW.Core.Registration.Subsidy"):</label>
+                @if (registration.SubsidyMode == RegistrationFieldMode.Required)
+                {
+                    <nop-required />
+                }
+                <ul id="cw-registration-subsidies" class="option-list">
+                    @if (registration.SubsidyMode == RegistrationFieldMode.Optional)
+                    {
+                        <li>
+                            <input type="radio" asp-for="CWRegistration.SubsidyId" value="0" checked="@(registration.SubsidyId == 0)" id="cw-registration-subsidy-0" />
+                            <label for="cw-registration-subsidy-0">@T("Plugins.CW.Core.Registration.Subsidy.None")</label>
+                        </li>
+                    }
+                    @foreach (var subsidy in registration.AvailableSubsidies)
+                    {
+                        <li>
+                            <input type="radio" asp-for="CWRegistration.SubsidyId" value="@subsidy.Id" checked="@(registration.SubsidyId == subsidy.Id)" id="cw-registration-subsidy-@subsidy.Id" data-val-required="@T("Plugins.CW.Core.Registration.Subsidy.Required")" />
+                            <label for="cw-registration-subsidy-@subsidy.Id">@subsidy.Name</label>
+                            @if (!string.IsNullOrEmpty(subsidy.Description))
+                            {
+                                <div class="cw-registration-subsidy-description">@subsidy.Description</div>
+                            }
+                        </li>
+                    }
+                </ul>
+                <span asp-validation-for="CWRegistration.SubsidyId"></span>
+            </div>
+        }
+    </div>
+</section>

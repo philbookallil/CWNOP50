@@ -2994,6 +2994,13 @@ public class MultiStoreController : BaseAdminController
             storeSettings.DefaultPackNameCustomerRoleIds = model.DefaultPackNameCustomerRoleIds.ToList();
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.DefaultPackNameCustomerRoleIds, model.DefaultPackNameCustomerRoleIds_OverrideForStore, storeId, false);
 
+            //only the store's active subsidies, as the picker offers them; a crafted id of another store is dropped
+            var activeSubsidyIds = (await _subsidyService.GetActiveSubsidiesByStoreIdAsync(storeId)).Select(subsidy => subsidy.Id).ToHashSet();
+            storeSettings.RegistrationSubsidyIds = (model.RegistrationSubsidyIds ?? []).Where(activeSubsidyIds.Contains).Distinct().ToList();
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.RegistrationDepartmentMode, model.RegistrationDepartmentMode_OverrideForStore, storeId, false);
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.RegistrationSubsidyMode, model.RegistrationSubsidyMode_OverrideForStore, storeId, false);
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.RegistrationSubsidyIds, model.RegistrationSubsidyIds_OverrideForStore, storeId, false);
+
             if (clearPreSelectedShippingAddress)
             {
                 ClearSelectedShippingAddresses(storeId);

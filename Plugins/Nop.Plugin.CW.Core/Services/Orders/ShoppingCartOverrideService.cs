@@ -1193,6 +1193,47 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     }
 
     /// <summary>
+    /// Puts the lines of a customer's own cart that belong to no packname into a packname's cart
+    /// </summary>
+    /// <remarks>
+    /// Called when a customer gets their packname. From then on the packname checkout replaces nop's cart, and it shows
+    /// only lines that belong to a packname: a line added before, by the guest who has just registered for instance,
+    /// would be counted in the header with no page left to order it or remove it. Exchange replacement lines are left
+    /// alone, the exchange owns them.
+    /// </remarks>
+    /// <param name="customer">The customer whose cart it is</param>
+    /// <param name="packNameId">Packname identifier</param>
+    /// <param name="storeId">The store of the packname</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    public virtual async Task AssignUnmappedCartItemsAsync(Customer customer, int packNameId, int storeId)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+
+        var query = from sci in _sciRepository.Table
+                    where sci.CustomerId == customer.Id
+                          && sci.StoreId == storeId
+                          && sci.ShoppingCartTypeId == (int)ShoppingCartType.ShoppingCart
+                          && !_packNameCartItemRepository.Table.Any(pnci => pnci.ShoppingCartItemId == sci.Id)
+                          && !_returnRequestItemRepository.Table.Any(item => item.ShoppingCartItemId == sci.Id)
+                    select sci.Id;
+
+        var cartItemIds = await query.ToListAsync();
+
+        if (cartItemIds.Count == 0)
+            return;
+
+        foreach (var cartItemId in cartItemIds)
+            await _packNameCartItemRepository.InsertAsync(new PackNameCartItem { ShoppingCartItemId = cartItemId, PackNameId = packNameId });
+
+        //what this request has already read of the cart; a cart line event clears the same, and no line has changed here
+        _shortTermCacheManager.Remove(PackNameServicesDefaults.CartCountsByCustomerCacheKey.Key, customer.Id);
+        _shortTermCacheManager.Remove(OrderServicesDefaults.HiddenPackNameCartItemIdsCacheKey.Key, customer.Id);
+        _shortTermCacheManager.RemoveByPrefix(OrderServicesDefaults.PackNameCartCacheKeyPrefix, customer.Id, storeId);
+        _shortTermCacheManager.RemoveByPrefix(OrderServicesDefaults.PackNameShoppingCartItemsCacheKeyPrefix, customer.Id, storeId);
+        _shortTermCacheManager.RemoveByPrefix(OrderServicesDefaults.CartLinePackNamesPrefix);
+    }
+
+    /// <summary>
     /// Removes every cart line that belongs to a packname, for every customer, and clears that packname's
     /// shipping assignment for each of them.
     /// </summary>

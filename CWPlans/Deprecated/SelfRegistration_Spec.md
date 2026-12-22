@@ -1,7 +1,7 @@
 # Storefront self-registration with branch, department and subsidy — CW.Core spec
 
-**Date:** 2026-12-14. **Tier 2.** **Status:** questions answered (Eduardo accepted every recommendation, 2026-12-14);
-ready to apply; nothing applied yet. The changes in §5 are the recommended answers.
+**Date:** 2026-12-14. **Tier 2.** **Status:** closed 2026-12-21 (applied, unit tests and dev-site run approved). What survives is in
+`CWPlans/MultiStore_Management_Reference.md` §8i and `CLAUDE.md`; this record is kept in `Deprecated/`.
 
 **Asked by:** the manager, 2026-12-14 (`CWPlans/Odoo_Open_Questions_For_Manager.md`, *Answers of 14 December*, Q13;
 Odoo reference §7 P32). Stores will let people register themselves. The registration screen offers the store's branches
@@ -195,12 +195,20 @@ fields. On a store with active branches the branch is required as soon as nop le
 
 - **Standard** — registered and signed in; the branch link and the packname (when the store creates one) are written
   before the sign-in. **No department and no subsidy are offered** (§4 Q12): the person would be using them at once.
-- **EmailValidation** — the account waits for the e-mail link; branch and packname are written at registration; no
-  department and no subsidy (Q12).
+- **EmailValidation** — the account waits for the e-mail link; branch and packname are written at registration, the
+  packname **switched off** until the link is followed; no department and no subsidy (Q12).
 - **AdminApproval** — the account is inactive until an admin activates it on the customer page; CW's records are
-  written at registration, the department and the subsidy included, and the packname is active (§4 Q7). An inactive customer cannot sign in, so the packname
-  cannot order. To refuse a registration, the admin deletes the customer; the packname loses its customer
-  (`PackNameCustomerDeletedEventConsumer`) and is then deleted or kept by hand.
+  written at registration, the department and the subsidy included, and the packname is **switched off** until the admin
+  activates the account (§4 Q7, decided 2026-12-21), so no manager can order for it before the approval. To refuse a
+  registration, the admin deletes the customer; the packname loses its customer (`PackNameCustomerDeletedEventConsumer`)
+  and stays switched off, to be deleted or kept by hand.
+- **The rule is the provisioning's, not the form's.** Every packname `PackNameProvisioningService` creates for a
+  customer (registration, the admin customer page, *Generate packnames*) is switched off while the customer's account is
+  not active, and the customer's generic attribute `CW_PackNameAwaitsAccount` names it.
+  `PackNameAccountActivationEventConsumer` (on every update of a customer, because nop publishes no event when an admin
+  ticks Active) switches it on the first time the account is seen active, and only then removes the attribute, so a save
+  that fails is tried again at the next update. The wait also ends when anyone switches the packname on while the
+  account waits; a packname switched off after the wait ended stays off.
 
 ### 3.6 Failure handling
 
@@ -266,8 +274,10 @@ Each with my recommendation first. **Answered 2026-12-14: Eduardo accepted every
 
 **Q7. On an AdminApproval store, is the packname active before the account is approved?**
 - **(Recommended) Yes.** The inactive account cannot sign in, so the packname cannot order; an admin who refuses the
-  registration deletes the customer.
+  registration deletes the customer. **The premise was wrong** (code review, §11 finding 4): the account cannot order, but
+  a manager of the list can order for the packname. Asked again on 2026-12-21.
 - Create the packname inactive and activate it when nop activates the customer (an extra consumer of the activation).
+- **Decided 2026-12-21: inactive until the account is activated** (§3.5).
 
 **Q8. Which branches does the form list?**
 - **(Recommended) Every active branch of the store, under its parents' names.** For an Odoo store that is the head
@@ -2147,8 +2157,9 @@ In `Tests/CW.Tests/Core/`, with the CW.Core suite's stack. Written after the cod
 
 ## 8. Test plan (dev site)
 
-**Side effects.** Settings of one test store are changed (restored at the end); three to six test customers are
-registered, with their packnames, branch links and subsidy assignments. Nothing is deleted; test customers are
+**Side effects.** Settings of one test store are changed (restored at the end); four to seven test customers are
+registered, with their packnames, branch links and subsidy assignments. Nothing is deleted except one registrant in T17, the way an admin refuses a
+registration (nop's customer delete, which only marks the customer deleted); test customers are
 deactivated at the end. Every registration form is **Eduardo's** step (`CLAUDE.local.md`: sign-up forms are handed over),
 in a private window, so the admin session in the built-in browser is never touched. Claude prepares the settings and
 checks the results in the admin area and by SQL.
@@ -2164,15 +2175,20 @@ method* for the store: **AdminApproval** (where the department and the subsidy a
 | T3 | Required branch | Eduardo submits with no branch | Form drawn again, "Select your branch." under the branch, the other values kept; no customer created |
 | T4 | Required department | Branch chosen, no department | "Select your department." |
 | T5 | Field missing from the post | Eduardo removes the branch select in the browser's dev tools, then submits | Refused like T3 (also covered by the filter's unit tests; optional here) |
-| T6 | Happy path, AdminApproval | Branch, department, subsidy A; then Claude activates the account in admin | Registered, told it awaits approval; cannot sign in until activated, then can sign in and order with the packname. Admin customer page: branch set; packname in the branch's default list, named after the customer, department set; subsidy A assigned (customer page, Subsidies card); activity "AddSubsidyPackName" |
+| T6 | Happy path, AdminApproval | Branch, department, subsidy A; then Claude activates the account in admin | Registered, told it awaits approval; cannot sign in until activated, then can sign in and order with the packname. Admin customer page: branch set; packname in the branch's default list, named after the customer, department set; the packname **switched off** until the account is activated, then on (`CW_PackNameAwaitsAccount` gone from `GenericAttribute`); subsidy A assigned (customer page, Subsidies card); activity "AddSubsidyPackName" |
 | T7 | Name already in the branch | Register again with the same first and last name in the same branch (another e-mail) | Refused with "This branch already has someone set up under your name…" at the top (the name not repeated); no account created. Same name in the other branch → registered |
-| T8 | EmailValidation | Store's method EmailValidation; register | Branch only on the form; branch and packname written at registration, no department, no subsidy; account inactive until the e-mail link |
+| T8 | EmailValidation | Store's method EmailValidation; register | Branch only on the form; branch and packname written at registration, the packname switched off until the e-mail link, then on; no department, no subsidy; account inactive until the e-mail link |
 | T9 | Standard | Store's method Standard; register | Branch only on the form; registered and signed in at once; branch and packname written, no department, no subsidy |
 | T10 | Feature switches off | (a) *Use staff as packnames* off; (b) PackName off; (c) Subsidy off | (a) and (b): branch only; registrant gets `CustomerBranch`, no packname. (c): branch and department, no subsidy field; a subsidy id posted by hand is ignored |
 | T11 | Store without active branches | Deactivate both branches (restore after) | No CW section; registration works as nop's; no `CustomerBranch` |
 | T12 | Odoo send | Place an order as the T6 customer (Check/Money order), then *Send to Odoo* on the admin order | The order is not held for a missing branch. Repeat with a customer of a delivery-address (child) branch to answer Q8 |
 | T13 | Manager and admin paths unchanged | A manager adds a packname with an account on the storefront; an admin creates a customer with a branch | Both behave as before; no CW registration record is written twice (one `CustomerBranch` each) |
-| T14 | Settings restored, test customers deactivated | — | Store settings as before the run |
+| T14 | A guest with a cart registers | Store's method Standard; Eduardo, signed out, adds two products and registers | Signed in; the header count and the packname checkout both show the two lines, under the new packname, and they can be ordered |
+| T15 | A customer with a cart is linked by an admin | A test customer with a line in the cart, no branch and no packname; Claude links them to a branch on the customer page | The packname is created and the line is in its cart (`CORE_PN_PackNameCartItem`) |
+| T16 | A very long name | Eduardo registers with a 300-character first name | Registered with the branch and a packname whose name is cut to 255 characters |
+| T17 | A waiting packname cannot be ordered for | Before T6's activation: a manager of the branch's list (impersonated) opens the packname selector; then Claude deletes a second AdminApproval registrant instead of activating them | The waiting packname is not offered and cannot be selected; the deleted registrant's packname has no customer and stays switched off |
+| T18 | Switched off later stays off | After T6, Claude switches the packname off on Manage Store, then Eduardo signs in as the T6 customer | The packname stays off (nothing switches it on again) |
+| T19 | Settings restored, test customers deactivated | — | Store settings as before the run |
 
 ---
 
@@ -2180,7 +2196,10 @@ method* for the store: **AdminApproval** (where the department and the subsidy a
 
 - `CLAUDE.md` §10.3: a row for `Views/Customer/Register.cshtml` (a view copied whole; one component call added); §10.4:
   the view joins the collision set (`CW.Standard` ships none); §13.3/§13.4: the registration services, context, factory,
-  filter and consumer; §15.3: the three settings; §3.2 CW.Core row: the feature and version.
+  filter and consumer, and among the event consumers `PackNameAccountActivationEventConsumer`; §13.4's
+  `IPackNameProvisioningService` row: a packname switched off while the account is not active, and the cart lines it
+  takes; §14.2 `PackName`: a provisioned packname waits for its account; §15.1: `CW_PackNameAwaitsAccount`; §15.3: the
+  three settings; §3.2 CW.Core row: the feature and version.
 - `CWPlans/Feature_Toggles_Reference.md` §1: the department and subsidy fields close with PackName / Subsidy, the
   branch field with neither.
 - `CWPlans/MultiStore_Management_Reference.md`: the Registration card.
@@ -2214,3 +2233,89 @@ fakes `IPackNameProvisioningService`; `CWMapperGlobalRulesTests` needs no change
 | 7 | Nit. A global filter builds its dependencies on every action | Kept: every CW global filter does the same, and the filter returns at once on any other action. Noted for the performance pass |
 | 8 | Nit. `ApplyAsync` coordinates four services (§6.13 business logic) | Kept in the service: it is one write path behind one transaction and has one caller; moving it to `BusinessLogic/` is Eduardo's call if preferred |
 | 9 | Nit. ADD FILE headings gave paths relative to the plugin | Every heading now names the full path |
+
+---
+
+## 11. Code review after the changes were applied (2026-12-21)
+
+A second sub-agent reviewed the applied code. The fixes below are in the code and go beyond changes 1–23; where they
+differ from §5, the code is right.
+
+| # | Finding | Done |
+|---|---|---|
+| 1 | Must-fix. nop registers the current guest in place, so the lines already in their cart belong to no packname, while the packname checkout replaces nop's cart and shows only packname lines: counted in the header, on no page. The admin customer page had the same defect | `IShoppingCartOverrideService.AssignUnmappedCartItemsAsync`, called by `PackNameProvisioningService` after each packname it creates (registration, the admin branch link, *Generate packnames*). Exchange replacement lines are left alone. T14, T15 |
+| 2 | Should-fix. nop accepts names of 1000 characters and any text as the gender; a packname holds 255 and 1. The insert failed and the transaction took the branch link back too, so the person was registered without the required branch | `PackNameCustomerNameHelper.MaximumLength` cuts the name (the check and the insert read the same one) and the print name; a gender that is not one character is "I". T16 |
+| 3 | Should-fix. The name check answered posts without a solved captcha, so a script could ask who is in a branch | The name is checked only when nop's own rules accept the form and the page's captcha, if any, is solved |
+| 4 | Decision. A pending AdminApproval registrant's packname can be ordered for by a manager of the list, with the subsidy they chose (Q7) | Decided 2026-12-21: the packname is switched off until the account is active (§3.5). `PackNameProvisioningService.BuildPackName` takes the account's Active and `InsertCustomerPackNameAsync` records a switched-off packname in `CW_PackNameAwaitsAccount`; `PackNameAccountActivationEventConsumer` switches it on. It covers every packname provisioning creates, so an admin's inactive customer and *Generate packnames* follow the same rule. T6, T8, T17, T18 |
+| 5 | Nit. A write that failed after the packname was read left it in the static cache | `ApplyAsync` clears the packname-by-customer cache when the write fails |
+
+A third sub-agent reviewed the switched-off packname (finding 4). Its two should-fix findings are in the code: the
+attribute was removed before the packname was saved, so one failed save left it off for good (now removed after the
+save); and a waiting packname a manager switched on and off again was switched on at the approval (now the wait ends
+when anyone switches it on). The activity row is logged against the activated customer, not the visitor. Seen and
+left as it was: *Generate packnames* runs in the background with the request's services (it was so before this
+feature; the two services it now also uses read only repositories and the request cache).
+
+Unit tests: 2,120 pass (1,262 of them CW.Core).
+
+**Found in the dev-site run (2026-12-21).** A subsidy's description never showed and the choices with one sat higher
+than "No subsidy": nop's `.inputs` sets the font size to 0 and gives it back only to labels and fields, so the
+description `<div>` had no size and its empty line moved the baseline. Fixed with a stylesheet,
+`Content/Registration/self-registration.css` (its own `.csproj` entry), registered by the component's view only when
+the subsidy field shows: the choices are listed one under the other, as wide as the branch and department fields, with the description under the name
+(`cw-registration-subsidy-description`). Also found: nop's admin saves *Registration method* for every store (no
+override per store), so where this spec says "per store" for it, the store reads the all-stores value; the code reads
+it per store and works either way.
+
+**Found in the dev-site run: a registered customer could not order (2026-12-21).** The packname checkout bills the
+ordering customer's own address book, and a customer given a packname by provisioning had none: nop's address fields
+are off on the registration form, and neither the self-registration, the admin customer page nor *Generate packnames*
+wrote one. The order was refused with "Billing address is not provided". Eduardo chose the branch address copy (as 4.1
+gave a registrant the branch's address): `PackNameProvisioningService.InsertCustomerPackNameAsync` now calls
+`SetCustomerAddressFromBranchAsync`, which gives a customer **with no address of their own** a copy of the branch's
+default address (`IBranchService.GetDefaultShipAddressByBranchIdAsync`: the default, else the first), or of the nearest
+parent branch's when the branch has none. The copy is the account's own row, carries the customer's name and e-mail
+with the branch's name as company (a customer without an e-mail keeps the branch's: placement refuses a billing
+address without a valid one), and becomes the billing and shipping address. *Generate packnames* saves each customer's
+packname and address in one transaction, so a failure never leaves a packname the next run would skip. A customer who already has an address
+(typed on the form or added by an admin) keeps it; a branch with no address up its tree leaves the customer without
+one, and the fix there is to give the branch an address. The service takes `IAddressService` as its last constructor
+parameter. Unit tests: nine cases in `PackNameProvisioningServiceTests` (region *The account's address*). Customers
+provisioned before this change keep no address (only test accounts: the system has no users yet); the run re-tests
+T6 / T12 with a new registration. Independent review: no blocking defect; its e-mail and Generate findings are fixed.
+
+**Found next: the checkout pre-selected no delivery address for a branch without one (2026-12-21).** The packname
+checkout pre-selected only an address of the packname's own branch. Test Branch 1.2 has none, so Reg Alpha5's box
+showed "No address allocated", and a box with an error stays shut (the stylesheet hides its arrow and body, the click
+handler will not open it): the customer's own address, offered because the store delivers to homes, could never be
+chosen. This was so before this work for any packname whose branch has no address. Eduardo chose to pre-select the
+packname's own address: `PackNameCheckoutModelFactory.ResolvePackNameAddressIdAsync`, when the branch has no address
+and `AllowHomeDelivery` is on, takes `GetHomeDeliveryDefaultAddressIdAsync`: the packname's first address, else its
+customer's shipping address (when it is still one of the customer's), else the customer's first. Only addresses the
+checkout already offers and accepts (`GetCheckoutAddressSourceAsync`). Without home delivery, a branch without an
+address still pre-selects nothing, and the box shows the error: there is nowhere to deliver. Delivering to the parent
+branch's address (as the billing copy does) is not part of this; it would widen what the checkout, placement and the
+Odoo send accept. Unit tests: `PackNameCheckoutAddressDefaultTests` (eight cases).
+
+**Found in T13: a manager's new account could still have no address (2026-12-21).** The manager's storefront add and
+the Excel import (manager and administrator) register the account through `PackNameRegistrationService`, not through
+provisioning. `SetCustomerAddressAsync` gave the account a copy of the packname's delivery address when the form or the
+file had one, else an address built from the profile fields when they make a valid one, else nothing: Reg Manager
+(customer 5071), added by Steve without *Add Ship Address*, had no address and would meet the same "Billing address is
+not provided". Eduardo chose the same fallback as provisioning. The nearest-branch search moved out of
+`PackNameProvisioningService` into `IBranchService.GetNearestDefaultShipAddressAsync(Branch)` (the branch's main
+shipping address, else the nearest parent's; a deleted branch on the way is passed over and a parent loop ends the
+search), and both services call it. When the profile is not a valid address, `SetCustomerAddressAsync` (now taking the
+registration's branch) copies that address with the account's name and e-mail, and the company the
+service already uses (the branch's name when Company is enabled). The packname's own delivery address and a valid
+profile still come first; a packname without an account gets no address. `PackNameRegistrationService` takes
+`IBranchService` as its last constructor parameter. Unit tests: `BranchServiceTests` (eight cases, the search, over a
+partial mock of the two one-branch lookups); three new cases in `PackNameRegistrationServiceTests`, and two existing
+ones now check the branch is not asked when an earlier source gives the address; the provisioning tests mock the new
+call, and their three search cases moved to `BranchServiceTests`. Reg Manager keeps no address (a test account).
+Independent review: nothing blocking. Acted on: the registration copy takes the account's e-mail as it is (nop's registration
+refuses an empty one, so a guard for none could not be reached), and provisioning now gives its copy the branch's name
+as company only when `AddressSettings.CompanyEnabled` is on, as registration does (it takes `AddressSettings` as its
+last constructor parameter; one new test). A profile that falls short of a valid address is not kept: the account takes
+the branch's. Left: a store that hides first or last name gives the copy an empty one, as the profile path already
+does; placement does not check names.

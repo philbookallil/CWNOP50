@@ -24,6 +24,7 @@ using Nop.Plugin.CW.Core.Services.PackNames;
 using Nop.Plugin.CW.Core.Services.PackNames.Bulk;
 using Nop.Plugin.CW.Core.Services.PackNames.Import;
 using Nop.Plugin.CW.Core.Services.Plugins;
+using Nop.Plugin.CW.Core.Services.Registration;
 using Nop.Plugin.CW.Core.Services.Returns;
 using Nop.Plugin.CW.Core.Services.Security;
 using Nop.Plugin.CW.Core.Services.Settings;
@@ -152,6 +153,10 @@ public class NopStartup : INopStartup
 
         services.AddScoped<ICustomerRegistrationService, CustomerRegistrationOverrideService>();
 
+        //storefront self-registration; the context carries the form's fields from the filter to the event consumer
+        services.AddScoped<ISelfRegistrationService, SelfRegistrationService>();
+        services.AddScoped<SelfRegistrationContext>();
+
         //order approvals; the placement context keeps a held plain order's e-mails until the order is settled
         services.AddScoped<IApprovalRuleService, ApprovalRuleService>();
         services.AddScoped<IOrderApprovalRuleService, OrderApprovalRuleService>();
@@ -204,6 +209,7 @@ public class NopStartup : INopStartup
         services.AddScoped<Factories.IReturnRequestOverrideModelFactory, Factories.ReturnRequestOverrideModelFactory>();
         services.AddScoped<Factories.IBulkOrderModelFactory, Factories.BulkOrderModelFactory>();
         services.AddScoped<Factories.IOrderApprovalModelFactory, Factories.OrderApprovalModelFactory>();
+        services.AddScoped<Factories.ISelfRegistrationModelFactory, Factories.SelfRegistrationModelFactory>();
 
         // - Business Logic Layer classes (global - not specific to any plugin)
         services.AddScoped<ICustomersLogic, CustomersLogic>();
@@ -233,6 +239,7 @@ public class NopStartup : INopStartup
             options.Filters.Add<ReturnReasonActionDeleteGuardFilter>(1);
             options.Filters.Add<SubsidyRemindersSaveFilter>(1);
             options.Filters.Add<OrderApprovalAdminGuardFilter>(1);
+            options.Filters.Add<SelfRegistrationFilter>(1);
         });
     }
 

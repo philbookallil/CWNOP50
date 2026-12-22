@@ -545,6 +545,36 @@ public class BranchService : IBranchService
     }
 
     /// <summary>
+    /// Gets the address a customer of the branch is given: the branch's main shipping address, otherwise the nearest
+    /// parent branch's. A deleted branch on the way is passed over, and a parent loop ends the search
+    /// </summary>
+    /// <param name="branch">The customer's branch</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the address, or null when neither the branch nor a parent has one
+    /// </returns>
+    public virtual async Task<Address> GetNearestDefaultShipAddressAsync(Branch branch)
+    {
+        //the saves refuse a parent that is a descendant; the set stops a loop written another way
+        var visited = new HashSet<int>();
+
+        while (branch != null && visited.Add(branch.Id))
+        {
+            if (!branch.Deleted)
+            {
+                var address = await GetDefaultShipAddressByBranchIdAsync(branch.Id);
+
+                if (address != null)
+                    return address;
+            }
+
+            branch = branch.ParentBranchId is int parentId ? await GetBranchByIdAsync(parentId) : null;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Sets or clears the default shipping address for a branch.
     /// Pass null address to clear the default.
     /// </summary>

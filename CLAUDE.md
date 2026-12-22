@@ -280,7 +280,7 @@ across wholesale. Port deliberately, into the 5.00 patterns (§10.5).
 |---|---|---|---|
 | `Nop.Plugin.ExternalAuth.SSO` | Single sign-on with Entra ID (OIDC / SAML 2.0) | **Ported** 2026-10-19; reviewed and extended (plugin version `…_DATA_0.12`); unit tests in `Tests/CW.Tests` (94 cases). OIDC and SAML sign-in pass against Keycloak 26 (2026-10-21); Entra still open (§22 Note C) | `Plugins/Nop.Plugin.ExternalAuth.SSO/References/SSO_Plugin_Reference.md` |
 | `Nop.Plugin.CW.Freight` | Shipping rate computation: flat-rate methods per store, restricted countries; the methods CW.Core's packname checkout offers | **Ported** 2026-10-26 (`2026_10_26_DATA_1.2`); one installation migration, admin fixes. Unit tests in `Tests/CW.Tests` (8 cases); installed on a local site 2026-10-26 and T3–T7 passed (admin pages, cart shipping estimate) | `Plugins/Nop.Plugin.CW.Freight/References/Freight_Plugin_Reference.md` |
-| `Nop.Plugin.CW.Core` | Base CW infrastructure, service overrides, exchanges, subsidies, packnames, admin menu root | **Ported** 2026-10-31 — phases 1–5 on the 5.00 beta, then moved to the final 5.00 (M1–M4), phase 6 (outputs) and phase 7 (regression: 173 of 182 pass, none fail) approved, the deferred fixes applied (`2026_10_31_DATA_0.2`); subsidy expiry reminders added 2026-11-10 (`2026_11_09_DATA_0.2`, `subsidy-system.md` §15); the order approval engine added 2026-11-23 and its screens the same day (`2026_11_24_DATA_0.2`, `Order_Approval_Analysis.md` §10–§13). Unit tests in `Tests/CW.Tests/Core` (634 cases). §13–§21 describe its 5.00 code | `CWPlans/CWCore_Port_Reference.md`; the feature references in `CWPlans/` (`subsidy-system.md`, `MultiStore_Management_Reference.md`, `Exchanges_Returns_CreditNotes_Reference.md`, `PackName_Order_Shipments.md`, `BulkOrdering_Design.md`, `Feature_Toggles_Reference.md`) |
+| `Nop.Plugin.CW.Core` | Base CW infrastructure, service overrides, exchanges, subsidies, packnames, admin menu root | **Ported** 2026-10-31 — phases 1–5 on the 5.00 beta, then moved to the final 5.00 (M1–M4), phase 6 (outputs) and phase 7 (regression: 173 of 182 pass, none fail) approved, the deferred fixes applied (`2026_10_31_DATA_0.2`); subsidy expiry reminders added 2026-11-10 (`2026_11_09_DATA_0.2`, `subsidy-system.md` §15); the order approval engine added 2026-11-23 and its screens the same day (`2026_11_24_DATA_0.2`, `Order_Approval_Analysis.md` §10–§13); storefront self-registration with branch, department and subsidy added 2026-12-21, with every new account given a branch address to bill (`2026_12_14_DATA_0.8`, `MultiStore_Management_Reference.md` §8i). Unit tests in `Tests/CW.Tests/Core` (1,288 cases). §13–§21 describe its 5.00 code | `CWPlans/CWCore_Port_Reference.md`; the feature references in `CWPlans/` (`subsidy-system.md`, `MultiStore_Management_Reference.md`, `Exchanges_Returns_CreditNotes_Reference.md`, `PackName_Order_Shipments.md`, `BulkOrdering_Design.md`, `Feature_Toggles_Reference.md`) |
 | `Nop.Plugin.CW.ThemeCore` | Theme framework: accent colours, custom CSS, layout options, logos, Brand Designer with live preview | **Ported** 2026-10-29 (now `2026_11_06_DATA_1.6`); installed on a local site with `CW.Standard` active, Configure page and live preview (home, category, product, cart, checkout) pass. Unit tests in `Tests/CW.Tests` (231 cases; the custom-CSS sanitizer reads CSS the way the browser does, 2026-10-30) | `Plugins/Nop.Plugin.CW.ThemeCore/References/ThemeCore_Plugin_Reference.md` |
 | `Nop.Plugin.CW.Theme.Standard` | Settings for the `CW.Standard` theme (dark nav bar, square corners); the theme's own storefront text | **Ported** 2026-10-29 (`2026_11_06_DATA_1.2`), with ThemeCore (§10.2 framework exception, `DependsOnSystemNames`) | ThemeCore reference doc |
 | `Themes/CW.Standard` | The CW storefront theme | **Ported** 2026-10-29: its views rebased on the 5.00 views, CSS and images on 5.00 `DefaultClean` | ThemeCore reference doc §3 |
@@ -1213,6 +1213,7 @@ the override simply goes on doing what the old version did.
 | `CW.Core/Controllers/PackNameCheckoutController.ParseAndSaveCheckoutAttributesAsync` | `Nop.Web/Controllers/ShoppingCartController.ParseAndSaveCheckoutAttributesAsync` | the packname checkout's checkout attributes; the body is nop's (`int.TryParse` since 5.00.2) |
 | `CW.Core/Services/Orders/OrderReportOverrideService.ProfitReportAsync` | `Nop.Services/Orders/OrderReportService.cs` (the order filter, ~90 lines) | the filtered orders are joined to their settlement rows (`CORE_PN_OrderSettlement`) and the subsidy (goods + shipping) is added back onto nop's profit; store credit is not (it is customer money the store already holds) |
 | `CW.Core/Areas/Admin/Views/Reminder/Index.cshtml` (a view, not a method) | `Nop.Web/Areas/Admin/Views/Reminder/Index.cshtml` (the whole page) | one widget zone added inside nop's form, after its three cards: `CWWidgetsZones.ADMIN_REMINDERS_BOTTOM` (`cw_admin_reminders_bottom`), where the subsidy expiry card draws so nop's Save posts it (`subsidy-system.md` §15). A nop change to the page is silently lost until the copy is re-diffed |
+| `CW.Core/Views/Customer/Register.cshtml` (a view, not a method) | `Nop.Web/Views/Customer/Register.cshtml` (the whole page) | one line added inside nop's form, after the profile fields: `@await Component.InvokeAsync(typeof(SelfRegistrationViewComponent))`, the branch, department and subsidy fields of self-registration (`MultiStore_Management_Reference.md` §8i), plus a header comment. `RegisterViewCopyTests` compares the copy with nop's view and fails when nop changes it |
 | `CW.Core/Areas/Admin/Views/Order/Edit.cshtml` and `_CWOrderDetails.BillingAddress`, `.Info`, `.Payments`, `.BillingShipping.cshtml` (views, not methods) | `Nop.Web/Areas/Admin/Views/Order/Edit.cshtml` and its `_OrderDetails.*` partials | the order page picks CW's billing/shipping card for a packname order (shipping destinations, no products card) and adds the subsidy, store credit and return blocks; the info and payments partials carry the subsidy and store-credit rows. A nop change to these views is silently lost until the copies are re-diffed (`PackName_Order_Shipments.md` §3.1) |
 
 Everything else in the CW plugins overrides by calling `base` and post-processing, or by overriding a
@@ -1240,8 +1241,10 @@ below, so nothing collides today; the check below is for any other theme, and fo
 | `Views/ReturnRequest/CustomerReturnRequests.cshtml` | the customer's returns list |
 | `Views/Shared/Components/OrderTotals/Default.cshtml` | subsidy and credit-note lines in the totals |
 | `Views/Shared/Components/FlyoutShoppingCart/Default.cshtml` | packname-aware flyout cart |
+| `Views/Customer/Register.cshtml` | the branch, department and subsidy fields of self-registration (`CW.Standard` ships none; it has `Customer/Login.cshtml` only) |
 
-The last two are the ones a theme is most likely to have restyled.
+The order totals and the flyout cart are the ones a theme is most likely to have restyled; the registration page is the
+next, since nop's themes often restyle the form.
 
 **When enabling or changing a theme, do this:**
 
@@ -1249,7 +1252,7 @@ The last two are the ones a theme is most likely to have restyled.
    `SELECT Name, Value, StoreId FROM Setting WHERE Name LIKE 'storeinformationsettings.defaultstoretheme'`.
    Also check `storeinformationsettings.allowcustomertoselecttheme`: if it is on, customers can land on a
    theme nobody tested and the answer is not single-valued.
-2. For each active theme, check whether any of the five files above exists under `~/Themes/{theme}/Views/`.
+2. For each active theme, check whether any of the six files above exists under `~/Themes/{theme}/Views/`.
    Known today (4.9 source, 2026-10-26): `CW.StandardTest` ships four of them (`Order/Details`, both `ReturnRequest`
    views, `FlyoutShoppingCart`), so with CW.Core installed its versions of those four never render; `CW.Standard` ships
    none of them.
@@ -1444,7 +1447,7 @@ Plugins/Nop.Plugin.CW.<Feature>/
 | SystemName | `CW.Core` |
 | Group | `CW` |
 | FriendlyName | `CW Core Plugin` |
-| Supported NOP Version | `5.00` (`plugin.json` `SupportedVersions`; version `2026_10_31_DATA_0.2` at the end of the port, `2026_11_09_DATA_0.2` with the subsidy expiry reminders, `2026_11_25_DATA_0.4` with order approvals, `2026_11_25_DATA_0.5` with the packname customer key, `2026_12_01_DATA_0.6` with the delivery address source and PO number at placement, `2026_12_01_DATA_0.7` with the product-page grid standing aside for a product that takes text) |
+| Supported NOP Version | `5.00` (`plugin.json` `SupportedVersions`; version `2026_10_31_DATA_0.2` at the end of the port, `2026_11_09_DATA_0.2` with the subsidy expiry reminders, `2026_11_25_DATA_0.4` with order approvals, `2026_11_25_DATA_0.5` with the packname customer key, `2026_12_01_DATA_0.6` with the delivery address source and PO number at placement, `2026_12_01_DATA_0.7` with the product-page grid standing aside for a product that takes text, `2026_12_14_DATA_0.8` with self-registration) |
 | DLL | `Nop.Plugin.CW.Core.dll` |
 
 ### 13.2 Key Domains
@@ -1483,7 +1486,7 @@ Nop.Plugin.CW.Core/
 ├── Domain/                — Domain entities grouped by feature
 ├── Extensions/            — Extension methods (icon HTML helpers, entity and import-result extensions)
 ├── Factories/             — Public store model factories
-├── Filters/               — Action filters; five are global MVC filters (§13.4)
+├── Filters/               — Action filters; the global MVC filters are listed in §13.4
 ├── Helpers/               — Business helpers
 ├── Infrastructure/        — DI startup, Mapster profile, view expander and its nine locations, packname panel providers
 ├── Models/                — Public store view models
@@ -1522,7 +1525,7 @@ All registered as **Scoped** unless noted:
 | `IReturnCaseService`, `IExchangeMessageService`, `IExchangesDisplayService`, `IExchangeWorkflowMessageService` | exchanges / returns |
 | `IBulkOrderService`, `IBulkOrderGridBuilder`, `IBulkOrderAvailabilityProvider`, `IBulkOrderPricingService`, `IBulkOrderProductPageService`, `IBulkOrderEntryService`, `BulkOrderProductPageContext` | bulk ordering (its own docs) |
 | `IMessageTokenProvider` | `MessageTokenProviderOverride` |
-| `IBranchService` | `BranchService` |
+| `IBranchService` | `BranchService` — also `GetNearestDefaultShipAddressAsync`: the branch's default ship address, else the nearest parent's (deleted branches passed over, a loop stopped), the address an account without one is given a copy of |
 | `IMultiStoreService` | `MultiStoreService` |
 | `IPackNameContext` | `PackNameContext` |
 | `IPackNameService` | `PackNameService` |
@@ -1534,10 +1537,11 @@ All registered as **Scoped** unless noted:
 | `ISubsidyCreditService` | `SubsidyCreditService` |
 | `ISubsidyReportingService` | `SubsidyReportingService` |
 | `IPackNameShippingMethodService` | `PackNameShippingMethodService` — the CW.Freight methods of a store, for the store and branch pickers, and the filter that keeps only offered names on every save (no reference to CW.Freight) |
-| `IPackNameProvisioningService` | `PackNameProvisioningService` — a new branch's default list (`UseBranchesAsPackNameList`) and a packname for a customer an admin links to a branch (`UseStaffAsPackName`), PackName-gated; also what the two Generate buttons run. Called explicitly, not an event consumer. Provisioning skips a customer whose name the target list already has: `ProvisionCustomerBranchAsync` / `ApplyCustomerBranchAsync` return the reason (the customer page shows it as a warning), *Generate packnames* logs it |
-| `IPackNameRegistrationService` | `PackNameRegistrationService` — registers a packname with its optional account (random password, profile, attributes, default roles, branch link, its own copy of the delivery address), subsidy assignments and welcome e-mail in one transaction (`PackNameTransaction.Begin`, read committed); the storefront add form and the Excel import both call it, and the name is checked again inside the transaction |
+| `IPackNameProvisioningService` | `PackNameProvisioningService` — a new branch's default list (`UseBranchesAsPackNameList`) and a packname for a customer an admin links to a branch (`UseStaffAsPackName`), PackName-gated; also what the two Generate buttons run. Called explicitly, not an event consumer. Provisioning skips a customer whose name the target list already has: `ProvisionCustomerBranchAsync` / `ApplyCustomerBranchAsync` return the reason (the customer page shows it as a warning), *Generate packnames* logs it. A customer without an address of their own gets a copy of the nearest branch address (their name and e-mail, the branch name as company when the store shows one) as billing and shipping, since the packname checkout bills the ordering customer's own addresses. A packname created for a customer whose account is not active yet is switched off, and the customer's `CW_PackNameAwaitsAccount` attribute names it until the account is activated (`PackNameAccountActivationEventConsumer`). The customer's own cart lines of no packname move into the new packname's cart (`IShoppingCartOverrideService.AssignUnmappedCartItemsAsync`). `CreatesPackNameForBranchCustomersAsync` / `NewCustomerPackNameNameExistsAsync` answer the self-registration form before nop creates the account |
+| `IPackNameRegistrationService` | `PackNameRegistrationService` — registers a packname with its optional account (random password, profile, attributes, default roles, branch link, its own copy of the delivery address — else of a valid profile address, else of the nearest branch address), subsidy assignments and welcome e-mail in one transaction (`PackNameTransaction.Begin`, read committed); the storefront add form and the Excel import both call it, and the name is checked again inside the transaction |
 | `IPackNameImportService` | `PackNameImportService` — the Excel import for **two importers**: a manager (`BuildLayoutAsync`, storefront `PackNameController`) and an administrator (`BuildAdministratorLayoutAsync`, `MultiStoreController` region *PackName Import*); both build the layout through the protected `BuildLayoutForImporterAsync`. Template per store settings (the manager settings shape only a manager's), the file check (`CheckFileAsync`), read (the upload is copied into memory), check every row (nop's `CustomerInfoValidator` / `AddressValidator` included), then write ten rows per transaction, stopping at a batch refused while written; error report. The page's JSON is `PackNameImportResultExtensions.ToPageAnswer()` |
 | `IPackNameBulkService` | `PackNameBulkService` (`Services/PackNames/Bulk/`) — the admin packname grids' bulk Activate / Deactivate / Move / Delete (single save's and delete's rules, ten per transaction, each batch reading its rows and target again, the consumer's cache keys cleared again after each commit) and the Excel export; see `CWPlans/MultiStore_Management_Reference.md` §8h |
+| `ISelfRegistrationService`, `SelfRegistrationContext` (scoped), `ISelfRegistrationModelFactory` | Storefront self-registration (`MultiStore_Management_Reference.md` §8i): what the store's form offers (`GetOptionsAsync`), the check of a post (`ValidateAsync`, run by `SelfRegistrationFilter` before nop's action, the choice kept in the context) and the write on `CustomerRegisteredEvent` (`ApplyAsync` from `SelfRegistrationEventConsumer`, in one transaction: branch link, packname, department, subsidy). The fields are drawn by `SelfRegistrationViewComponent` in CW.Core's copy of nop's `Customer/Register.cshtml` |
 | `IPackNameLandingService` | `PackNameLandingService` — where a customer lands after sign-in, packname selection or impersonation (subsidy catalogue, then bulk ordering) |
 | `IPackNameWorkflowMessageService` | `PackNameWorkflowMessageService` — the welcome e-mail of a manager-created customer (`Customer.Subsidy.CustomerRegistrationImport`, nop's set-password link, `%PackName.*%` / `%Subsidy.SubsidyName%` tokens) and the subsidy expiry reminders (`Customer.Subsidy.ExpiryReminder.FollowUp1` – `3`, `%Subsidy.ExpiryDetails%` / `%Subsidy.DaysLeft%`) |
 | `ICustomerSubsidiesModelFactory` | `CustomerSubsidiesModelFactory` — the My Subsidies page |
@@ -1550,16 +1554,18 @@ All registered as **Scoped** unless noted:
 | `IApproverService`, `IOrderApprovalReportService` | `ApproverService` — the list of approvers, edit, replace in every rule, remove; `OrderApprovalReportService` — the admin list of approvals (repositories only: the menu reads it) |
 | `IOrderApprovalModelFactory` (public), `IOrderApprovalAdminModelFactory`, `IOrderApprovalListModelFactory`, `IApprovalRuleModelFactory` | The approver's review page and the status the customer sees; the Approval card of the admin order page; the admin lists of orders and approvers; the approval panel of the branch and department forms |
 | Admin factories | `CustomerOverrideModelFactory` (as nop's `ICustomerModelFactory` too), `BranchModelFactory`, `MultiStoreModelFactory`, `PackNameModelFactory`, `SubsidyModelFactory`, `CWSettingModelFactory`, `CWAddressModelFactory`, `CreditNotesModelFactory`, `ReturnRequestOverrideModelFactory` (CW interface only: the admin return list is nop's), `SubsidyReminderModelFactory`, `ExchangeSettingsModelFactory`, `PackNameOrderModelFactory`, `ReturnRequestExchangeModelFactory` |
-| Public factories | `PackNameModelFactory`, `ShoppingCartOverrideModelFactory` (as nop's `IShoppingCartModelFactory` too), `PackNameCheckoutModelFactory`, `ExchangesModelFactory`, `ReturnRequestItemModelFactory`, `ReturnRequestOverrideModelFactory` (as nop's), `PackNameOrderModelFactory`, `SubsidyCatalogModelFactory`, `CustomerSubsidiesModelFactory`, `OrderOverrideModelFactory` (as nop's `IOrderModelFactory`), `BulkOrderModelFactory` |
+| Public factories | `PackNameModelFactory`, `ShoppingCartOverrideModelFactory` (as nop's `IShoppingCartModelFactory` too), `PackNameCheckoutModelFactory`, `ExchangesModelFactory`, `ReturnRequestItemModelFactory`, `ReturnRequestOverrideModelFactory` (as nop's), `PackNameOrderModelFactory`, `SubsidyCatalogModelFactory`, `CustomerSubsidiesModelFactory`, `OrderOverrideModelFactory` (as nop's `IOrderModelFactory`), `BulkOrderModelFactory`, `SelfRegistrationModelFactory`. `PackNameCheckoutModelFactory` pre-selects the ordering customer's own address for a packname whose branch has none while home delivery is on |
 
 **Global MVC filters** (`services.Configure<MvcOptions>`, order 1): `ReturnRequestAdminFilter`,
 `PackNameCheckoutRedirectFilter`, `AddShipmentDestinationFilter`, `PackNameOrderAdminGuardFilter`,
 `ReturnRequestSubmitFilter` (new in 5.00: nop's return post with *Exchanges* off or a guest's withdrawal link refuses more
 units than CW's return page offers), `ReturnReasonActionDeleteGuardFilter` (nop's delete of a return reason or action
 is refused while a return records it), `SubsidyRemindersSaveFilter` (nop's save of Promotions › Reminders also
-validates and saves the subsidy expiry card; acts only on a post that carries the card) and
+validates and saves the subsidy expiry card; acts only on a post that carries the card),
 `OrderApprovalAdminGuardFilter` (nop's admin status change, shipment and line / total / shipping-method edits are
-refused on an order held for approval).
+refused on an order held for approval) and `SelfRegistrationFilter` (nop's storefront registration post: the branch,
+department and subsidy the store asks for, and a packname name the branch's list already has, are refused before nop
+creates the account).
 
 **Event consumers** are found by nop, not registered here; besides `EventConsumer`, the ones a reader looks for are
 `PackNameCustomerBranchEventConsumer` (customer and packname kept in one branch),
@@ -1568,7 +1574,10 @@ refused on an order held for approval).
 `ReturnReasonActionDeletedEventConsumer` (a deleted return reason or action takes its CW rules and links with it) and
 `OrderApprovalEventConsumer` (checks and holds an order on `OrderPlacedEvent`, sends a plain order's approval e-mails on
 `PlainOrderSettledEvent`, keeps a held order Pending on `OrderStatusChangedEvent`, ends the approval of a cancelled or
-deleted order) and `ApprovalRuleEventConsumer` (switches off the approval rule of a deleted branch or department).
+deleted order) and `ApprovalRuleEventConsumer` (switches off the approval rule of a deleted branch or department) and
+`SelfRegistrationEventConsumer` (writes the self-registration choice; acts only when the filter kept one, so the
+`CustomerRegisteredEvent` of the manager's add and the import is left alone) and `PackNameAccountActivationEventConsumer`
+(on every customer update: switches on the packname that waits for the account, the first time the account is active).
 
 The full list is `Infrastructure/NopStartup.cs`; this table names what a reader is likely to look for.
 
@@ -1705,6 +1714,10 @@ Manager (bool), EmployeeNumber, POEntry, Comments, Deleted
   events, and a key that refuses one guest stops it for all (`CustomerForeignKeyTests`; `CWPlans/PackName_Deleted_Customer_Link.md`).
   A GDPR delete also deletes the customer's hidden packname cart lines
   (`CustomerPermanentlyDeletedEventConsumer`). Deleting the packname (soft) deletes its cart lines and shipping assignment.
+- A packname provisioning creates for a customer whose account is not active yet (self-registration with e-mail
+  validation or admin approval, an admin-created inactive customer) is created switched off and waits for the account
+  (§15.1 `CW_PackNameAwaitsAccount`): no manager can order for it before the account is activated. To refuse a
+  registration the admin deletes the customer; the packname stays switched off without a customer.
 - `Colour` is always a six-digit hex colour (`PackNameColourHelper.Normalize`, on the storefront, the import and every
   admin save; an invalid colour keeps the old one on an edit, a new packname gets a random one).
 
@@ -1960,6 +1973,8 @@ FeeRuleOperator { FixedPrice = 1, PerUnitsQuantity = 2 }
 The class is `Domain/Customers/ExtendedCustomerAttributeNames`; stored in NOP's `GenericAttribute` table:
 - `ImpersonationOriginStore` — store ID when impersonating
 - `CW_ImpersonationToken` (`ImpersonationToken`) — impersonation token value
+- `CW_PackNameAwaitsAccount` (`PackNameAwaitsAccount`) — the id of the packname provisioning switched off because the
+  customer's account was not active; removed once `PackNameAccountActivationEventConsumer` has switched it on
 
 A manager-created customer has **no** CW attribute: the packname link is `PackName.CustomerId`, the password is a
 random one nobody sees and the welcome e-mail carries nop's own password-recovery token
@@ -2032,6 +2047,7 @@ is saved, so a new store starts with bulk ordering off. The `BulkOrder*` group i
 | `IncludeShippingOnSubsidy` | Subsidy credit also pays shipping (off by default — decision 4) |
 | `SubsidySendUserAfterLogin` | After sign-in, packname selection and impersonation the customer lands on the subsidy catalogue when the selected packname has active product groups (phase 7, decision H); read before `BulkOrderSendUserAfterLogin` by `IPackNameLandingService` |
 | `DefaultPackNameCustomerRoleIds` | Customer roles added to a customer a manager registers from the storefront *Add packname* form (phase 7, decision E — not when an admin links an existing customer); a packname without an account sees the catalogue with them (§15.2) |
+| `RegistrationDepartmentMode` / `RegistrationSubsidyMode` / `RegistrationSubsidyIds` | The department and subsidy fields of the storefront registration form (`RegistrationFieldMode`: 0 hidden, 1 optional, 2 required; an unknown value reads as hidden) and the subsidies it offers. Shown only while registration creates a packname (PackName on and `UseStaffAsPackName`) and nop's *Registration method* is AdminApproval (nop keeps that setting for all stores only); the subsidy also needs Subsidy on. The branch field needs no setting: it shows whenever the store has an active branch, and is then required. Edited on the *Registration* card of Manage Store › Store Settings (`MultiStore_Management_Reference.md` §8i) |
 | `AllowCloseWithoutPrintingReturnNote` | Exchanges: the customer may dismiss the return confirmation without printing the return note |
 | `OwnPlacementPaymentMethods` | Not on any screen — payment methods that place the order in their own pages (default `Payments.PayPalCommerce`); see `MultiStore_Management_Reference.md` §6.1 |
 
@@ -2229,7 +2245,7 @@ These are intentionally deferred and should be resolved before they block real w
   First suite: `ExternalAuth.SSO` (66 cases, 2026-10-20). Still open: service tests over SQLite (they need nop's
   test bootstrap) and the SSO sign-in flows against a real IdP (Note C). Second suite: `Payments.NABGateway` (43 cases, 2026-10-23). Run: `dotnet test Tests/CW.Tests -p:SolutionDir=<repo root>` (137 cases, 2026-10-23) — the plugin's `.csproj` paths use `$(SolutionDir)`, so the project needs it when built on its own; from Visual Studio or `dotnet test NopCommerce.sln` it is set.
   The 4.9 CW.Core suite is in the 4.90 source's `Tests/CW.Tests` (§3.1) and is migrated with CW.Core.
-- **Note B — Default theme. CLOSED 2026-08-27.** `CW.Standard` is the CW theme on 5.00 and ships none of CW.Core's forked views, so nothing collides and there is no decision outstanding. The underlying hazard is real but is now written down where it will be found: **§10.4** records that `ViewLocationExpander` puts plugin views ahead of theme views, lists the five storefront views CW.Core forks, and gives the four-step check to run when a theme is enabled. `Voyage` and `Pavilion` remain `.gitignore`d; if either is enabled, run §10.4 step 2 first.
+- **Note B — Default theme. CLOSED 2026-08-27.** `CW.Standard` is the CW theme on 5.00 and ships none of CW.Core's forked views, so nothing collides and there is no decision outstanding. The underlying hazard is real but is now written down where it will be found: **§10.4** records that `ViewLocationExpander` puts plugin views ahead of theme views, lists the storefront views CW.Core forks, and gives the four-step check to run when a theme is enabled. `Voyage` and `Pavilion` remain `.gitignore`d; if either is enabled, run §10.4 step 2 first.
 - **Note C — SSO sign-in against a real IdP. Keycloak DONE 2026-10-21; Entra still open.** OIDC and SAML sign-in and
   sign-out pass end to end against Keycloak 26 (SSO reference §12.1); the run found seven defects, all fixed
   (D10, admin lockout, fixed the same day). Microsoft Entra itself is the remaining confirmation; the cases still to run are in

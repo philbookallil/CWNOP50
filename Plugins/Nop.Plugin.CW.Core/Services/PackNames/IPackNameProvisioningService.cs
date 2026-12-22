@@ -42,7 +42,7 @@ public interface IPackNameProvisioningService
     /// <summary>
     /// Applies the store's automation to a customer who has just been linked to a branch: when the store uses staff as
     /// packnames and the customer has none, one is created in the branch's default list, which is created when the
-    /// branch has none
+    /// branch has none. A customer whose account is not active yet gets it switched off, until the account is
     /// </summary>
     /// <param name="customer">The customer</param>
     /// <param name="branchId">The branch the customer was linked to</param>
@@ -52,6 +52,29 @@ public interface IPackNameProvisioningService
     /// packname of the customer's name; otherwise null
     /// </returns>
     Task<string> ProvisionCustomerBranchAsync(Customer customer, int branchId);
+
+    /// <summary>
+    /// Whether a customer linked to a branch of the store gets a packname: the PackName feature is on and the store uses
+    /// staff as packnames
+    /// </summary>
+    /// <param name="storeId">Store identifier</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains true when ProvisionCustomerBranchAsync creates packnames in the store
+    /// </returns>
+    Task<bool> CreatesPackNameForBranchCustomersAsync(int storeId);
+
+    /// <summary>
+    /// Whether the packname a new customer of the branch would get is refused because the branch's default active list
+    /// already has one of that name. False when the store creates no packname for branch customers
+    /// </summary>
+    /// <param name="branchId">The branch the customer is joining</param>
+    /// <param name="packNameName">The name the packname would get</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains true when the name is taken
+    /// </returns>
+    Task<bool> NewCustomerPackNameNameExistsAsync(int branchId, string packNameName);
 
     /// <summary>
     /// Checks a change of a customer's branch against their packname, which follows them into the branch's default

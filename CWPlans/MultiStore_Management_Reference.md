@@ -956,6 +956,98 @@ with the reason as its tooltip (§7b.2, `subsidy-system.md` §3.2). Measured on 
 packname's list when the selection is still valid and the remembered id is a real list (positive) other than the
 packname's; a department entry (negative id) stays.
 
+### 8i. Storefront self-registration with branch, department and subsidy (2026-12-21)
+
+Asked by the manager on 2026-12-14 (`Odoo_Open_Questions_For_Manager.md` Q13): people register themselves, and every
+registered customer ends up in a branch, because the Odoo send holds an order whose customer has none. It reverses
+decision 13 for this form only; the 4.9 `StoreRegistration` entity and slug settings stay gone (`CW.Core` plugin
+`2026_12_14_DATA_0.8`; tested on the dev site 2026-12-21, 18 of 19 cases, the optional crafted-post case covered by
+unit tests).
+
+**Where it hooks in.** nop's `CustomerController.Register` runs unchanged. Its two widget zones are outside the form, so
+CW.Core ships a copy of nop's `Views/Customer/Register.cshtml` with one line added inside the form:
+`@await Component.InvokeAsync(typeof(SelfRegistrationViewComponent))` (`CLAUDE.md` §10.3 and §10.4;
+`RegisterViewCopyTests` fails when nop changes its view). The component is called directly, not through a widget zone,
+so the page and the check read the same answer whether or not the CW.Core widget is active for the store.
+
+```
+GET  /register  → CW copy of nop's view → SelfRegistrationViewComponent → SelfRegistrationModelFactory
+                  → ISelfRegistrationService.GetOptionsAsync(store)       (nothing drawn: no active branch)
+POST /register  → SelfRegistrationFilter (global; nop's CustomerController, Register, POST)
+                  reads CWRegistration.BranchId / DepartmentId / SubsidyId (0 when left out)
+                  → ValidateAsync(store, choice, the packname name nop's fields will give)
+                  errors → ModelState; valid → SelfRegistrationContext.Choice
+                → nop's action registers the current guest → CustomerRegisteredEvent
+                → SelfRegistrationEventConsumer (only when the context holds a choice)
+                  → ApplyAsync, one PackNameTransaction: CORE_CustomerBranch → ProvisionCustomerBranchAsync
+                    (packname, address copy, cart lines) → packname DepartmentId → SubsidyPackName
+```
+
+What the filter requires is computed from the **store**, never from the post, so a post without the branch field is
+refused like an empty one. The packname name is checked only when nop's own rules accept the form and its captcha, if
+any, is solved (a script cannot ask who is in a branch). A name the branch's default list already has refuses the form
+with a message that does not repeat it.
+
+**The fields.**
+
+| Field | Shown when | Required when |
+|---|---|---|
+| Branch | the store has an active branch (every active branch, under its parents' names, sorted by that text) | always, when shown. No feature switch, as the admin branch link has none |
+| Department | registration creates a packname (PackName on and `UseStaffAsPackName`), nop's *Registration method* is **AdminApproval**, `RegistrationDepartmentMode` is 1 or 2, and the store has an active department | mode 2 |
+| Subsidy | as the department, plus Subsidy on and an active subsidy in `RegistrationSubsidyIds` (one choice, a radio list, with each subsidy's description) | mode 2 |
+
+The settings are on the **Registration** card of *Store Settings* (per store, with *override for this store*): the
+department rows show while PackName and *Use staff as packnames* are ticked, the subsidy rows while Subsidy is ticked
+too. A mode the code does not know reads as hidden; a field not shown is never applied, even if a crafted post sends it.
+A department or subsidy of another store, inactive, or not offered is refused. nop saves *Registration method* for all
+stores only (no override per store): the code reads it per store, which gives the all-stores value today. There is no
+CW master switch: nop's method decides whether people register. The subsidy choices are styled by
+`Content/Registration/self-registration.css`, which the component's view registers only when the subsidy shows (nop's
+`.inputs` sets the font size to 0).
+
+**What the registrant gets.** Standard: registered and signed in, the branch link and the packname (when the store creates
+one) written first; no department or subsidy, since the person would use them at once. EmailValidation: the same, the
+packname switched off until the e-mail link is followed. AdminApproval: department and subsidy included, the packname
+switched off until an admin activates the account. The rule is provisioning's, not the form's: every packname
+`PackNameProvisioningService` creates for an inactive account is switched off and named in the customer attribute
+`CW_PackNameAwaitsAccount`; `PackNameAccountActivationEventConsumer` (on every customer update, because nop publishes no
+event when an admin ticks Active) switches it on the first time the account is active, and only then removes the
+attribute. The wait also ends when anyone switches the packname on. To refuse a registration the admin deletes the
+customer; the packname stays switched off without one. Registrants do **not** get `DefaultPackNameCustomerRoleIds`.
+
+**Things provisioning now does for every customer it gives a packname** (registration, the admin branch link,
+*Generate packnames*):
+
+- **An address to bill.** The packname checkout bills the ordering customer's own addresses, and nop's address fields are
+  off on the registration form. A customer with no address gets a copy of the nearest branch address
+  (`IBranchService.GetNearestDefaultShipAddressAsync`: the branch's default ship address, else the nearest parent's;
+  deleted branches passed over, a loop stopped) with their name and e-mail, and the branch name as company when the
+  store shows the company field, as billing and shipping. A branch with no address up its tree leaves the customer
+  without one: give the branch an address. *Generate packnames* writes each customer's packname and address in one
+  transaction. The manager's add and the Excel import (`PackNameRegistrationService`) use the same copy when neither
+  the packname's delivery address nor a valid profile address gives one.
+- **The guest's cart.** nop registers the current guest in place, so lines already in the cart belong to no packname and
+  the packname checkout would never show them. `IShoppingCartOverrideService.AssignUnmappedCartItemsAsync` moves them
+  into the new packname's cart (exchange replacement lines are left alone).
+- **A name that fits.** `PackNameCustomerNameHelper` cuts the name to the packname's 255 characters (the check and the
+  insert read the same one) and makes a gender that is not one character "I".
+
+**The checkout pre-selection.** A packname whose branch has no address pre-selected nothing, and its box, showing an
+error, could not be opened. With `AllowHomeDelivery` on, `PackNameCheckoutModelFactory` now pre-selects the packname's
+first address, else its customer's shipping address, else the customer's first (only addresses the checkout already
+offers). Without home delivery the box still shows the error: there is nowhere to deliver.
+
+**Failure.** nop commits the account before the event; CW's records are one transaction. If CW's part throws, nop's
+publisher logs it and the person is registered without a branch: the Odoo send holds their orders, and the admin links
+the branch on the customer page (which also provisions the packname). If another registration took the name between
+the check and the save, the customer keeps the branch, gets no packname and a warning is logged.
+
+**Not done (follow-ups if asked):** employee number on the form; a branch for customers an external sign-in (SSO)
+creates; claiming an existing packname that has no account, or freeing a name held by an account never activated;
+restricting branches by e-mail domain (`Branch.DomainRegistrationFilter`, still unused); delivering to the parent
+branch's address when the packname's branch has none. Whether Odoo accepts an order from a customer of a child branch
+was not checked (the dev store is linked to no Odoo store).
+
 ---
 
 ## 9. Recipe — Adding a New Tab
@@ -1008,6 +1100,11 @@ Services/EventConsumer.cs                        admin menu + settings-changed h
 Content/Admin/MultiStore/admin.store.navigation.js   the SPA shell
 Content/Admin/MultiStore/admin.packname.bulk.js      both packname grids' selection, bulk actions and export (§8h)
 Services/PackNames/Bulk/                          IPackNameBulkService + request / result / defaults (§8h)
+Services/Registration/                            ISelfRegistrationService, its input / answer records, context, event consumer, text (§8i)
+Filters/SelfRegistrationFilter.cs                 the registration post check (§8i)
+Components/SelfRegistrationViewComponent.cs       the registration fields, with Factories/SelfRegistrationModelFactory.cs (§8i)
+Views/Customer/Register.cshtml                    CW.Core's copy of nop's registration page, one line added (§8i)
+Content/Registration/self-registration.css        the subsidy choices (§8i)
 Helpers/PackNameBulkHelper.cs  Helpers/PackNameSelectorHelper.cs
 Areas/Admin/Models/PackNames/PackNameBulkModel.cs
 Content/Admin/MultiStore/multistore.css

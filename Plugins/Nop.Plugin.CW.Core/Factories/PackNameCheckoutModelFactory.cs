@@ -123,6 +123,39 @@ public class PackNameCheckoutModelFactory : IPackNameCheckoutModelFactory
 
     #region Utilities
 
+    /// <summary>
+    /// Gets the address pre-selected for a packname whose branch has none, when the store delivers to homes: the
+    /// packname's own first address, otherwise its customer's shipping address, otherwise the customer's first
+    /// </summary>
+    /// <remarks>
+    /// Only addresses the checkout already offers and accepts (GetCheckoutAddressSourceAsync). Without a pre-selected
+    /// address the packname's box shows an error and stays shut, so an address it offers could never be chosen
+    /// </remarks>
+    /// <param name="packNameId">Packname identifier</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the address identifier, or null when the packname and its customer have none
+    /// </returns>
+    protected virtual async Task<int?> GetHomeDeliveryDefaultAddressIdAsync(int packNameId)
+    {
+        var packNameAddress = (await _packNameService.GetAddressesByPackNameIdAsync(packNameId)).FirstOrDefault();
+
+        if (packNameAddress != null)
+            return packNameAddress.Id;
+
+        var customerId = (await _packNameService.GetPackNameByIdAsync(packNameId))?.CustomerId ?? 0;
+        var customer = customerId > 0 ? await _customerService.GetCustomerByIdAsync(customerId) : null;
+
+        if (customer == null)
+            return null;
+
+        if (customer.ShippingAddressId is int shippingAddressId
+            && await _customerService.GetCustomerAddressAsync(customer.Id, shippingAddressId) != null)
+            return shippingAddressId;
+
+        return (await _customerService.GetAddressesByCustomerIdAsync(customer.Id)).FirstOrDefault()?.Id;
+    }
+
     protected async Task<(int?, bool)> ResolvePackNameAddressIdAsync(int packNameId, int branchId, MultiStoreSettings storeSettings, PackNameShippingAssignments assignments)
     {
         var addressWasDefaulted = false;
@@ -139,6 +172,10 @@ public class PackNameCheckoutModelFactory : IPackNameCheckoutModelFactory
             {
                 var defaultAddress = await _branchService.GetDefaultShipAddressByBranchIdAsync(branchId);
                 addressId = defaultAddress?.Id;
+
+                //a branch without an address leaves the packname's own, when the store delivers to homes
+                if (addressId == null && storeSettings.AllowHomeDelivery)
+                    addressId = await GetHomeDeliveryDefaultAddressIdAsync(packNameId);
             }
 
             if (addressId != originalAddressId)

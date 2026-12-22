@@ -1711,7 +1711,7 @@ checked); every referenced asset has a csproj entry; activity-log parity holds f
 - **Decision:** wanted at go-live? summary channel? welcome e-mail (X-03) in the same delivery?
 - **Size:** Large (port) / Small (hide).
 
-### ~~X-02. Store self-registration screen: slug saved, no page behind it — Issue (decision)~~ — **deleted by phase 8 Part 1, 2026-10-11** (decision 13: entity, both settings, validator rule, view fields and toggle, slug block, five resources; `UrlRecord` rows with `EntityName = StoreRegistration` stay as dead data)
+### ~~X-02. Store self-registration screen: slug saved, no page behind it — Issue (decision)~~ — **deleted by phase 8 Part 1, 2026-10-11** (decision 13: entity, both settings, validator rule, view fields and toggle, slug block, five resources; `UrlRecord` rows with `EntityName = StoreRegistration` stay as dead data). **2026-12-21:** decision 13 reversed by the manager (2026-12-14) for a branch / department / subsidy form on nop's own registration page, built as a new design (`CWPlans/MultiStore_Management_Reference.md` §8i); the 4.9 entity and slug settings stay gone
 - **4.6:** `Jim2CustomerController.cs:1134-1146, 1187, 1480-1704` `CompanyRegister` (customer + card-code role + default
   employee roles + default list if none + packname), view `Views/Customer/CompanyRegister.cshtml`, route + slug transformer,
   `CompanyRegisterValidator`.

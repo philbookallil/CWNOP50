@@ -1,0 +1,24 @@
+﻿/* The organisation section of the registration page. nop's .inputs sets the font size to 0, keeps its text on one
+   line and gives the size back only to its labels and fields, so a subsidy's description had no size and its empty
+   line pulled the choices with a description out of line with the others. Here the choices are listed one under the
+   other, as wide as the branch and department fields, and each description shows under the subsidy's name. */
+
+#cw-registration-subsidies {
+    width: 400px;
+    max-width: 95%;
+    vertical-align: top;
+}
+
+#cw-registration-subsidies li {
+    display: block;
+    margin: 0 0 8px;
+    text-align: left;
+}
+
+#cw-registration-subsidies .cw-registration-subsidy-description {
+    margin: 4px 0 0 18px; /* under the name, past the radio */
+    font-size: 13px;
+    line-height: 1.4;
+    color: #777;
+    white-space: normal;
+}

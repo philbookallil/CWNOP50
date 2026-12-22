@@ -632,6 +632,36 @@
                         <span asp-validation-for="DefaultPackNameCustomerRoleIds"></span>
                     </div>
                 </div>
+                <div class="form-group row pnlRegistrationDepartment">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="RegistrationDepartmentMode_OverrideForStore" asp-input="RegistrationDepartmentMode" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="RegistrationDepartmentMode" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="RegistrationDepartmentMode" asp-items="Model.AvailableRegistrationFieldModes" />
+                        <span asp-validation-for="RegistrationDepartmentMode"></span>
+                    </div>
+                </div>
+                <div class="form-group row pnlRegistrationSubsidy">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="RegistrationSubsidyMode_OverrideForStore" asp-input="RegistrationSubsidyMode" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="RegistrationSubsidyMode" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="RegistrationSubsidyMode" asp-items="Model.AvailableRegistrationFieldModes" />
+                        <span asp-validation-for="RegistrationSubsidyMode"></span>
+                    </div>
+                </div>
+                <div class="form-group row pnlRegistrationSubsidy">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="RegistrationSubsidyIds_OverrideForStore" asp-input="RegistrationSubsidyIds" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="RegistrationSubsidyIds" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="RegistrationSubsidyIds" asp-items="Model.AvailableRegistrationSubsidies" asp-multiple="true" />
+                        <span asp-validation-for="RegistrationSubsidyIds"></span>
+                    </div>
+                </div>
             </div>
         </nop-card>
     </nop-cards>
@@ -724,8 +754,10 @@
         //meaningless without PackNames
         toggleRow('#pnlSubsidyEnableRow', packName);
 
-        //Registration card
+        //Registration card; a department and a subsidy are the packname registration creates, so they need staff as packnames
         toggleRow('.pnlPackNameOnly', packName);
+        toggleRow('.pnlRegistrationDepartment', packName && isChecked('useStaffAsPackName'));
+        toggleRow('.pnlRegistrationSubsidy', subsidy && isChecked('useStaffAsPackName'));
 
         //Bulk ordering card
         var bulkOrder = isChecked('bulkOrderEnable');

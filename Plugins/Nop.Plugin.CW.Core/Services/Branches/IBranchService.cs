@@ -164,6 +164,17 @@ public interface IBranchService
     Task<Address> GetDefaultShipAddressByBranchIdAsync(int branchId);
 
     /// <summary>
+    /// Gets the address a customer of the branch is given: the branch's main shipping address, otherwise the nearest
+    /// parent branch's. A deleted branch on the way is passed over, and a parent loop ends the search
+    /// </summary>
+    /// <param name="branch">The customer's branch</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the address, or null when neither the branch nor a parent has one
+    /// </returns>
+    Task<Address> GetNearestDefaultShipAddressAsync(Branch branch);
+
+    /// <summary>
     /// Sets or clears the default shipping address for a branch.
     /// Pass null address to clear the default.
     /// </summary>

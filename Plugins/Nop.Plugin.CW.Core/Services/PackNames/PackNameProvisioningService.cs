@@ -1,12 +1,17 @@
-﻿using Nop.Core.Domain.Customers;
+﻿using Nop.Core;
+using Nop.Core.Domain.Common;
+using Nop.Core.Domain.Customers;
 using Nop.Plugin.CW.Core.Domain.Branches;
 using Nop.Plugin.CW.Core.Domain.Customers;
 using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
+using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Customers;
 using Nop.Plugin.CW.Core.Services.MultiStores;
+using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.CW.Core.Services.Settings;
+using Nop.Services.Common;
 using Nop.Services.Configuration;
 using Nop.Services.Localization;
 using Nop.Services.Logging;
@@ -16,7 +21,8 @@ namespace Nop.Plugin.CW.Core.Services.PackNames;
 /// <summary>
 /// Creates the packname lists and packnames a store asks for automatically. The two store settings are read here and
 /// nowhere else: UseBranchesAsPackNameList gives a new branch its default list, UseStaffAsPackName gives a customer
-/// linked to a branch a packname. The generate buttons of the store settings call the two lower methods directly.
+/// linked to a branch a packname. The generate buttons of the store settings call the two lower methods directly. A
+/// customer who gets a packname and has no address of their own also gets a copy of the branch's address.
 /// </summary>
 public class PackNameProvisioningService : IPackNameProvisioningService
 {
@@ -31,6 +37,10 @@ public class PackNameProvisioningService : IPackNameProvisioningService
     protected readonly ICustomerActivityService _customerActivityService;
     protected readonly ILocalizationService _localizationService;
     protected readonly ILogger _logger;
+    protected readonly IShoppingCartOverrideService _shoppingCartService;
+    protected readonly IGenericAttributeService _genericAttributeService;
+    protected readonly IAddressService _addressService;
+    protected readonly AddressSettings _addressSettings;
 
     #endregion
 
@@ -44,7 +54,11 @@ public class PackNameProvisioningService : IPackNameProvisioningService
         ICustomerOverrideService customerService,
         ICustomerActivityService customerActivityService,
         ILocalizationService localizationService,
-        ILogger logger)
+        ILogger logger,
+        IShoppingCartOverrideService shoppingCartService,
+        IGenericAttributeService genericAttributeService,
+        IAddressService addressService,
+        AddressSettings addressSettings)
     {
         _branchService = branchService;
         _packNameService = packNameService;
@@ -55,6 +69,10 @@ public class PackNameProvisioningService : IPackNameProvisioningService
         _customerActivityService = customerActivityService;
         _localizationService = localizationService;
         _logger = logger;
+        _shoppingCartService = shoppingCartService;
+        _genericAttributeService = genericAttributeService;
+        _addressService = addressService;
+        _addressSettings = addressSettings;
     }
 
     #endregion
@@ -104,29 +122,88 @@ public class PackNameProvisioningService : IPackNameProvisioningService
 
     /// <summary>
     /// Builds the packname a customer gets when one is created for them: named after the customer (their e-mail when
-    /// they have no name), printing the first name, the customer's gender or "I" when they have none, a random colour
+    /// they have no name), printing the first name, the customer's gender or "I" when they have none, a random colour;
+    /// switched off while the customer's account is not active (a registration waiting for approval or for the e-mail link)
     /// </summary>
+    /// <remarks>nop keeps longer names than a packname, and any text as the gender: a registration form may post both</remarks>
     /// <param name="packNameList">The list the packname goes into</param>
     /// <param name="customer">The customer</param>
     /// <returns>The packname, not yet inserted</returns>
     protected virtual PackName BuildPackName(PackNameList packNameList, Customer customer)
     {
-        var name = $"{customer.FirstName} {customer.LastName}".Trim();
-
-        if (string.IsNullOrEmpty(name))
-            name = !string.IsNullOrEmpty(customer.Email) ? customer.Email : customer.Username ?? string.Empty;
+        var name = PackNameCustomerNameHelper.GetName(customer.FirstName, customer.LastName, customer.Email, customer.Username);
 
         return new PackName
         {
             PackNameListId = packNameList.Id,
             Name = name,
-            PrintName = customer.FirstName,
+            PrintName = CommonHelper.EnsureMaximumLength(customer.FirstName, PackNameCustomerNameHelper.MaximumLength),
             CustomerId = customer.Id,
             Group = false,
-            Active = true,
-            Gender = string.IsNullOrEmpty(customer.Gender) ? "I" : customer.Gender,
+            Active = customer.Active,
+            Gender = customer.Gender?.Length == 1 ? customer.Gender : MultiStoreServicesDefaults.GenderMixed,
             Colour = $"#{Random.Shared.Next(0x1000000):X6}"
         };
+    }
+
+    /// <summary>
+    /// Gives a customer who has no address of their own a copy of their branch's address as their billing and shipping
+    /// address. The packname checkout bills the ordering customer's own addresses, so an account without one cannot
+    /// place an order. The copy is the account's own row (nop's address pages delete an account's address outright) and
+    /// carries the customer's name and e-mail, with the branch's name as the company when the store shows one
+    /// </summary>
+    /// <param name="customer">The customer</param>
+    /// <param name="branch">The customer's branch</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    protected virtual async Task SetCustomerAddressFromBranchAsync(Customer customer, Branch branch)
+    {
+        //an address typed on the registration form, or added by an admin, is the customer's own and stays theirs
+        if ((await _customerService.GetAddressesByCustomerIdAsync(customer.Id)).Any())
+            return;
+
+        var branchAddress = await _branchService.GetNearestDefaultShipAddressAsync(branch);
+
+        if (branchAddress == null)
+            return;
+
+        var address = _addressService.CloneAddress(branchAddress);
+        address.FirstName = customer.FirstName;
+        address.LastName = customer.LastName;
+
+        //a customer without an e-mail keeps the branch's: placement refuses a billing address without a valid one
+        if (!string.IsNullOrWhiteSpace(customer.Email))
+            address.Email = customer.Email;
+
+        address.Company = _addressSettings.CompanyEnabled ? branch.Name : null;
+        address.CreatedOnUtc = DateTime.UtcNow;
+
+        await _addressService.InsertAddressAsync(address);
+        await _customerService.InsertCustomerAddressAsync(customer, address);
+
+        customer.BillingAddressId = address.Id;
+        customer.ShippingAddressId = address.Id;
+        await _customerService.UpdateCustomerAsync(customer);
+    }
+
+    /// <summary>
+    /// Inserts a packname built for the customer, gives it what was already in the customer's cart, records a packname
+    /// created switched off as waiting for the customer's account (PackNameAccountActivationEventConsumer switches it on),
+    /// and gives a customer without an address of their own a copy of the branch's
+    /// </summary>
+    /// <param name="packName">The packname built by BuildPackName</param>
+    /// <param name="customer">The customer</param>
+    /// <param name="branch">The branch of the packname's list</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    protected virtual async Task InsertCustomerPackNameAsync(PackName packName, Customer customer, Branch branch)
+    {
+        await _packNameService.InsertPackNameAsync(packName);
+
+        if (!packName.Active)
+            await _genericAttributeService.SaveAttributeAsync(customer, ExtendedCustomerAttributeNames.PackNameAwaitsAccount, packName.Id);
+
+        await _shoppingCartService.AssignUnmappedCartItemsAsync(customer, packName.Id, branch.StoreId);
+
+        await SetCustomerAddressFromBranchAsync(customer, branch);
     }
 
     #endregion
@@ -187,7 +264,12 @@ public class PackNameProvisioningService : IPackNameProvisioningService
         if (!packNameList.BranchId.HasValue)
             return 0;
 
-        var customers = await _multiStoreService.GetCustomersWithoutPackNameByBranchAsync(packNameList.BranchId.Value);
+        var branch = await _branchService.GetBranchByIdAsync(packNameList.BranchId.Value);
+
+        if (branch == null)
+            return 0;
+
+        var customers = await _multiStoreService.GetCustomersWithoutPackNameByBranchAsync(branch.Id);
         var created = 0;
 
         foreach (var customer in customers)
@@ -201,7 +283,14 @@ public class PackNameProvisioningService : IPackNameProvisioningService
                 continue;
             }
 
-            await _packNameService.InsertPackNameAsync(packName);
+            //the packname and the account's address are saved together: a customer left with a packname and no address
+            //would be skipped by the next run, and could not order
+            using (var scope = PackNameTransaction.Begin(TimeSpan.FromMinutes(1)))
+            {
+                await InsertCustomerPackNameAsync(packName, customer, branch);
+                scope.Complete();
+            }
+
             created++;
         }
 
@@ -250,17 +339,13 @@ public class PackNameProvisioningService : IPackNameProvisioningService
         if (branch == null || branch.Deleted)
             return null;
 
-        if (!await _cwFeatureService.IsEnabledAsync(CWFeature.PackName, branch.StoreId))
-            return null;
-
-        var storeSettings = await _settingService.LoadSettingAsync<MultiStoreSettings>(branch.StoreId);
-
-        if (!storeSettings.UseStaffAsPackName)
+        if (!await CreatesPackNameForBranchCustomersAsync(branch.StoreId))
             return null;
 
         if (await _packNameService.GetPackNameByCustomerIdAsync(customer.Id) != null)
             return null;
 
+        var storeSettings = await _settingService.LoadSettingAsync<MultiStoreSettings>(branch.StoreId);
         var packNameList = await EnsureDefaultPackNameListAsync(branch, (PackNameListNameFrom)storeSettings.PackNameListNameFrom);
         var packName = BuildPackName(packNameList, customer);
 
@@ -269,9 +354,51 @@ public class PackNameProvisioningService : IPackNameProvisioningService
             return string.Format(await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Customers.Customer.Fields.BranchId.PackNameNotCreated"),
                 packName.Name, packNameList.Name);
 
-        await _packNameService.InsertPackNameAsync(packName);
+        await InsertCustomerPackNameAsync(packName, customer, branch);
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether a customer linked to a branch of the store gets a packname: the PackName feature is on and the store uses
+    /// staff as packnames
+    /// </summary>
+    /// <param name="storeId">Store identifier</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains true when ProvisionCustomerBranchAsync creates packnames in the store
+    /// </returns>
+    public virtual async Task<bool> CreatesPackNameForBranchCustomersAsync(int storeId)
+    {
+        if (!await _cwFeatureService.IsEnabledAsync(CWFeature.PackName, storeId))
+            return false;
+
+        var storeSettings = await _settingService.LoadSettingAsync<MultiStoreSettings>(storeId);
+
+        return storeSettings.UseStaffAsPackName;
+    }
+
+    /// <summary>
+    /// Whether the packname a new customer of the branch would get is refused because the branch's default active list
+    /// already has one of that name. False when the store creates no packname for branch customers
+    /// </summary>
+    /// <param name="branchId">The branch the customer is joining</param>
+    /// <param name="packNameName">The name the packname would get</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains true when the name is taken
+    /// </returns>
+    public virtual async Task<bool> NewCustomerPackNameNameExistsAsync(int branchId, string packNameName)
+    {
+        var branch = await _branchService.GetBranchByIdAsync(branchId);
+
+        if (branch == null || branch.Deleted || !await CreatesPackNameForBranchCustomersAsync(branch.StoreId))
+            return false;
+
+        //the list ProvisionCustomerBranchAsync puts the packname in; a branch without an active list gets a new, empty one
+        var packNameList = await GetDefaultActivePackNameListAsync(branch);
+
+        return packNameList != null && await _packNameService.PackNameNameExistsAsync(packNameList.Id, packNameName);
     }
 
     public virtual async Task<string> CheckCustomerBranchChangeAsync(Customer customer, int branchId)
