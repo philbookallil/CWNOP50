@@ -1,0 +1,9 @@
+﻿@model CheckoutShippingAddressModel
+
+@* Takes the place of nop's view of this name while the order goes only to the customer's branch (ViewLocationExpander) *@
+
+<div class="checkout-data">
+    @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.OpCheckoutShippingAddressTop, additionalData = Model })
+    @await Html.PartialAsync("_BranchDeliveryAddress", Model)
+    @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.OpCheckoutShippingAddressBottom, additionalData = Model })
+</div>

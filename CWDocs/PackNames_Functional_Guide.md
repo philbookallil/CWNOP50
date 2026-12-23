@@ -175,6 +175,13 @@ for. The cart opens straight onto the **packname checkout**, a single page where
 Packnames that go to the **same address with the same method** share one parcel and **pay one delivery charge**
 between them (§6.6).
 
+**Customers without a packname** order through the standard nopCommerce checkout, to any address. If the store is linked to
+Odoo, their order goes to their own branch: the checkout shows the branch's address and there is nothing to choose, though
+they can still collect in store. In such a store a visitor is asked to sign in, and a customer who is in no branch reads
+"Your account isn't set up to order yet. Please contact the store." The replacement of an exchange can always be ordered.
+
+When an administrator gives a customer a packname, the items waiting in their cart move into it.
+
 ---
 
 ## 3. The whole picture at a glance

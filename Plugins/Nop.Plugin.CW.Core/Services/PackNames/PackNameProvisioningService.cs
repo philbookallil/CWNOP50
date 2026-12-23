@@ -186,9 +186,10 @@ public class PackNameProvisioningService : IPackNameProvisioningService
     }
 
     /// <summary>
-    /// Inserts a packname built for the customer, gives it what was already in the customer's cart, records a packname
-    /// created switched off as waiting for the customer's account (PackNameAccountActivationEventConsumer switches it on),
-    /// and gives a customer without an address of their own a copy of the branch's
+    /// Inserts a packname built for the customer, records a packname created switched off as waiting for the customer's
+    /// account (PackNameAccountActivationEventConsumer switches it on), and gives a customer without an address of their
+    /// own a copy of the branch's. What was already in the customer's cart goes to the packname as it is inserted
+    /// (PackNameCustomerBranchEventConsumer)
     /// </summary>
     /// <param name="packName">The packname built by BuildPackName</param>
     /// <param name="customer">The customer</param>
@@ -200,8 +201,6 @@ public class PackNameProvisioningService : IPackNameProvisioningService
 
         if (!packName.Active)
             await _genericAttributeService.SaveAttributeAsync(customer, ExtendedCustomerAttributeNames.PackNameAwaitsAccount, packName.Id);
-
-        await _shoppingCartService.AssignUnmappedCartItemsAsync(customer, packName.Id, branch.StoreId);
 
         await SetCustomerAddressFromBranchAsync(customer, branch);
     }
@@ -513,6 +512,24 @@ public class PackNameProvisioningService : IPackNameProvisioningService
 
         foreach (var packName in await _packNameService.GetPackNamesByListIdAsync(packNameList.Id))
             await SetCustomerBranchFromPackNameAsync(packName);
+    }
+
+    public virtual async Task AssignWaitingCartItemsAsync(PackName packName)
+    {
+        ArgumentNullException.ThrowIfNull(packName);
+
+        if (!packName.IsCustomer || packName.Deleted)
+            return;
+
+        var packNameList = await _packNameService.GetPackNameListByIdAsync(packName.PackNameListId);
+
+        if (packNameList == null || !await _cwFeatureService.IsEnabledAsync(CWFeature.PackName, packNameList.StoreId))
+            return;
+
+        var customer = await _customerService.GetCustomerByIdAsync(packName.CustomerId.Value);
+
+        if (customer != null)
+            await _shoppingCartService.AssignUnmappedCartItemsAsync(customer, packName.Id, packNameList.StoreId);
     }
 
     #endregion

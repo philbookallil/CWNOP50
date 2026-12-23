@@ -11,11 +11,6 @@ public static class NABXMLPaymentDefaults
     public const string SystemName = "Payments.NABGateway";
 
     /// <summary>
-    /// Folder name under ~/Plugins where the build output is published
-    /// </summary>
-    public const string PluginFolder = "Payments.NABGateway";
-
-    /// <summary>
     /// Name of the public view component used during checkout
     /// </summary>
     public const string ViewComponentName = "NABXMLPayment";

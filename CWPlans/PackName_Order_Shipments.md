@@ -574,12 +574,73 @@ published" with a packname limited to allocated products selected).
 | Packname checkout | The packname lines |
 | Payment method that places its own order | The whole cart has to be packname lines, or it is refused: it charges for the whole cart |
 | Exchange return order | Its own cart, built in memory; neither method runs |
-| Plain nop order | Every line of the cart (nop's method) |
+| Plain nop order | Every line of the cart (nop's method); in a store linked to Odoo it goes only to the customer's branch (§9.0b) |
 | Replacement line of a closed packname | Not in the order, so not checked |
 
 Tests: `Tests/CW.Tests/Core/Services/Orders/PackNamePlacementCartTests.cs`. Dev-site run 2026-11-24: orders 5036–5038
 (`Deprecated/Open_Item_4.23_Ordered_Lines.md`). Still reading the whole cart: nop's checks across lines and the checkout's
 refreshes (`Subsidy_PackName_Open_Items.md` 4.24, 4.25).
+
+### 9.0b An order without a packname in a store linked to Odoo goes to the customer's branch (2026-12-22)
+
+Odoo takes an order without a packname only at the address of the customer's own branch (it closes P18 of the Odoo
+reference). So **in a store linked to Odoo** (a row in `Odoo_StoreMapping`), nop's checkout delivers such an order there and
+nowhere else. **In every other store nothing changes**, and a customer with a packname is not affected in any store. CW.Core
+`2026_12_22_DATA_0.11`, Integration.Odoo `2026_12_22_DATA_2.5`; no setting, no table.
+
+A wider rule was built the same day and replaced before it was committed: while PackName is on, every order must be for a
+packname (`2026_12_22_DATA_0.10`, `Deprecated/OrderNeedsPackName_Spec.md`). It went further than what was asked.
+
+| Who, or which cart | What happens |
+|---|---|
+| No packname, in a branch of the store that Odoo knows | nop's checkout. The delivery step shows the branch's address, nothing to choose. Pickup in store and any billing address stay possible |
+| No packname and no such branch (also a branch of another store) | The cart says "Your account isn't set up to order yet. Please contact the store." and cannot be checked out |
+| Visitor | The cart says "Please sign in to place your order." |
+| The cart holds lines of a packname that is no longer the customer's | The same message as without a branch |
+| Any other cart with packname lines | No message: the packname placement decides, with its own addresses |
+| Only exchange replacements, each up to the quantity returned | Never refused. Delivered to the branch when there is one, else nop's address step. A higher quantity, or anything new beside it, follows the rule again |
+| Wishlist; the cart nop rebuilds when an admin edits an order | Not checked |
+
+The rule reads no feature switch: with PackName off in a linked store, every order is one without a packname and follows it.
+Linking or unlinking a store takes effect at once.
+
+**CW.Core does not know about Odoo.** It asks an `IBranchDeliveryProvider` (`Infrastructure/`) whether a store is limited and
+which address a branch has; `OdooBranchDeliveryProvider` answers from the store mapping, the branch's card code and
+`Odoo.BranchAddressId`. Without the Odoo plugin no store is limited.
+
+| Piece | What it does |
+|---|---|
+| `IBranchDeliveryService` | Copies the branch's address into the customer's address book (their name and e-mail) and makes it their shipping address; the same copy is used again, a new one is made when the branch moves or the customer edits theirs |
+| `IShoppingCartOverrideService.GetBranchDeliveryWarningAsync` | The two messages, added to nop's cart warnings: cart page, checkout start, placement, PayPal's order creation |
+| `BranchDeliveryCheckoutFilter` (order 2) | Before every action of nop's `CheckoutController`: sets the address, and gives the branch's to any action that would save another. A refused cart goes back to the cart page (a script post: 403) |
+| `CheckoutOverrideModelFactory`, `Views/BranchDelivery/` | The delivery step, and no "Ship to the same address". The views are used only in a request that delivers to the branch (`BranchDeliveryContext`, `ViewLocationExpander`) |
+| `OrderProcessingOverrideService.PlaceOrderAsync` | Sets the address once more, for PayPal's own pages; if that changes the approved total, the order is refused before payment |
+
+**Items waiting in the cart when the customer gets a packname.** `IPackNameProvisioningService.AssignWaitingCartItemsAsync`
+moves the customer's lines of no packname into it, exchange replacements included, so an exchange can still be finished.
+`PackNameCustomerBranchEventConsumer` calls it on every insert and update of a packname, in every store with PackName on,
+however the packname was created or linked. A failed move is logged and does not undo the save.
+
+**Limits, accepted:**
+
+- A linked store needs its branches synced: a branch without a card code or a recorded Odoo address takes no orders without
+  a packname.
+- The copy shows in the customer's address book and stays there when the branch moves. It can be picked for billing.
+- A customer without a valid e-mail gets the branch's on the copy; if there is none either, nop refuses the order.
+- The branch's country must allow shipping in nop. A cart with nothing to ship follows the same rule.
+- With nop's *Disable billing address step* on, a customer without an address is billed at the branch's.
+- Still possible with another address, and held by the Odoo send: orders placed before; an order whose address an admin
+  edits, or whose branch or customer moves before the send; the next payment of a recurring order; a replacement for a
+  customer in no branch, or sent by the system to where the original order went.
+- A customer whose packname is switched off still goes to the (empty) packname checkout, as before.
+- PayPal is covered by unit tests only; it is not set up on the dev site.
+
+Tests: `BranchDeliveryServiceTests`, `BranchDeliveryCartTests`, `BranchDeliveryPlacementTests`,
+`BranchDeliveryCheckoutFilterTests`, `CheckoutOverrideModelFactoryTests`, `OdooBranchDeliveryProviderTests`,
+`ViewLocationExpanderTests`; for the waiting items `AssignUnmappedCartItemsTests`, `PackNameProvisioningServiceTests`,
+`PackNameCustomerBranchEventConsumerTests`. Dev-site run 2026-12-22: T0–T14 pass, T11 after the fix of nop's payment page
+(NAB Gateway reference §2.1); orders 6074–6083, returns 4011 and 4012. Spec and test plan:
+`Deprecated/PlainOrderBranchDelivery_Spec.md`.
 
 ## 9.1 Nor may nop's admin order screens edit one
 

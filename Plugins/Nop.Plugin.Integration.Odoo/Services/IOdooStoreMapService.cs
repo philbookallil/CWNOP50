@@ -20,6 +20,9 @@ public interface IOdooStoreMapService
     /// </summary>
     Task<Dictionary<int, int>> GetNopStoreIdLookupAsync();
 
+    /// <summary>Whether a nopCommerce store is mapped to an Odoo store.</summary>
+    Task<bool> IsNopStoreMappedAsync(int nopStoreId);
+
     /// <summary>Inserts or updates the mapping for an Odoo store id, recording the synced revision and write_date.</summary>
     Task UpsertAsync(int odooStoreId, int nopStoreId, int revision, string writeDate);
 }

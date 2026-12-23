@@ -32,6 +32,7 @@ public class AssignUnmappedCartItemsTests
     [Test]
     public async Task Only_the_customers_own_unmapped_cart_lines_of_the_store_go_to_the_packname()
     {
+        //line 3 is an exchange replacement waiting to be checked out: it goes too
         var lines = Repository(Line(1), Line(2), Line(3), Line(4, type: ShoppingCartType.Wishlist), Line(5, customerId: 8), Line(6, storeId: 2), Line(9));
         var mapped = Repository(new PackNameCartItem { ShoppingCartItemId = 2, PackNameId = 300 });
         var replacements = Repository(new ReturnRequestItem { Id = 1, ShoppingCartItemId = 3 });
@@ -49,6 +50,6 @@ public class AssignUnmappedCartItemsTests
 
         await service.AssignUnmappedCartItemsAsync(new Customer { Id = 7 }, 400, 1);
 
-        assigned.Should().Equal((1, 400), (9, 400));
+        assigned.Should().Equal((1, 400), (3, 400), (9, 400));
     }
 }

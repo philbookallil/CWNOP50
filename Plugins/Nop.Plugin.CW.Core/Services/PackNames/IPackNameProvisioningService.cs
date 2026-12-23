@@ -119,4 +119,13 @@ public interface IPackNameProvisioningService
     /// <param name="packNameList">The list, as saved</param>
     /// <returns>A task that represents the asynchronous operation</returns>
     Task SetCustomerBranchesFromPackNameListAsync(PackNameList packNameList);
+
+    /// <summary>
+    /// Puts what waits in a customer's cart, lines added before they had a packname, into their packname's cart: the
+    /// packname checkout shows only lines that belong to a packname. Nothing changes for a deleted packname, one without a
+    /// customer, or while the PackName feature is off for its store
+    /// </summary>
+    /// <param name="packName">The packname, as saved</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    Task AssignWaitingCartItemsAsync(PackName packName);
 }

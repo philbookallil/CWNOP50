@@ -523,15 +523,29 @@ public class PackNameProvisioningServiceTests
     #region The customer's own data on the packname
 
     [Test]
-    public async Task What_was_already_in_the_customers_cart_goes_to_the_new_packname()
+    public async Task What_was_already_in_the_customers_cart_goes_to_their_packname()
     {
-        DefaultListOfBranch();
-        _packNames.Setup(service => service.InsertPackNameAsync(It.IsAny<PackName>()))
-            .Callback<PackName>(packName => packName.Id = 400).Returns(Task.CompletedTask);
+        _customers.Setup(service => service.GetCustomerByIdAsync(_customer.Id)).ReturnsAsync(_customer);
 
-        await Build().ProvisionCustomerBranchAsync(_customer, _branch.Id);
+        await Build().AssignWaitingCartItemsAsync(new PackName { Id = 400, PackNameListId = _otherBranchList.Id, CustomerId = _customer.Id });
 
         _cart.Verify(service => service.AssignUnmappedCartItemsAsync(_customer, 400, 1), Times.Once);
+    }
+
+    [TestCase(false, true, true)]
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    public async Task A_cart_is_left_alone_without_a_customer_for_a_deleted_packname_or_with_packnames_off(bool hasCustomer, bool alive, bool featureOn)
+    {
+        _customers.Setup(service => service.GetCustomerByIdAsync(_customer.Id)).ReturnsAsync(_customer);
+        _features.Setup(service => service.IsEnabledAsync(CWFeature.PackName, 1)).ReturnsAsync(featureOn);
+
+        await Build().AssignWaitingCartItemsAsync(new PackName
+        {
+            Id = 400, PackNameListId = _otherBranchList.Id, CustomerId = hasCustomer ? _customer.Id : null, Deleted = !alive
+        });
+
+        _cart.Verify(service => service.AssignUnmappedCartItemsAsync(It.IsAny<Customer>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 
     [Test]

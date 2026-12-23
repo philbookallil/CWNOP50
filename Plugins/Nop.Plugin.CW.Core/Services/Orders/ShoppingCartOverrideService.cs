@@ -59,6 +59,7 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     protected readonly Lazy<ISubsidyAllocationService> _subsidyAllocationService;
     protected readonly Lazy<IExchangeService> _exchangeService;
     protected readonly IOrderPONumberService _orderPONumberService;
+    protected readonly IBranchDeliveryService _branchDeliveryService;
 
     #endregion
 
@@ -110,7 +111,8 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     ISubsidyOrderingService subsidyOrderingService,
     Lazy<ISubsidyAllocationService> subsidyAllocationService,
     Lazy<IExchangeService> exchangeService,
-    IOrderPONumberService orderPONumberService) : base(catalogSettings,
+    IOrderPONumberService orderPONumberService,
+    IBranchDeliveryService branchDeliveryService) : base(catalogSettings,
         aclService,
         checkoutAttributeParser,
         checkoutAttributeService,
@@ -158,6 +160,7 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
         _subsidyAllocationService = subsidyAllocationService;
         _exchangeService = exchangeService;
         _orderPONumberService = orderPONumberService;
+        _branchDeliveryService = branchDeliveryService;
     }
 
     #endregion
@@ -453,6 +456,34 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
             warnings.Remove(string.Format(await _localizationService.GetResourceAsync("ShoppingCart.TextboxMinimumLength"), name, attribute.ValidationMinLength.Value));
     }
 
+    /// <summary>
+    /// Whether a cart is made of saved cart lines. nop checks one other cart: the one it rebuilds in memory from a placed
+    /// order's lines when an admin edits the order. Its lines carry the ids of order lines and no creation date
+    /// </summary>
+    /// <param name="cart">The cart's lines</param>
+    /// <returns>True when every line was read from a cart</returns>
+    protected static bool IsSavedCart(IList<ShoppingCartItem> cart) => cart.All(item => item.CreatedOnUtc != default);
+
+    /// <summary>
+    /// Whether a cart holds approved exchange replacements and nothing else. A replacement line can be raised above what
+    /// was returned, or share its row with the same product bought; what is above the returned quantity is a purchase
+    /// </summary>
+    /// <param name="cart">The cart's lines</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains true when every line is a replacement within the returned quantity
+    /// </returns>
+    protected virtual async Task<bool> HasOnlyExchangeReplacementsAsync(IList<ShoppingCartItem> cart)
+    {
+        foreach (var item in cart)
+        {
+            if (await GetReturnedCartItemFloorAsync(item.Id) is not int returnedQuantity || item.Quantity > returnedQuantity)
+                return false;
+        }
+
+        return true;
+    }
+
     #endregion
 
     #region Overrides
@@ -599,8 +630,8 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     }
 
     /// <summary>
-    /// nop's whole-cart checks, with the line limit counted per packname, and without asking for an order PO number the
-    /// customer may leave for the approver.
+    /// nop's whole-cart checks, with the line limit counted per packname, without asking for an order PO number the
+    /// customer may leave for the approver, and with the reason a cart cannot be delivered to the customer's branch.
     /// </summary>
     /// <remarks>
     /// A packname cart is ordered as one basket per packname, and AddToCartAsync already applies
@@ -615,6 +646,9 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
 
         if (validateCheckoutAttributes && warnings.Count > 0 && shoppingCart.Count > 0)
             await RemoveOrderPONumberWarningsAsync(warnings, shoppingCart[0].CustomerId, checkoutAttributesXml);
+
+        if (await GetBranchDeliveryWarningAsync(shoppingCart) is string branchDeliveryWarning)
+            warnings.Add(branchDeliveryWarning);
 
         if (shoppingCart.Count <= _shoppingCartSettings.MaximumShoppingCartItems)
             return warnings;
@@ -1263,13 +1297,61 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     }
 
     /// <summary>
+    /// Why a cart for no packname cannot be ordered in a store that delivers such orders only to the customer's branch, or
+    /// null when it can
+    /// </summary>
+    /// <remarks>
+    /// nop asks for the cart's warnings on its cart page, when its checkout starts, when it places an order and before
+    /// PayPal takes a payment, so the rule holds on all of them. A packname customer's cart with a packname line is left to
+    /// the packname placement, which has its own delivery addresses. An exchange replacement is exempt: its customer has to
+    /// be able to finish the exchange.
+    /// </remarks>
+    /// <param name="cart">The cart; its lines belong to one customer</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the message for the customer, or null when the cart can be ordered
+    /// </returns>
+    public virtual async Task<string> GetBranchDeliveryWarningAsync(IList<ShoppingCartItem> cart)
+    {
+        ArgumentNullException.ThrowIfNull(cart);
+
+        var lines = cart.Where(item => item.ShoppingCartType == ShoppingCartType.ShoppingCart).ToList();
+
+        if (lines.Count == 0 || !IsSavedCart(lines))
+            return null;
+
+        var store = await _storeContext.GetCurrentStoreAsync();
+
+        if (!await _branchDeliveryService.IsLimitedAsync(store.Id))
+            return null;
+
+        if (await HasOnlyExchangeReplacementsAsync(lines))
+            return null;
+
+        var customer = await _customerService.GetCustomerByIdAsync(lines[0].CustomerId);
+
+        if (await _customerService.IsGuestAsync(customer))
+            return await _localizationService.GetResourceAsync("Plugins.CW.Core.Order.SignInToOrder");
+
+        var itemIds = lines.Select(item => item.Id).ToList();
+
+        //lines of a packname the customer no longer has are not theirs to order, whatever their branch
+        var canBeOrdered = await _cwFeatureService.IsEnabledAsync(CWFeature.PackName)
+            && await _packNameCartItemRepository.Table.AnyAsync(pnci => itemIds.Contains(pnci.ShoppingCartItemId))
+                ? await _packNameContext.GetCurrentPackNameAsync(customer) != null
+                : await _branchDeliveryService.HasBranchAddressAsync(customer, store.Id);
+
+        return canBeOrdered ? null : await _localizationService.GetResourceAsync("Plugins.CW.Core.Order.AccountHasNoBranch");
+    }
+
+    /// <summary>
     /// Puts the lines of a customer's own cart that belong to no packname into a packname's cart
     /// </summary>
     /// <remarks>
-    /// Called when a customer gets their packname. From then on the packname checkout replaces nop's cart, and it shows
-    /// only lines that belong to a packname: a line added before, by the guest who has just registered for instance,
-    /// would be counted in the header with no page left to order it or remove it. Exchange replacement lines are left
-    /// alone, the exchange owns them.
+    /// Called whenever a customer's packname is saved. The packname checkout replaces nop's cart for its customer, and it
+    /// shows only lines that belong to a packname: a line added before, by the guest who has just registered for instance,
+    /// would be counted in the header with no page left to order it or remove it. A replacement waiting to be checked out
+    /// goes with them, or its exchange could never be finished; the exchange finds the line by its id, not by its packname.
     /// </remarks>
     /// <param name="customer">The customer whose cart it is</param>
     /// <param name="packNameId">Packname identifier</param>
@@ -1284,7 +1366,6 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
                           && sci.StoreId == storeId
                           && sci.ShoppingCartTypeId == (int)ShoppingCartType.ShoppingCart
                           && !_packNameCartItemRepository.Table.Any(pnci => pnci.ShoppingCartItemId == sci.Id)
-                          && !_returnRequestItemRepository.Table.Any(item => item.ShoppingCartItemId == sci.Id)
                     select sci.Id;
 
         var cartItemIds = await query.ToListAsync();

@@ -403,8 +403,9 @@ public class OrderSyncService : IOrderSyncService
     }
 
     /// <summary>
-    /// The one destination of a plain order: collected (P), its branch's own address (A), or the customer's own
-    /// address (E), which waits until Odoo confirms it takes it.
+    /// The one destination of a plain order: collected (P), its branch's own address (A), or another address (E), which
+    /// Odoo does not take. The checkout offers only the first two (<see cref="OdooBranchDeliveryProvider"/>); an order
+    /// placed before the store was linked, or whose address or branch has changed since, can still have another.
     /// </summary>
     protected async Task<string> AddPlainDestinationAsync(SendRun run, Order order, Branch branch, BuiltOrder built)
     {
@@ -431,7 +432,7 @@ public class OrderSyncService : IOrderSyncService
             : OdooOrderPayloadRules.KindCustomer;
 
         if (kind == OdooOrderPayloadRules.KindCustomer)
-            built.HoldReasons.Add("The order goes to the customer's own address (kind E), which Odoo has not confirmed it takes yet.");
+            built.HoldReasons.Add("The order goes to an address that is not its branch's (kind E), and Odoo takes an order without a packname only at the branch's address.");
 
         built.Payload.Destinations.Add(new OdooImportDestination
         {

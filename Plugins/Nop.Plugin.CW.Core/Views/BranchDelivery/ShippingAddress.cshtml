@@ -1,0 +1,35 @@
+﻿@model CheckoutShippingAddressModel
+
+@* Takes the place of nop's view of this name while the order goes only to the customer's branch (ViewLocationExpander) *@
+
+@{
+    Layout = "_ColumnsOne";
+
+    //title
+    NopHtml.AddTitleParts(T("PageTitle.Checkout").Text);
+    //page class
+    NopHtml.AppendPageCssClassParts("html-checkout-page");
+    NopHtml.AppendPageCssClassParts("html-shipping-address-page");
+    NopHtml.AppendCssFileParts("~/Plugins/CW.Core/Content/BranchDelivery/branch-delivery.css");
+}
+
+<div class="page checkout-page shipping-address-page">
+    @await Component.InvokeAsync(typeof(CheckoutProgressViewComponent), new { step = CheckoutProgressStep.Address })
+    <div class="page-title">
+        <h1>@T("Checkout.ShippingAddress")</h1>
+    </div>
+    <div class="page-body checkout-data">
+        <form id="shipping-form" asp-route="@NopRouteNames.Standard.CHECKOUT_SHIPPING_ADDRESS" method="post">
+            @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.CheckoutShippingAddressTop, additionalData = Model })
+            @await Html.PartialAsync("_BranchDeliveryAddress", Model)
+            @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.CheckoutShippingAddressBottom, additionalData = Model })
+            <div class="buttons">
+                <button type="submit" name="nextstep" class="button-1 new-address-next-step-button">@T("Checkout.NextButton")</button>
+            </div>
+        </form>
+        <div class="section order-summary">
+            <h2 class="title">@T("Checkout.OrderSummary")</h2>
+            @await Component.InvokeAsync(typeof(OrderSummaryViewComponent))
+        </div>
+    </div>
+</div>

@@ -267,6 +267,11 @@ Where subsidies are switched off today:
 | C# | `SubsidyBarViewComponent`, `SubsidyCatalogController`, `SubsidyController`, `PackNameSubsidiesViewComponent`, `SubsidyPackNamePanelProvider`, `EventConsumer` (account menu, page assets) | Entry points |
 | never gated | subsidy restore on return, undo on cancel, order-page subsidy totals | In-flight and order-attached (§1.2, §1.4) |
 
+**Orders without a packname are not restricted by the PackName switch.** In a store linked to Odoo they go only to the
+customer's branch (2026-12-22, `PackName_Order_Shipments.md` §9.0b), and what decides is the store's link
+(`IBranchDeliveryProvider`), not a feature: with PackName off, every order of a linked store follows the rule. Tested linked
+and unlinked in one running site, no restart.
+
 Found missing on 2026-09-30, while specifying phase 4a: the three SQL rows above had no switch at all,
 so a store with subsidies off was still blocked and restricted by old subsidy rows. See
 `tasks/lessons-4.9.md` #85.
@@ -984,6 +989,9 @@ and other orders pass through — the allow-list of exceptions is gone. Short-ci
 `OnActionExecutionAsync` when `PackName` is off for the current store, **before**
 `GetCurrentPackNameAsync` — this filter runs globally on every request, so the cheap memoised check
 comes first.
+
+`Filters/BranchDeliveryCheckoutFilter.cs` (2026-12-22) — nop's checkout in a store linked to Odoo (§1.5). It reads
+no feature switch and runs after the redirect above, so a packname customer never reaches it.
 
 `Filters/ReturnRequestSubmitFilter.cs` (added in the 5.00 port) — a global filter on nop's own return
 request POST (`/returnrequest/{orderId}`). With `Exchanges` on for the **order's** store, a signed-in

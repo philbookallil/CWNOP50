@@ -78,6 +78,7 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
     protected readonly OrderApprovalPlacementContext _orderApprovalPlacementContext;
     protected readonly IRepository<OrderApproval> _orderApprovalRepository;
     protected readonly IOrderPONumberService _orderPONumberService;
+    protected readonly IBranchDeliveryService _branchDeliveryService;
 
     #endregion
 
@@ -150,7 +151,8 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         IMultiStoreService multiStoreService,
         OrderApprovalPlacementContext orderApprovalPlacementContext,
         IRepository<OrderApproval> orderApprovalRepository,
-        IOrderPONumberService orderPONumberService) : base(currencySettings,
+        IOrderPONumberService orderPONumberService,
+        IBranchDeliveryService branchDeliveryService) : base(currencySettings,
             addressService,
             affiliateService,
             checkoutAttributeFormatter,
@@ -220,6 +222,7 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         _orderApprovalPlacementContext = orderApprovalPlacementContext;
         _orderApprovalRepository = orderApprovalRepository;
         _orderPONumberService = orderPONumberService;
+        _branchDeliveryService = branchDeliveryService;
     }
 
     #endregion
@@ -1663,6 +1666,33 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
     }
 
     /// <summary>
+    /// Makes the customer's branch the delivery address of a plain order, in a store that delivers only there
+    /// </summary>
+    /// <param name="customer">The customer</param>
+    /// <param name="cart">The customer's cart</param>
+    /// <param name="storeId">The store of the order</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains false when the order had another address and its total is not the same with the branch's:
+    /// a payment may have been approved for the other total
+    /// </returns>
+    protected virtual async Task<bool> SetBranchDeliveryAddressAsync(Customer customer, IList<ShoppingCartItem> cart, int storeId)
+    {
+        if (!await _branchDeliveryService.IsLimitedAsync(storeId))
+            return true;
+
+        async Task<decimal?> getTotalAsync() =>
+            (await _orderTotalCalculationService.GetShoppingCartTotalAsync(cart, usePaymentMethodAdditionalFee: false)).shoppingCartTotal;
+
+        var addressIdBefore = customer.ShippingAddressId;
+        var totalBefore = await getTotalAsync();
+
+        await _branchDeliveryService.SetDeliveryAddressAsync(customer, storeId);
+
+        return customer.ShippingAddressId == addressIdBefore || await getTotalAsync() == totalBefore;
+    }
+
+    /// <summary>
     /// Gets a value indicating whether an order is waiting for its approver
     /// </summary>
     /// <param name="orderId">Order identifier</param>
@@ -1725,6 +1755,11 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
     /// period has closed returns zero rows and its lines would fall through to a plain nop order. Read raw, such
     /// a cart still goes to the packname placement, which refuses it.
     /// </para>
+    /// <para>
+    /// <b>A plain order goes to the customer's branch</b> in a store that delivers only there. nop's checkout pages have
+    /// set that address already; a payment method that places the order from its own pages has passed none of them, so the
+    /// order is refused when the branch's address changes the total the customer has approved there.
+    /// </para>
     /// </remarks>
     public override async Task<PlaceOrderResult> PlaceOrderAsync(ProcessPaymentRequest processPaymentRequest)
     {
@@ -1744,6 +1779,11 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
             }
 
             var cart = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.ShoppingCart, processPaymentRequest.StoreId);
+
+            //before the quote: tax is read from this address
+            if (!await SetBranchDeliveryAddressAsync(customer, cart, processPaymentRequest.StoreId))
+                return new PlaceOrderResult { Errors = [await _localizationService.GetResourceAsync("Plugins.CW.Core.Order.PaymentAmountDiffers")] };
+
             settleableTotal = (await _orderTotalCalculationService.QuoteCartSettlementAsync(cart)).SettleableAmount;
         }
 

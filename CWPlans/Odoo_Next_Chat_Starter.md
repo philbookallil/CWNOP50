@@ -10,7 +10,7 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
    Changes are handed over as FIND / REPLACE blocks with line numbers, bottom to top. Claude owns `Tests/CW.Tests`,
    `CWPlans/` and `References/`. The user builds, restarts and commits.
 2. `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md`. This is the one current reference.
-   - §7 holds the open items. The live ones are P17–P19, P22–P25, P27 and P30–P33. P30–P33 came from the answers of
+   - §7 holds the open items. The live ones are P17, P19, P22–P25, P27, P30, P31 and P33. P30–P33 came from the answers of
      2026-12-14.
    - §8 is the order send as built: payload, destination kinds, `Odoo_OrderSend` states, the scheduled task,
      settings, traps.
@@ -30,8 +30,8 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 2. Where it stands (2026-12-22)
 
-- Plugin version: `2026_12_14_DATA_2.4`.
-- Committed through `a242308` (P28 / P29).
+- Plugin version: `2026_12_22_DATA_2.5`.
+- Committed: P28 / P29 in `a242308`, then P18 (2026-12-22).
 - The catalogue syncs (stores, departments, products, branches) work against the staging addon.
 - The order send works on staging, through `estore_import_order` plus the scheduled task. Test sales orders on staging:
   S00139–S00149.
@@ -57,9 +57,9 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 3. Next
 
-One thing can be built without an answer: P18, on the CW.Core side. A plain order of a store that sends to Odoo would ship
-only to its branch's address, so kind E stops happening and its hold stays as a safety net. Everything else needs an
-answer first. The manager answered most questions on 2026-12-14,
+P18 closed on 2026-12-22: in a store linked to Odoo, an order without a packname goes only to the customer's branch
+(`PackName_Order_Shipments.md` §9.0b), and the hold of kind E stays as a safety net. Everything left needs an answer
+first. The manager answered most questions on 2026-12-14,
 and the Odoo team's ten questions in a second message the same day: see the last two sections of
 `Odoo_Open_Questions_For_Manager.md` for what each settled and what is still open. Two research tasks came from the
 second message, Odoo 20's standard order cancel (P22) and its returns (P31). The research is done:
@@ -73,7 +73,6 @@ The rest waits mostly on answers:
   2026-12-22 (CW.Core, `Order_Approval_Analysis.md` §14); `IOrderPONumberService.GetOrderPONumberAsync` reads it.
 - The older open items:
   - P17: no `contract_version`;
-  - P18: kind E held;
   - P19: the exchange-fee product;
   - P22: no cancel;
   - P24: checks on staging;
@@ -100,7 +99,7 @@ on them.
 | `Odoo_StoreMapping` | Odoo store 2 is mapped to nop store 5 (Summit), together with the other mappings listed in guide §8.1 step 0 |
 | Packname customer | Steve (customer 4), in branch 1, with his own packname selected |
 | A kind A branch | Branch 25 *Junior Campus*: card code 27, maintained address 5123 (`Odoo.BranchAddressId`) |
-| Plain orders | Only a customer **without** a packname can place one. On the dev site that is the admin, who needs a temporary `CORE_CustomerBranch` row, removed afterwards. A packname customer who clears the selector falls back to their own packname (reference §4.7) |
+| Plain orders | In a linked store, only a customer **without** a packname who is in a synced branch can place one, and it goes to that branch (P18). On the dev site that is the admin, who needs a temporary `CORE_CustomerBranch` row, removed afterwards. A packname customer who clears the selector falls back to their own packname (reference §4.7) |
 | Test data left on purpose | Order NOP-5057 with shipment 3013 (sent as S00149). The synced products stay shipped |
 | The scheduled task *Odoo: send orders and read their status* | Enabled (switched back on during the P21 run). It reads the status of every *Sent* order on its schedule, which records shipments for new done deliveries |
 | `Odoo_OrderSend` | The *Sent* rows 5046 and 5049–5057 carry `OdooStoreId` 2 (set by hand: they were sent before the column existed) |

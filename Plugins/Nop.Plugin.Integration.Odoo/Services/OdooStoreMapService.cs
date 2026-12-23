@@ -29,6 +29,11 @@ public class OdooStoreMapService : IOdooStoreMapService
         return mappings.ToDictionary(m => m.OdooStoreId, m => m.NopStoreId);
     }
 
+    public async Task<bool> IsNopStoreMappedAsync(int nopStoreId)
+    {
+        return await _repository.Table.AnyAsync(m => m.NopStoreId == nopStoreId);
+    }
+
     public async Task UpsertAsync(int odooStoreId, int nopStoreId, int revision, string writeDate)
     {
         var mapping = await GetByOdooStoreIdAsync(odooStoreId);

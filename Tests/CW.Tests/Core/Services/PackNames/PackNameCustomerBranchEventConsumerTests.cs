@@ -22,6 +22,7 @@ public class PackNameCustomerBranchEventConsumerTests
         await new PackNameCustomerBranchEventConsumer(provisioning.Object).HandleEventAsync(new EntityInsertedEvent<PackName>(packName));
 
         provisioning.Verify(service => service.SetCustomerBranchFromPackNameAsync(packName), Times.Once);
+        provisioning.Verify(service => service.AssignWaitingCartItemsAsync(packName), Times.Once);
     }
 
     [Test]
@@ -33,6 +34,7 @@ public class PackNameCustomerBranchEventConsumerTests
         await new PackNameCustomerBranchEventConsumer(provisioning.Object).HandleEventAsync(new EntityUpdatedEvent<PackName>(packName));
 
         provisioning.Verify(service => service.SetCustomerBranchFromPackNameAsync(packName), Times.Once);
+        provisioning.Verify(service => service.AssignWaitingCartItemsAsync(packName), Times.Once);
     }
 
     [Test]

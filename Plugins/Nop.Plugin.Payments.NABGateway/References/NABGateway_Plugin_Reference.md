@@ -45,6 +45,17 @@ Unchanged and checked against 5.00: `BasePaymentController`, `BaseAdminControlle
 `StoreScopeConfigurationViewComponent`, `_ConfigurePlugin`, Bootstrap 4.6 modal markup. The report script already
 reads PascalCase JSON (§10.5 #6).
 
+### 2.1 The plugin's views are opened by full path only (2026-12-22)
+
+The plugin used to put its `Views/` folder ahead of nop's (a `ViewLocationExpander`). nop's own page `Checkout/PaymentInfo`,
+which only the checkout in separate pages opens (*One-page checkout* off), then resolved to the plugin's card form of the
+same name, and the payment page failed for **every** payment method. The expander is gone: every view and partial of the
+plugin is given by its `~/Plugins/Payments.NABGateway/…` path. `PluginViewsTests` (all CW plugins) fails when a plugin's
+view takes the place of a nop storefront view that is not on its list.
+
+Checked on the dev site the same day: the payment page in separate pages with *Check / Money Order* and with the card form,
+the card form in the one-page and the packname checkout, and both reports with their details window. No card was paid.
+
 ---
 
 ## 3. Card data between checkout steps — DECISION 2026-10-22

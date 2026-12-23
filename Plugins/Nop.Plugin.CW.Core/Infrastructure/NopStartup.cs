@@ -94,6 +94,12 @@ public class NopStartup : INopStartup
 
         services.AddScoped<ICWOrderService, CWOrderService>();
         services.AddScoped<IOrderPONumberService, OrderPONumberService>();
+
+        //orders without a packname delivered only to the customer's branch; the context carries the delivery from the
+        //filter to nop's checkout models and views
+        services.AddScoped<IBranchDeliveryService, BranchDeliveryService>();
+        services.AddScoped<BranchDeliveryContext>();
+
         services.AddScoped<ICWAddressService, CWAddressService>();
 
         services.AddScoped<IPackNameShippingAssignmentService, PackNameShippingAssignmentService>();
@@ -202,6 +208,7 @@ public class NopStartup : INopStartup
         services.AddScoped<Factories.IPackNameCheckoutModelFactory, Factories.PackNameCheckoutModelFactory>();
         services.AddScoped<Factories.IPackNameOrderModelFactory, Factories.PackNameOrderModelFactory>();
         services.AddScoped<Web.Factories.IOrderModelFactory, Factories.OrderOverrideModelFactory>();
+        services.AddScoped<Web.Factories.ICheckoutModelFactory, Factories.CheckoutOverrideModelFactory>();
         services.AddScoped<Factories.ISubsidyCatalogModelFactory, Factories.SubsidyCatalogModelFactory>();
         services.AddScoped<Factories.ICustomerSubsidiesModelFactory, Factories.CustomerSubsidiesModelFactory>();
         services.AddScoped<Factories.IExchangesModelFactory, Factories.ExchangesModelFactory>();
@@ -241,6 +248,9 @@ public class NopStartup : INopStartup
             options.Filters.Add<SubsidyRemindersSaveFilter>(1);
             options.Filters.Add<OrderApprovalAdminGuardFilter>(1);
             options.Filters.Add<SelfRegistrationFilter>(1);
+
+            //after PackNameCheckoutRedirectFilter, which takes the packname customers out of nop's checkout
+            options.Filters.Add<BranchDeliveryCheckoutFilter>(2);
         });
     }
 

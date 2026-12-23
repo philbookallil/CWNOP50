@@ -133,7 +133,7 @@ Section 9.2 has a small PowerShell helper so you can call the API yourself and l
 
 ### 3.1 Where it sits
 
-`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_14_DATA_2.4`. It is CW-owned
+`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_22_DATA_2.5`. It is CW-owned
 (`CLAUDE.md` §2) and compiles against the **built CW.Core DLL** (`CLAUDE.md` §10.2 Pattern C, `DependsOnSystemNames:
 CW.Core`). It may call CW.Core services directly: `IBranchService`, `IMultiStoreService`, `ICWOrderService`,
 `IExchangeService`, …. Never install it without CW.Core: the site would not start (lessons #22).
@@ -537,7 +537,8 @@ What this means for the send:
   `BranchId`), never the branch the address belongs to. A packname of branch A shipping to its own home address is still
   A's line.
 - **A plain order** has one nop shipping address picked from the customer's own addresses at nop's checkout. That address
-  is not a branch address either, so the same question applies.
+  is not a branch address either, so the same question applies. (Since 2026-12-22 a linked store delivers it only to the
+  branch: reference §7 P18.)
 - **Telling the cases apart** at send time is not an id comparison. Placement stores a **copy** of each destination
   address (`CWAddressService.InsertCheckoutAddressAsync`, a new `Address` row with no link back to the one chosen), so
   `OrderShipping.ShippingAddressId` never equals the branch's address id. **Built 2026-11-30:** placement now records
@@ -682,6 +683,8 @@ last section):
   sent with each order is kept for tracing. Answered: `packname` for C and D is fine. Open: kind **E** (a plain order to
   the customer's own address, agreed 29 November as items 15 and 17), which their table leaves out. Until it is
   confirmed, the send spec treats E as not yet supported: a plain order to a non-branch address is held with a reason.
+  **Settled 2026-12-22:** Odoo will not take E, and in a store linked to Odoo the checkout now delivers a plain order only
+  to the customer's branch (reference §7 P18). The hold stays as a safety net.
 
 | # | Question | Recommendation |
 |---|---|---|

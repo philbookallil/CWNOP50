@@ -1028,7 +1028,9 @@ customer; the packname stays switched off without one. Registrants do **not** ge
   the packname's delivery address nor a valid profile address gives one.
 - **The guest's cart.** nop registers the current guest in place, so lines already in the cart belong to no packname and
   the packname checkout would never show them. `IShoppingCartOverrideService.AssignUnmappedCartItemsAsync` moves them
-  into the new packname's cart (exchange replacement lines are left alone).
+  into the new packname's cart. Since 2026-12-22 exchange replacements move too, and the move happens for **every** way a
+  customer gets a packname, one created by hand or linked afterwards included: `PackNameCustomerBranchEventConsumer`
+  calls `AssignWaitingCartItemsAsync` on each save of a packname (`PackName_Order_Shipments.md` §9.0b).
 - **A name that fits.** `PackNameCustomerNameHelper` cuts the name to the packname's 255 characters (the check and the
   insert read the same one) and makes a gender that is not one character "I".
 

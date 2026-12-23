@@ -49,12 +49,17 @@ public class NopStartupTests
         }
     }
 
+    /// <summary>
+    /// The contracts another plugin implements: CW.Core takes every registration there is, and works with none
+    /// </summary>
+    private static readonly HashSet<Type> ImplementedByOtherPlugins = [typeof(IBranchDeliveryProvider)];
+
     private static IEnumerable<string> MissingDependencies(IEnumerable<Type> resolvedTypes)
     {
         var registered = Registrations().Select(descriptor => descriptor.ServiceType).ToHashSet();
 
         return resolvedTypes
-            .SelectMany(type => PluginDependencies(type).Where(dependency => !registered.Contains(dependency))
+            .SelectMany(type => PluginDependencies(type).Where(dependency => !registered.Contains(dependency) && !ImplementedByOtherPlugins.Contains(dependency))
                 .Select(dependency => $"{type.Name} needs {dependency.Name}"))
             .ToList();
     }
@@ -101,8 +106,22 @@ public class NopStartupTests
             .Where(type => type.Assembly == typeof(NopStartup).Assembly)
             .ToList();
 
-        filterTypes.Should().Contain([typeof(ReturnRequestAdminFilter), typeof(PackNameCheckoutRedirectFilter), typeof(AddShipmentDestinationFilter), typeof(PackNameOrderAdminGuardFilter), typeof(ReturnRequestSubmitFilter), typeof(ReturnReasonActionDeleteGuardFilter), typeof(SubsidyRemindersSaveFilter), typeof(SelfRegistrationFilter)]);
+        filterTypes.Should().Contain([typeof(ReturnRequestAdminFilter), typeof(PackNameCheckoutRedirectFilter), typeof(AddShipmentDestinationFilter), typeof(PackNameOrderAdminGuardFilter), typeof(ReturnRequestSubmitFilter), typeof(ReturnReasonActionDeleteGuardFilter), typeof(SubsidyRemindersSaveFilter), typeof(SelfRegistrationFilter), typeof(BranchDeliveryCheckoutFilter)]);
         MissingDependencies(filterTypes).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A packname customer has to be sent to the packname checkout before nop's is asked for a branch
+    /// </summary>
+    [Test]
+    public void The_branch_delivery_filter_runs_after_the_packname_redirect()
+    {
+        var services = Registrations();
+        services.AddOptions();
+        using var provider = services.BuildServiceProvider();
+        int Order<T>() => provider.GetRequiredService<IOptions<MvcOptions>>().Value.Filters.OfType<TypeFilterAttribute>().Single(filter => filter.ImplementationType == typeof(T)).Order;
+
+        Order<BranchDeliveryCheckoutFilter>().Should().BeGreaterThan(Order<PackNameCheckoutRedirectFilter>());
     }
 
     [Test]
@@ -134,6 +153,7 @@ public class NopStartupTests
     [TestCase("ReturnRequestOverrideModelFactory", "IReturnRequestModelFactory", "IReturnRequestOverrideModelFactory")]
     [TestCase("ShoppingCartOverrideModelFactory", "IShoppingCartModelFactory", "IShoppingCartOverrideModelFactory")]
     [TestCase("OrderOverrideModelFactory", "IOrderModelFactory", null)]
+    [TestCase("CheckoutOverrideModelFactory", "ICheckoutModelFactory", null)]
     public void Every_override_replaces_nops_service_and_keeps_its_CW_interface(string implementation, string nopInterface, string? cwInterface)
     {
         var interfaces = Registrations()

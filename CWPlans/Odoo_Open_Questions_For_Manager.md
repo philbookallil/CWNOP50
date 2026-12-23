@@ -401,8 +401,9 @@ eStore tells Odoo when credit is used). **Settled.**
    should report it in each status answer (`contract_version`); the test system does not yet. Until it does, an admin
    ticks *Odoo takes delivery addresses* by hand once the add-on is new enough (reference P17).
 7. **A home-address order with no packname.** *Answer:* no; this should be controlled on the eStore side first, so it
-   never reaches Odoo. **Settled:** Odoo will not take it. **To design (CW.Core):** the checkout keeps a plain order
-   from going to an address other than its branch's, instead of the eStore holding it after placement (reference P18).
+   never reaches Odoo. **Settled:** Odoo will not take it. **Done 2026-12-22:** in a store
+   linked to Odoo, the checkout delivers such an order only to the customer's branch; a customer without a branch
+   cannot order (reference P18).
 8. **The $7.50 on an optional print name.** *Answer:* yes, leave it alone; there is no format document. **Settled.**
 9. **An order-level PO number in the import** (Q16). *Answer:* yes. **Settled:** the Odoo team adds the field
    (reference P30).

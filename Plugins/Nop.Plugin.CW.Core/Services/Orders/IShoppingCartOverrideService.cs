@@ -119,8 +119,19 @@ public interface IShoppingCartOverrideService : IShoppingCartService
     Task DeletePackNameCartItemsAsync(int packNameId);
 
     /// <summary>
-    /// Puts the lines of a customer's own cart that belong to no packname into a packname's cart. Exchange replacement
-    /// lines are left alone.
+    /// Why a cart for no packname cannot be ordered in a store that delivers such orders only to the customer's branch:
+    /// the customer has not signed in, or has no branch orders can go to. Exchange replacements are exempt.
+    /// </summary>
+    /// <param name="cart">The cart; its lines belong to one customer</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the message for the customer, or null when the cart can be ordered
+    /// </returns>
+    Task<string> GetBranchDeliveryWarningAsync(IList<ShoppingCartItem> cart);
+
+    /// <summary>
+    /// Puts the lines of a customer's own cart that belong to no packname into a packname's cart, exchange replacement
+    /// lines included.
     /// </summary>
     /// <param name="customer">The customer whose cart it is</param>
     /// <param name="packNameId">Packname identifier</param>

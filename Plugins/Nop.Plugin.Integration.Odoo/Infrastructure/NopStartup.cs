@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nop.Core.Infrastructure;
+using Nop.Plugin.CW.Core.Infrastructure;
 using Nop.Plugin.Integration.Odoo.Factories;
 using Nop.Plugin.Integration.Odoo.Services;
 using System.Threading.Channels;
@@ -33,6 +34,9 @@ public class NopStartup : INopStartup
         // Register store sync infrastructure and the Odoo↔nop store id mapping
         services.AddScoped<IOdooStoreMapService, OdooStoreMapService>();
         services.AddScoped<IStoreSyncService, StoreSyncService>();
+
+        // Orders without a packname of a store linked to Odoo go only to the customer's branch
+        services.AddScoped<IBranchDeliveryProvider, OdooBranchDeliveryProvider>();
 
         // Register department sync (reuses CW.Core department/role provisioning)
         services.AddScoped<IDepartmentSyncService, DepartmentSyncService>();

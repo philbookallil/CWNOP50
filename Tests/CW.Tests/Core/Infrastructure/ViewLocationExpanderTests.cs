@@ -4,7 +4,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Razor;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Nop.Core.Domain.Common;
 using Nop.Plugin.CW.Core.Infrastructure;
+using Nop.Plugin.CW.Core.Services.Orders;
 using NUnit.Framework;
 
 namespace CW.Tests.Core.Infrastructure;
@@ -78,5 +81,22 @@ public class ViewLocationExpanderTests
 
             locations.Should().Equal(pluginLocations.Concat(NopLocations));
         }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void The_branch_delivery_views_come_first_only_while_the_order_goes_to_the_branch(bool toBranch)
+    {
+        var delivery = new BranchDeliveryContext { Delivery = toBranch ? new BranchDelivery(new Address(), "Northside") : null };
+        var httpContext = new DefaultHttpContext { RequestServices = new ServiceCollection().AddSingleton(delivery).BuildServiceProvider() };
+        var context = new ViewLocationExpanderContext(new ActionContext(httpContext, new RouteData(), new ActionDescriptor()),
+            "OpcShippingAddress", "Checkout", null, null, false) { Values = new Dictionary<string, string?>() };
+        var expander = new ViewLocationExpander();
+
+        expander.PopulateValues(context);
+        var locations = expander.ExpandViewLocations(context, NopLocations).ToList();
+
+        context.Values.Should().HaveCount(toBranch ? 1 : 0, "Razor caches a view's location by these values");
+        locations.IndexOf(ViewLocationExpander.BranchDeliveryLocation).Should().Be(toBranch ? 0 : -1);
     }
 }

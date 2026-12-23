@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Mvc.Razor;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nop.Core.Infrastructure;
@@ -9,7 +8,7 @@ using Nop.Plugin.Payments.NABGateway.Services;
 namespace Nop.Plugin.Payments.NABGateway.Infrastructure;
 
 /// <summary>
-/// Plugin DI registration: gateway transport, named HttpClient and view location expander.
+/// Plugin DI registration: gateway transport and named HttpClient.
 /// </summary>
 public class NopStartup : INopStartup
 {
@@ -42,12 +41,6 @@ public class NopStartup : INopStartup
 
             return handler;
         });
-
-        //plugin view locations
-        services.Configure<RazorViewEngineOptions>(options =>
-        {
-            options.ViewLocationExpanders.Add(new ViewLocationExpander());
-        });
     }
 
     public void Configure(IApplicationBuilder application)
@@ -55,7 +48,7 @@ public class NopStartup : INopStartup
     }
 
     /// <summary>
-    /// Run after the framework registers its defaults so the named HttpClient and view expander wire in correctly.
+    /// Run after the framework registers its defaults so the named HttpClient wires in correctly.
     /// </summary>
     public int Order => 3000;
 }

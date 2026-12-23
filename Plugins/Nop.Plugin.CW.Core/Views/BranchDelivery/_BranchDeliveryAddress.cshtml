@@ -1,0 +1,34 @@
+﻿@model CheckoutShippingAddressModel
+@using Nop.Plugin.CW.Core.Factories
+
+@* The delivery step of a store that delivers only to the customer's branch: collecting the order, and the branch's address *@
+
+@if (Model.DisplayPickupInStore && Model.PickupPointsModel?.AllowPickupInStore == true)
+{
+    @await Html.PartialAsync("_PickupPoints", Model.PickupPointsModel)
+    <script asp-location="Footer">
+        (function () {
+            $(document)
+                .off('checkout_toggle_pickup_in_store')
+                .on('checkout_toggle_pickup_in_store', function (e) {
+                    $('#shipping-addresses-form').toggle(!e.checked);
+                });
+        })();
+    </script>
+}
+@if (Model.PickupPointsModel?.PickupInStoreOnly != true)
+{
+    var address = Model.ExistingAddresses.FirstOrDefault();
+    <div class="shipping-addresses" id="shipping-addresses-form">
+        <div class="section branch-delivery">
+            <label>@T("Plugins.CW.Core.Checkout.DeliveredToBranch")</label>
+            <ul class="address-box">
+                <li class="name"><strong>@(Model.CustomProperties.TryGetValue(CheckoutOverrideModelFactory.BranchNameProperty, out var branchName) ? branchName : null)</strong></li>
+                @if (!string.IsNullOrEmpty(address?.AddressLine))
+                {
+                    <li class="address1">@address.AddressLine</li>
+                }
+            </ul>
+        </div>
+    </div>
+}
