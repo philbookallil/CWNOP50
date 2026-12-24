@@ -36,8 +36,8 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 | D11 | Archived in Odoo → reflected in nop: department deactivated, product unpublished (never deleted, so a reactivation finds it again) with its marker cleared, delivery address → branch deactivated, store → logged only. Archived records are never created. |
 | D12 | Store updates never destroy nop configuration: an empty Odoo URL never blanks Url / Hosts, an Odoo host is added to the host list, `DisplayOrder` and `SslEnabled` are set on create only, and a new store never sorts ahead of the existing ones. |
 | D13 | Head Office = top-level branch; the parent is re-applied on every update, since Odoo owns the hierarchy. A new branch then goes through CW.Core's `ProvisionNewBranchAsync`, as one created in the admin does: its default packname list, when the store uses branches as packname lists and has the PackName feature on (added in 5.00; 4.9 skipped it). |
-| D14 | Images: Odoo sets a product's first image; after that nop owns the pictures. A later change to Odoo's main image is logged once (SHA-256 fingerprint in `Odoo.MainImageFingerprint`), never applied. |
-| O3 | Product visibility fails **closed**: a new product is created restricted, and unresolved stores / departments restrict it to what did resolve; the marker is saved only when both resolved, so the product is retried. |
+| D14 | Images: Odoo sets a product's first image; after that nop owns the pictures. A later change to Odoo's main image is logged once (SHA-256 fingerprint in `Odoo.MainImageFingerprint`), never applied. An image that could not be saved is tried again at the next sync; one nop cannot read is not (§13.2). |
+| O3 | Product visibility fails **closed**: a new product is created restricted, and unresolved stores / departments restrict it to what did resolve; the marker is saved only when both resolved and every step before them succeeded (§13.2), so the product is retried. |
 
 ## 3. Structure
 
@@ -397,6 +397,14 @@ The tax of the prices (§12):
 - `ProductSyncTaxTests`: whole product syncs against a fake Odoo. Its stand-in for nop's generic attributes reads a
   product's rows once per run, as nop does outside a web request (§12.5).
 
+Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsBase`):
+
+- `OdooVariantReadTests`: 0 to 250 variants all read once, one archived between two reads hides no other, a read that fails
+  half way gives no half list, each picture asked for once.
+- `ProductSyncRetryTests`: an image, a category or a web address that failed is tried again, for a new and for a synced
+  product; an image nop cannot read is not; the category with the same name is taken; variants that cannot be read leave
+  those in nop as they are.
+
 ## 7. Open items
 
 | # | Item |
@@ -409,7 +417,7 @@ The tax of the prices (§12):
 | P2 | **Closed 2026-11-02.** The plugin list showed CW.Core's logo for Odoo. The cause was stale files in `Plugins/Integration.Odoo/` (CW.Core's `Areas/`, `Content/`, DLLs and `logo.png`, left by an earlier build); the current build writes only the plugin's own files plus `refs/Nop.Plugin.CW.Core.dll`, which Razor runtime compilation needs. The plugin now ships its own `logo.png` (CW style, "ODOO"), copied by a `.csproj` entry. A checkout whose output still holds the old files needs that folder emptied and rebuilt. |
 | P3 | **Run 2026-10-28** against the client's Odoo test instance (Odoo 20.0+e; address in `CLAUDE.local.md`): all four syncs, a no-change second run and a change run pass (`CWPlans/Deprecated/Odoo_Port_Spec.md` §5.1). |
 | P4 | **Closed 2026-10-28.** The Store and Department fetches requested `x_studio_external_id`, which nothing read; an Odoo without it refused the whole request. Removed from both requests and response classes. A field the plugin requests must exist in every Odoo it syncs from: Odoo fails the whole `search_read` on one unknown field. |
-| P5 | An Odoo image nop cannot decode (an SVG, such as Odoo's default *Expenses* icon) is logged as a warning and the product syncs without a picture. |
+| P5 | An Odoo image nop cannot decode (an SVG, such as Odoo's default *Expenses* icon) is logged as a warning and the product syncs without a picture. It counts as synced, so it is not tried again at every run (§13.2). |
 | P6 | **Closed 2026-12-02: the order send** (§8). One import per nop order with its destinations and their kind, the status read back, a scheduled task; the marker decides kind A over the branch's default address. What it leaves open is P17–P25. |
 | P7 | **Closed 2026-12-01: the price extra of an optional print name** (manager question Q17). The "add a name" checkbox, priced from Odoo's `price_extra`, and CW.Core's two catalogue rules (§4.6). Option B (charge whenever a name is typed, no checkbox) was set aside: the eStore pre-fills the name box with the packname's print name, so every optional print name would be charged unless the customer cleared it. |
 | P8 | **A required print name in CW.Core's exchanges and bulk ordering.** Exchanges **closed 2026-11-30**: a same-style or different-style replacement takes the returned line's print name, so a product with a required print name can be a replacement (CW.Core; `CWPlans/Exchanges_Returns_CreditNotes_Reference.md` §7.2). The bulk-order grid sends no print name, so nop refuses such a product there; accepted, since Odoo refuses the line without a name too. |
@@ -438,9 +446,12 @@ The tax of the prices (§12):
 | P31 | **Returns and exchanges into Odoo** (manager's answer to Q20, 2026-12-14). A return goes into Odoo through Odoo's own return system; an exchange's replacement ships as a normal delivery, to the same delivery location as other orders. New work on both sides: a method in the addon to take a return, and the send of nop's return cases. Ties in with store credit (Q5: if Odoo holds the store-credit liability, the eStore reports credit used) and with P27. **2026-12-14 (Odoo side):** we research how Odoo 20 handles returns and how the eStore enters them. The order: the eStore confirms the return; then the exchange's order is sent, the return recorded in Odoo, and the returned stock put back in stock or in the reject bin location. |
 | P32 | **Closed 2026-12-21: self-registration with branch, department and optional subsidy** (manager's answer to Q13, 2026-12-14), built in CW.Core (`CWPlans/MultiStore_Management_Reference.md` §8i): every customer who registers on a store with an active branch is linked to one. Not checked: an order from a customer of a child branch reaching Odoo (the dev store is linked to no Odoo store). The request as it stood: A CW.Core feature, not this plugin's: a registration screen offering the store's branches and departments, and, switched on per store, a choice among eligible subsidies, so every registered customer has a branch and their orders can be sent. The 4.1 code is `NOP41/Nop.Plugin.TIG.Base` (`BusinessLogic/Customers/RegisterLogic.cs` `PrepareRegisterModel`, `Models/Customers/TIGRegisterModel.cs`, `Views/Customer/Register.cshtml`, `Views/_Registration.cshtml`). Store self-registration was deleted from 5.00 in phase 8 Part 1. |
 | P33 | **Odoo's own delivered date.** The Odoo side can report a delivered date per delivery (2026-12-14); its name and format are to agree. Proposed: `date_delivered`, in the format of `date_done`. Then a shipment is delivered at that date, and the wait of §11.2 stays only for a delivery with no date. |
-| P34 | **More than 200 variants.** The product sync reads at most 200 variants of a product. Those above are not created in nop, and nothing says so. Few products have that many. Need: read them in pages, or at least log it. (Found 2026-12-23.) |
-| P35 | **A category or main image that could not be saved is not tried again.** `SyncProductCategory` and the main-image step log their error, but the product's marker is still saved. The product stays without its category or image until it changes in Odoo. Need: make the marker wait for both steps, as it does for attributes, stores and departments. (Found 2026-12-23; older than that.) |
+| P34 | **Closed 2026-12-24: every variant is read** (§13.1). Before, a product's variants above the first 200 were not created in nop, and nothing said so. The page-by-page read ran against a stand-in; one product sync on the new staging confirms it. |
+| P35 | **Closed 2026-12-24: a category, main image or web address that could not be saved is tried again** at the next sync (§13.2). Before, the error was logged but the product still counted as synced. |
 | P36 | **A variant archived in Odoo can still be ordered in nop.** The sync never deletes a combination that Odoo no longer sends, and since 2026-12-23 it only takes its own price away (§12.2). To decide: remove it, or stop its sale by stock. (Found 2026-12-23, read from the code.) |
+| P37 | **The shop never shows the variants' own pictures.** The sync saves them, but nop shows a variant's picture only when it is also in the product's gallery, and the sync does not put it there. On the dev site all 47 are saved and none is in a gallery. To decide: adding them shows a customer up to ten more small pictures, most of them the same as the main one. Recommended: one gallery picture for each *different* image. A variant's picture that fails to save is not tried again until then. (Found 2026-12-23.) |
+| P38 | **A product moved to another category in Odoo stays in the old one too.** The sync adds the new category and never removes one. To decide: an admin may have added categories by hand, and the sync cannot tell which are its own. (Found 2026-12-23, seen in the run of 2026-12-24.) |
+| P39 | **Dead code: `ProductVariantResponse`** has 250 properties, and the sync asks Odoo for nine of them; the rest are never filled. A clean-up of its own. (Found 2026-12-23.) |
 
 ## 8. The order send (2026-12-02)
 
@@ -1123,7 +1134,7 @@ Two cases stop the whole run before anything is written: Odoo's taxes cannot be 
 - **A tax category changed by hand in nop is put back,** as *Published* and *Shipping enabled* are.
 - **An option's extra follows Odoo** on every full sync; before, it was written only when the option was created.
 - **A sync that stops halfway is done again.** The marker is `unfinished` from the start of an update until everything
-  succeeded, each variant included.
+  succeeded: each variant, and since 2026-12-24 the category, the main image and the web address too (§13.2).
 - **A variant that Odoo no longer sends loses its own price.** Nothing would convert it. nop then charges the product's
   price plus its options' extras. It can still be ordered (P36).
 - **Products without tax are named in one line of the log.** A tax the API user may not read looks the same as none.
@@ -1178,3 +1189,58 @@ The staging had expired, so a small stand-in on the dev computer answered for Od
   paid $210.50) sent 91.52 per unit.
 
 **Not shown:** anything on Odoo's side (P14).
+
+## 13. Nothing left out of a synced product (2026-12-24)
+
+Version still `2026_12_23_DATA_2.6`: nothing to install. Spec, with every change:
+`CWPlans/Deprecated/Odoo_Complete_Products_Spec.md`.
+
+### 13.1 Every variant is read
+
+`OdooApiService.GetProductVariantsAsync` reads 100 variants at a time, in the order of their ids, each time those with an id
+above the last one read. Reading by position ("the next 100 after 100") could miss one: when a variant is archived in Odoo
+between two reads, the others move up a place.
+
+A read that fails half way gives nothing, so no variant is touched and the product is tried again at the next sync. A variant's
+`image_1920` is no longer asked for. The sync never used it, and it made Odoo send every picture twice.
+
+### 13.2 What did not work is tried again
+
+The marker is saved only when all of this succeeded: the web address, the main image, the attributes and variants, the print
+name, the category, the stores and the departments. One that fails stops none of the others.
+
+| Case | The product |
+|---|---|
+| The main image, the category or a web address could not be saved | Logged "tried again at the next sync", and it is |
+| nop cannot read the image (an SVG) | One warning. It counts as synced: trying again would not change it |
+| It has no image or no category in Odoo | Counts as synced |
+| A variant's own picture could not be saved | One warning, not tried again (P37) |
+
+`EnsureUrlAsync` gives a web address to a product or category that has none, and never touches one that is there.
+
+### 13.3 The category is the one with the same name
+
+nop's search answers every category whose name *contains* the text, and the sync took the first: Odoo's "Phones" went into
+nop's "Cell phones". Now it takes the category with the same name (capital letters ignored), and creates it when there is none.
+So a synced category **keeps its Odoo name in nop**: rename it, and the next full sync of one of its products creates the old
+name again.
+
+### 13.4 Products synced before this change
+
+They are repaired at their next full sync, not by the update. A site last synced before version 2.6 does that by itself, at the
+first run. On a site already on 2.6, save the product in Odoo once. A product in a wrong category gets the right one and keeps
+the other (P38).
+
+### 13.5 The dev-site run of 2026-12-24
+
+Against the stand-in for Odoo of §12.6, which now also answers page by page, with two more products. All eight steps passed at
+the first try (tracker: the "Odoo complete products test run" artifact).
+
+- **T0–T2:** the eight products skipped; a product with 230 variants arrived whole in three requests, each variant with its own
+  Odoo link and price; its last one (colour 23, 6XL) shows $67.85 in the shop.
+- **T3:** an SVG gave one warning and no picture, and the next sync skipped the product.
+- **T4–T5:** a database trigger made nop refuse the category, then the picture. Each was logged, added by the next sync, and
+  the product skipped by the one after.
+- **T6–T7:** "Phones" became a category of its own, with its web address; *Run Diagnostics* passes.
+
+**Not shown:** the paged read against a real Odoo.

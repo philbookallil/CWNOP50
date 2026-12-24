@@ -31,7 +31,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 | Area | State |
 |---|---|
 | Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database). Since 2026-12-11 the key is stored protected with Data Protection (P1 closed, reference §10.1) |
-| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). **Since 2026-12-11** the branch sync, and since 2026-12-21 the department sync, saves and counts only real changes (P12, P28). **Since 2026-12-23** prices are converted to nop's *Prices include tax* and each product gets its tax category (P14, `2026_12_23_DATA_2.6`, reference §12; tested against a stand-in, the staging had expired). **Each site needs its GST set up first** (reference §12.3). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, P34–P36 |
+| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). **Since 2026-12-11** the branch sync, and since 2026-12-21 the department sync, saves and counts only real changes (P12, P28). **Since 2026-12-23** prices are converted to nop's *Prices include tax* and each product gets its tax category (P14, `2026_12_23_DATA_2.6`, reference §12; tested against a stand-in, the staging had expired). **Each site needs its GST set up first** (reference §12.3). **Since 2026-12-24** every variant is read, however many, and a category, main image or web address that could not be saved is tried again (P34, P35, reference §13). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, P36–P38 |
 | Order send (nop → Odoo) | **Built 2026-12-02 on the addon** (in `2026_12_02_DATA_2.1`). Each nop order is one `estore.store/estore_import_order` call, with its destinations and their kind (A–E, P). Odoo splits the order by branch and destination. States are kept in `Odoo_OrderSend`: Held, Failed, Refused or Sent. Tested on staging: S00139–S00149. Reference §8 |
 | Delivery details at placement (CW.Core) | **Built 2026-11-30.** Each packname destination records where its address came from (branch / packname / packname's account) and the id of the address chosen; each line keeps the packname's PO number. An exchange replacement now ships to the returned packname's own destination. The send decides each destination's kind from these (`PackName_Order_Shipments.md` §3.7) |
 | Order status (Odoo → nop) | **Shown and recorded, built 2026-12-04** (version `2026_12_04_DATA_2.2`, P21 closed). The task reads `estore_order_status` on a schedule and keeps the answer and a progress value (In progress, Shipped, Invoiced, Cancelled). An Odoo card shows it on the admin and customer order pages, a badge on the admin order lists. Each delivery Odoo has done becomes a nop shipment, shipped with nop's "Shipped" e-mail. **Since 2026-12-21** the task marks it delivered, with the "Delivered" e-mail, a set number of days after Odoo shipped it (3), and the "Shipped" e-mail can show the con notes as links (P29, `2026_12_14_DATA_2.4`). Reference §9, §11 |
@@ -42,7 +42,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 **In short:** the catalogue syncs, the order send and the status back all worked against the staging instance, which has
 since expired (it lasts one month); the manager is getting a new one. What is left waits mostly on it (P14, P24) and on
 answers from the manager, the accountant and the Odoo side: the open items in the reference's §7 (P14, P17, P19, P22–P24,
-P27, P30, P31, P33 and P34–P36), and `Odoo_Open_Questions_For_Manager.md`.
+P27, P30, P31, P33 and P36–P39), and `Odoo_Open_Questions_For_Manager.md`.
 
 ---
 
@@ -229,7 +229,8 @@ role with Odoo and writes only what differs; the rest count *Skipped* (reference
 | Odoo | nop |
 |---|---|
 | `product.template.id` | `Product.ManufacturerPartNumber = ODOO_{id}` |
-| `name`, `default_code`, `list_price`, `description_sale`, `weight`, `barcode`, `categ_id` | name, SKU, price, description, weight, GTIN, category |
+| `name`, `default_code`, `list_price`, `description_sale`, `weight`, `barcode` | name, SKU, price, description, weight, GTIN |
+| the name of `categ_id` | the nop category with the **same name**, created when there is none. Do not rename a synced category in nop: the sync would create the old name again (reference §13.3). A product moved in Odoo stays in the old category too (P38) |
 | `taxes_id` → `account.tax` | the tax category, or tax exempt; every price above and below is converted to nop's *Prices include tax*. A product whose rate nop does not charge is not synced (reference §12) |
 | `type` (`consu`, `service`, `combo`) | *Shipping enabled*: on unless the product is a `service` (decided 2026-12-03). The weight no longer decides it |
 | `estore_ids` (stores) | store mappings. **On at least one active store = published; on none = unpublished** (decided 2026-11-25) |
@@ -239,12 +240,13 @@ role with Odoo and writes only what differs; the rest count *Skipped* (reference
 | `estore_print_name` (`none` / `optional` / `required`) | the print-name text box: none, optional or required (6.3) |
 | a template with one variant | the generic attribute `Odoo.ProductVariantId` = its `product.product` id |
 | `qty_available` on variants | stock on each combination (all warehouses; per-store stock is open) |
-| `image_1920` | first picture only; afterwards nop owns the pictures |
+| `image_1920` | first picture only; afterwards nop owns the pictures. An SVG cannot be read by nop: the product syncs without a picture |
+| `image_variant_1920` | the variant's own picture, saved but not shown in the shop yet (P37) |
 | archived template | unpublished, marker cleared (never deleted) |
 | `standard_price` (cost) | **no longer copied** |
 
 A product is skipped when its `estore_sync_revision`, `write_date` and tax all match its marker (generic attribute
-`Odoo.ProductSyncMarker`; `unfinished` there means its last sync stopped halfway and is done again). Even then it is
+`Odoo.ProductSyncMarker`; `unfinished` there means its last sync stopped halfway, or a step such as its category or main image failed, and it is done again). Even then it is
 published again, and its *Shipping enabled* and tax category set back, when one differs from what Odoo says, so an
 admin's change to any of them does not last (plugin reference §4.7, §12.2).
 

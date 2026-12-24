@@ -1,6 +1,7 @@
 using Nop.Core;
 using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Media;
+using Nop.Core.Domain.Seo;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
@@ -454,12 +455,14 @@ public class ProductSyncService : IProductSyncService
                 if (!string.IsNullOrEmpty(storedMarker))
                     await _genericAttributeService.SaveAttributeAsync(existingProduct, OdooProductSyncMarkerAttribute, UnfinishedSyncMarker);
                 await UpdateExistingProduct(logEventId, existingProduct, odooProduct, tax);
+                var urlSynced = await EnsureUrlAsync(logEventId, existingProduct, existingProduct.Name);
                 await SaveSingleVariantIdAsync(existingProduct, odooProduct);
-                await CheckMainImageOnUpdateAsync(logEventId, existingProduct, odooProduct);
+                var imageSynced = await CheckMainImageOnUpdateAsync(logEventId, existingProduct, odooProduct);
                 var attributesSynced = await SyncAttributesAndVariants(logEventId, existingProduct, odooProduct, tax);
                 var printNameSynced = (await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct, tax)).Succeeded;
-                await SyncProductCategory(logEventId, existingProduct, odooProduct);
-                await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, tax, attributesSynced && printNameSynced);
+                var categorySynced = await SyncProductCategoryAsync(logEventId, existingProduct, odooProduct);
+                await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, tax,
+                    urlSynced && imageSynced && attributesSynced && printNameSynced && categorySynced);
 
                 return SyncOutcome.Updated;
             }
@@ -469,15 +472,13 @@ public class ProductSyncService : IProductSyncService
             await _productService.InsertProductAsync(product);
             _productIdByOdooLink[product.ManufacturerPartNumber] = product.Id;
 
-            //search engine name
-            var seName = await _urlRecordService.ValidateSeNameAsync(product, "", product.Name, true);
-            await _urlRecordService.SaveSlugAsync(product, seName, 0);
+            var urlCreated = await EnsureUrlAsync(logEventId, product, product.Name);
             await _odooLog.InformationAsync($"Product created: {product.Name} (SKU: {product.Sku}, ID: {product.Id})",
                 logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
 
             // Sync main image
-            if (!string.IsNullOrWhiteSpace(odooProduct.Image1920))
-                await SyncProductMainImageAsync(logEventId, product, odooProduct.Image1920, product.Name);
+            var imageCreated = string.IsNullOrWhiteSpace(odooProduct.Image1920)
+                || await SyncProductMainImageAsync(logEventId, product, odooProduct);
             await _genericAttributeService.SaveAttributeAsync(product, OdooImageFingerprintAttribute, GetImageFingerprint(odooProduct));
             await SaveSingleVariantIdAsync(product, odooProduct);
 
@@ -486,10 +487,11 @@ public class ProductSyncService : IProductSyncService
             var printNameCreated = (await SyncPrintNameAttributeAsync(logEventId, product, odooProduct, tax)).Succeeded;
 
             // Sync category
-            await SyncProductCategory(logEventId, product, odooProduct);
+            var categoryCreated = await SyncProductCategoryAsync(logEventId, product, odooProduct);
 
             // Sync store mapping (estore_ids) and department ACL (estore_department_ids)
-            await SyncVisibilityAndMarkSyncedAsync(logEventId, product, odooProduct, tax, attributesCreated && printNameCreated);
+            await SyncVisibilityAndMarkSyncedAsync(logEventId, product, odooProduct, tax,
+                urlCreated && imageCreated && attributesCreated && printNameCreated && categoryCreated);
 
             return SyncOutcome.Created;
         }
@@ -507,17 +509,17 @@ public class ProductSyncService : IProductSyncService
 
     /// <summary>
     /// Applies the product's store visibility and department ACL, then records it as synced — but
-    /// only when both resolved completely and the attributes/variants step completed
-    /// (<paramref name="attributesSynced"/>). Otherwise no matching marker is saved, so it is
-    /// re-processed on the next run (it stays restricted meanwhile; both visibility steps fail closed).
+    /// only when both resolved completely and every step before them completed: the web address, the main image, the attributes and
+    /// variants, the print name and the category (<paramref name="earlierStepsSynced"/>). Otherwise no matching marker is
+    /// saved, so it is re-processed on the next run (it stays restricted meanwhile; both visibility steps fail closed).
     /// </summary>
     private async Task SyncVisibilityAndMarkSyncedAsync(int logEventId, Product product, OdooProductResponse odooProduct,
-        OdooProductTax tax, bool attributesSynced)
+        OdooProductTax tax, bool earlierStepsSynced)
     {
         var storesResolved = await SyncProductStoreMappingAsync(logEventId, product, odooProduct);
         var departmentsResolved = await SyncProductDepartmentsAsync(logEventId, product, odooProduct);
 
-        if (storesResolved && departmentsResolved && attributesSynced)
+        if (storesResolved && departmentsResolved && earlierStepsSynced)
             await SaveProductSyncMarkerAsync(product, odooProduct, tax);
     }
 
@@ -720,14 +722,16 @@ public class ProductSyncService : IProductSyncService
     /// This method finds or creates the matching nopCommerce <see cref="Category"/>
     /// and ensures a <see cref="ProductCategory"/> mapping exists for the product.
     /// </summary>
-    private async Task SyncProductCategory(int logEventId, Product nopProduct, OdooProductResponse odooProduct)
+    /// <returns>False when the step failed (logged): the product must then not be recorded as synced, so that the next run
+    /// tries again. A product without a category in Odoo does not count: trying again would not change that.</returns>
+    private async Task<bool> SyncProductCategoryAsync(int logEventId, Product nopProduct, OdooProductResponse odooProduct)
     {
         if (odooProduct.CategId == null)
         {
             await _odooLog.InformationAsync(
                 $"_____No category assigned for Odoo product {odooProduct.Id}",
                 logEventId, entityType: "Category", odooEntityId: odooProduct.Id);
-            return;
+            return true;
         }
 
         try
@@ -738,11 +742,12 @@ public class ProductSyncService : IProductSyncService
                 await _odooLog.WarningAsync(
                     $"_____Odoo category ID {odooProduct.CategId.Id} has no name — skipping category sync for product {odooProduct.Id}",
                     logEventId, entityType: "Category", odooEntityId: odooProduct.CategId.Id);
-                return;
+                return true;
             }
 
             // Step 1: Find or create the nopCommerce Category by name
             var nopCategory = await FindOrCreateCategoryAsync(logEventId, odooProduct.CategId);
+            var urlSaved = await EnsureUrlAsync(logEventId, nopCategory, nopCategory.Name);
 
             // Step 2: Check if the product-category mapping already exists
             var existingMappings = await _categoryService.GetProductCategoriesByProductIdAsync(nopProduct.Id, showHidden: true);
@@ -753,7 +758,7 @@ public class ProductSyncService : IProductSyncService
                 await _odooLog.InformationAsync(
                     $"_____Product {nopProduct.Id} is already mapped to category '{nopCategory.Name}' (ID: {nopCategory.Id})",
                     logEventId, entityType: "Category", odooEntityId: odooProduct.CategId.Id, nopEntityId: nopCategory.Id);
-                return;
+                return urlSaved;
             }
 
             // Step 3: Create the product-category mapping
@@ -769,29 +774,58 @@ public class ProductSyncService : IProductSyncService
             await _odooLog.InformationAsync(
                 $"_____Mapped product {nopProduct.Name} (ID: {nopProduct.Id}) to category '{nopCategory.Name}' (ID: {nopCategory.Id})",
                 logEventId, entityType: "Category", odooEntityId: odooProduct.CategId.Id, nopEntityId: nopCategory.Id);
+
+            return urlSaved;
         }
         catch (Exception ex)
         {
             await _odooLog.ErrorAsync(
-                $"_____Error syncing category for product {odooProduct.Id}: {ex.Message}",
+                $"_____Error syncing category for product {odooProduct.Id}, tried again at the next sync: {ex.Message}",
                 logEventId, fullMessage: ex.ToString(), entityType: "Category", odooEntityId: odooProduct.CategId?.Id);
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Gives a product or a category its web address when it has none: a new one, and one that an earlier run created but
+    /// stopped before giving it its address.
+    /// </summary>
+    /// <returns>False when the address could not be saved (logged): the product must then not be recorded as synced.</returns>
+    private async Task<bool> EnsureUrlAsync<T>(int logEventId, T entity, string name) where T : BaseEntity, ISlugSupported
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(await _urlRecordService.GetSeNameAsync(entity, 0)))
+            {
+                var seName = await _urlRecordService.ValidateSeNameAsync(entity, string.Empty, name, ensureNotEmpty: true);
+                await _urlRecordService.SaveSlugAsync(entity, seName, 0);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await _odooLog.ErrorAsync($"_____The web address of '{name}' could not be saved, tried again at the next sync: {ex.Message}",
+                logEventId, fullMessage: ex.ToString(), entityType: typeof(T).Name, nopEntityId: entity.Id);
+
+            return false;
         }
     }
 
     /// <summary>
     /// Finds an existing nopCommerce <see cref="Category"/> by name, or creates a new one.
-    /// Also generates and saves a valid SEO-friendly URL slug for new categories.
     /// </summary>
     private async Task<Category> FindOrCreateCategoryAsync(int logEventId, Many2One odooCategory)
     {
         var categoryName = odooCategory.Name.Trim();
 
-        // Search existing categories by exact name match
-        var existingCategories = await _categoryService.GetAllCategoriesAsync(
-            categoryName: categoryName, showHidden: true, pageSize: 1);
+        // nop answers every category whose name contains the text ("Cell phones" for "Phones"): take the one that is the same
+        var existingCategory = (await _categoryService.GetAllCategoriesAsync(categoryName: categoryName, showHidden: true))
+            .FirstOrDefault(category => string.Equals(category.Name?.Trim(), categoryName, StringComparison.OrdinalIgnoreCase));
 
-        if (existingCategories.Any())
-            return existingCategories.First();
+        if (existingCategory != null)
+            return existingCategory;
 
         // Create new category
         var nopCategory = new Category
@@ -810,12 +844,8 @@ public class ProductSyncService : IProductSyncService
 
         await _categoryService.InsertCategoryAsync(nopCategory);
 
-        // Generate and save the SEO slug so the category has a proper URL
-        var seName = await _urlRecordService.ValidateSeNameAsync(nopCategory, string.Empty, nopCategory.Name, ensureNotEmpty: true);
-        await _urlRecordService.SaveSlugAsync(nopCategory, seName, 0);
-
         await _odooLog.InformationAsync(
-            $"_____Created Category: '{nopCategory.Name}' (ID: {nopCategory.Id}, Slug: {seName})",
+            $"_____Created Category: '{nopCategory.Name}' (ID: {nopCategory.Id})",
             logEventId, entityType: "Category", odooEntityId: odooCategory.Id, nopEntityId: nopCategory.Id);
 
         return nopCategory;
@@ -1660,7 +1690,7 @@ public class ProductSyncService : IProductSyncService
 
                 // Sync variant image
                 if (!string.IsNullOrWhiteSpace(variant.ImageVariant1920))
-                    await SyncVariantImageAsync(logEventId, parentProduct, variant, combination);
+                    await SyncVariantImageAsync(logEventId, variant, combination);
 
                 synced++;
             }
@@ -1848,16 +1878,18 @@ public class ProductSyncService : IProductSyncService
     /// no picture yet gets Odoo's image as its first one; otherwise a change to Odoo's main image is
     /// only reported as a warning (once per change) — NOP's pictures are never replaced.
     /// </summary>
-    private async Task CheckMainImageOnUpdateAsync(int logEventId, Product product, OdooProductResponse odooProduct)
+    /// <returns>False when the step failed (logged): the product must then not be recorded as synced.</returns>
+    private async Task<bool> CheckMainImageOnUpdateAsync(int logEventId, Product product, OdooProductResponse odooProduct)
     {
         try
         {
+            var imageSynced = true;
             var fingerprint = GetImageFingerprint(odooProduct);
             var pictures = await _productService.GetProductPicturesByProductIdAsync(product.Id);
 
             if (pictures.Count == 0 && !string.IsNullOrWhiteSpace(odooProduct.Image1920))
             {
-                await SyncProductMainImageAsync(logEventId, product, odooProduct.Image1920, product.Name);
+                imageSynced = await SyncProductMainImageAsync(logEventId, product, odooProduct);
             }
             else
             {
@@ -1870,75 +1902,76 @@ public class ProductSyncService : IProductSyncService
             }
 
             await _genericAttributeService.SaveAttributeAsync(product, OdooImageFingerprintAttribute, fingerprint);
+
+            return imageSynced;
         }
         catch (Exception ex)
         {
-            await _odooLog.WarningAsync($"_____Could not check the main image for product {product.Id}: {ex.Message}",
+            await _odooLog.WarningAsync($"_____Could not check the main image for product {product.Id}, tried again at the next sync: {ex.Message}",
                 logEventId, fullMessage: ex.ToString(), entityType: "Product", nopEntityId: product.Id);
+
+            return false;
         }
     }
 
-    private async Task SyncProductMainImageAsync(int logEventId, Product product, string base64Image, string productName)
+    /// <summary>
+    /// Adds Odoo's main image to a product that has no picture.
+    /// </summary>
+    /// <returns>False when the image could not be saved (logged): the product must then not be recorded as synced, so that
+    /// the next run tries again. An image nop cannot read does not count: trying again would not change that.</returns>
+    private async Task<bool> SyncProductMainImageAsync(int logEventId, Product product, OdooProductResponse odooProduct)
     {
         try
         {
-            var imageBinary = DecodeBase64Image(base64Image);
-            if (imageBinary == null) return;
+            var (image, mimeType) = await ReadImageAsync(logEventId, odooProduct.Image1920,
+                $"Odoo's main image of product '{product.Name}'", "Product", odooProduct.Id, product.Id);
+            if (image == null)
+                return true;
 
-            var seoFilename = await _pictureService.GetPictureSeNameAsync(productName);
-            var picture = await InsertPicture(productName, imageBinary, GetImageMimeType(imageBinary), seoFilename);
-            if (picture == null) return;
-
-            var productPicture = new ProductPicture
+            var picture = await InsertPictureAsync(image, mimeType, product.Name);
+            await _productService.InsertProductPictureAsync(new ProductPicture
             {
                 ProductId = product.Id,
                 PictureId = picture.Id,
                 DisplayOrder = 0
-            };
-            await _productService.InsertProductPictureAsync(productPicture);
+            });
             await _odooLog.InformationAsync($"_____Synced main image for product {product.Name} (Picture ID: {picture.Id})",
-                logEventId, entityType: "Product", nopEntityId: product.Id);
+                logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+
+            return true;
         }
         catch (Exception ex)
         {
-            await _odooLog.WarningAsync($"_____Failed to sync main product image for {product.Id}: {ex.Message}",
-                logEventId, fullMessage: ex.ToString(), entityType: "Product", nopEntityId: product.Id);
+            await _odooLog.WarningAsync($"_____The main image of product '{product.Name}' (ID: {product.Id}) could not be saved, tried again at the next sync: {ex.Message}",
+                logEventId, fullMessage: ex.ToString(), entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+
+            return false;
         }
     }
 
-    private async Task<bool> SyncVariantImageAsync(int logEventId,
-        Product parentProduct, ProductVariantResponse variant, ProductAttributeCombination combination)
+    /// <summary>
+    /// Adds the own image of an Odoo variant to its new combination.
+    /// </summary>
+    private async Task SyncVariantImageAsync(int logEventId, ProductVariantResponse variant, ProductAttributeCombination combination)
     {
         try
         {
-            // Use variant-specific image if available, otherwise fall back to template image
-            var imageData = !string.IsNullOrWhiteSpace(variant.ImageVariant1920)
-                ? variant.ImageVariant1920
-                : variant.Image1920;
+            var (image, mimeType) = await ReadImageAsync(logEventId, variant.ImageVariant1920,
+                $"Odoo's image of variant '{variant.DisplayName}'", "Variant", variant.Id, combination.Id);
+            if (image == null)
+                return;
 
-            if (string.IsNullOrWhiteSpace(imageData))
-                return false;
-
-            var imageBinary = DecodeBase64Image(imageData);
-            if (imageBinary == null) return false;
-
-            var seoFilename = await _pictureService.GetPictureSeNameAsync(variant.DisplayName);
-            var picture = await InsertPicture(variant.DisplayName, imageBinary, GetImageMimeType(imageBinary), seoFilename);
-            if (picture == null) return false;
-
-            var combinationPicture = new ProductAttributeCombinationPicture
+            var picture = await InsertPictureAsync(image, mimeType, variant.DisplayName);
+            await _productAttributeService.InsertProductAttributeCombinationPictureAsync(new ProductAttributeCombinationPicture
             {
                 PictureId = picture.Id,
                 ProductAttributeCombinationId = combination.Id
-            };
-            await _productAttributeService.InsertProductAttributeCombinationPictureAsync(combinationPicture);
-            return true;
+            });
         }
         catch (Exception ex)
         {
             await _odooLog.WarningAsync($"_____Failed to sync variant image for variant {variant.Id}: {ex.Message}",
                 logEventId, fullMessage: ex.ToString(), entityType: "Variant", odooEntityId: variant.Id);
-            return false;
         }
     }
 
@@ -1963,32 +1996,46 @@ public class ProductSyncService : IProductSyncService
         return MimeTypes.ImageJpeg;
     }
 
-    private byte[] DecodeBase64Image(string base64)
+    /// <summary>
+    /// Reads an Odoo image the way nop stores it: checked, and made smaller when it is above nop's maximum size. An image nop
+    /// cannot read is logged here.
+    /// </summary>
+    /// <param name="logEventId">The run's log event</param>
+    /// <param name="base64Image">The image as Odoo sends it</param>
+    /// <param name="description">What the image is, to begin the log line with</param>
+    /// <param name="entityType">The type of the log line</param>
+    /// <param name="odooEntityId">The Odoo record the image belongs to</param>
+    /// <param name="nopEntityId">The nop record it is for</param>
+    /// <returns>The image and its MIME type; a null image when nop cannot read it, such as an SVG</returns>
+    private async Task<(byte[] Image, string MimeType)> ReadImageAsync(int logEventId, string base64Image, string description,
+        string entityType, int odooEntityId, int nopEntityId)
     {
         try
         {
-            var bytes = Convert.FromBase64String(base64);
-            return bytes.Length > 0 ? bytes : null;
+            var image = Convert.FromBase64String(base64Image);
+            var mimeType = GetImageMimeType(image);
+
+            return (await _pictureService.ValidatePictureAsync(image, mimeType, description), mimeType);
         }
-        catch (FormatException)
+        catch (Exception ex) when (ex is FormatException or NopException)
         {
-            return null;
+            await _odooLog.WarningAsync($"_____{description} is not an image nop can read (an SVG, for example), so it was not added.",
+                logEventId, fullMessage: ex.ToString(), entityType: entityType, odooEntityId: odooEntityId, nopEntityId: nopEntityId);
+
+            return (null, null);
         }
     }
 
-    private async Task<Picture> InsertPicture(
-        string name, byte[] imageBinary, string mimeType, string seoFilename)
-    {
-        //return new Picture();
-        return await _pictureService.InsertPictureAsync(
-            imageBinary,
-            mimeType,
-            seoFilename,
-            altAttribute: name,
-            titleAttribute: name,
-            isNew: true,
-            validateBinary: true);
-    }
+    /// <summary>
+    /// Adds an image read by <see cref="ReadImageAsync"/> to nop's pictures.
+    /// </summary>
+    /// <param name="image">The image</param>
+    /// <param name="mimeType">Its MIME type</param>
+    /// <param name="name">The name of what it shows: its file name, alternative text and title</param>
+    /// <returns>The picture</returns>
+    private async Task<Picture> InsertPictureAsync(byte[] image, string mimeType, string name) =>
+        await _pictureService.InsertPictureAsync(image, mimeType, await _pictureService.GetPictureSeNameAsync(name),
+            altAttribute: name, titleAttribute: name, isNew: true, validateBinary: false);
 
     #endregion
 

@@ -51,7 +51,12 @@ public interface IOdooApiService
     /// </summary>
     Task<List<OdooTaxResponse>> GetTaxesAsync();
 
-    Task<List<ProductVariantResponse>> GetProductVariantsAsync(int productId, int limit = 100, int offset = 0);
+    /// <summary>
+    /// Fetches every active variant (<c>product.product</c>) of a product template, however many there are. Read-only.
+    /// </summary>
+    /// <param name="productId">The id of the Odoo template</param>
+    /// <returns>The variants, in the order of their ids</returns>
+    Task<List<ProductVariantResponse>> GetProductVariantsAsync(int productId);
     Task<List<ProductTemplateAttributeLineResponse>> GetProductTemplateAttributeLinesAsync(int productId);
     Task<List<ProductTemplateAttributeValueResponse>> GetProductTemplateAttributeValuesAsync(int productId);
     Task<List<ProductAttributeResponse>> GetProductAttributesAsync(int productTemplateId = 0);

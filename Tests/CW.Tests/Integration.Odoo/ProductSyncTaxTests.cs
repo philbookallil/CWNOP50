@@ -1,18 +1,6 @@
 using AwesomeAssertions;
-using Moq;
 using Nop.Core.Domain.Catalog;
-using Nop.Core.Domain.Tax;
-using Nop.Data;
-using Nop.Plugin.CW.Core.Services.MultiStores;
-using Nop.Plugin.CW.Core.Services.Security;
-using Nop.Plugin.Integration.Odoo.Domain;
-using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Plugin.Integration.Odoo.Services;
-using Nop.Services.Catalog;
-using Nop.Services.Common;
-using Nop.Services.Media;
-using Nop.Services.Seo;
-using Nop.Services.Stores;
 using NUnit.Framework;
 
 namespace CW.Tests.Integration.Odoo;
@@ -22,171 +10,8 @@ namespace CW.Tests.Integration.Odoo;
 /// before is converted though nothing moved in Odoo, and a product whose tax nop does not match is left alone.
 /// </summary>
 [TestFixture]
-public class ProductSyncTaxTests
+public class ProductSyncTaxTests : ProductSyncRunTestsBase
 {
-    #region Utilities
-
-    private const string MarkerKey = "Odoo.ProductSyncMarker";
-
-    private List<Product> _products = null!;
-    private List<ProductAttributeValue> _values = null!;
-    private List<ProductAttributeCombination> _combinations = null!;
-    private Dictionary<string, object?> _attributes = null!;
-    private List<string> _errors = null!;
-    private List<string> _information = null!;
-    private OdooProductResponse _jacket = null!;
-    private List<ProductVariantResponse> _variants = null!;
-    private List<ProductAttributeMapping> _mappings = null!;
-    private OdooSettings _settings = null!;
-    private decimal _nopRate;
-    private bool _nopPricesIncludeTax;
-    private bool _combinationsFail;
-    private int _productUpdates;
-
-    [SetUp]
-    public void SetUp()
-    {
-        _products = new();
-        _values = new();
-        _combinations = new();
-        _attributes = new();
-        _errors = new();
-        _information = new();
-        _variants = [new ProductVariantResponse { Id = 420, Active = true, LstPrice = 96.52, ProductTemplateAttributeValueIds = [92] }];
-        _mappings = [new ProductAttributeMapping { Id = 200, ProductId = 1052, ProductAttributeId = 100, AttributeControlType = AttributeControlType.DropdownList }];
-        _settings = new OdooSettings();
-        _nopPricesIncludeTax = true;
-        _combinationsFail = false;
-        _nopRate = 10m;
-        _productUpdates = 0;
-        _jacket = new OdooProductResponse
-        {
-            Id = 42, Name = "Summit Jacket", DisplayName = "Summit Jacket", Active = true, SaleOk = true, Type = "consu",
-            ListPrice = 91.52, CompareListPrice = 120, TaxesId = [1], StoreIds = [2], DepartmentIds = [],
-            SyncRevision = 17, WriteDate = "2026-11-30 01:50:16",
-            AttributeLineIds = [5], ProductVariantCount = 1, ProductVariantIds = [420]
-        };
-    }
-
-    /// <summary>A product as an earlier version synced it: Odoo's prices unchanged, no tax category, a marker without tax</summary>
-    private Product SyncedBefore()
-    {
-        var product = new Product
-        {
-            Id = 1052, Name = "Summit Jacket", Sku = "ODOO_42", ManufacturerPartNumber = "ODOO_42", Published = true, IsShipEnabled = true,
-            Price = 91.52m, OldPrice = 120m
-        };
-        _products.Add(product);
-        _values.Add(new ProductAttributeValue { Id = 300, ProductAttributeMappingId = 200, Name = "XXL", PriceAdjustment = 5m });
-        _combinations.Add(new ProductAttributeCombination { Id = 400, ProductId = 1052, ManufacturerPartNumber = "ODOO_420", OverriddenPrice = 96.52m });
-        _attributes[MarkerKey] = "17|2026-11-30 01:50:16";
-
-        return product;
-    }
-
-    private Task<ProductSyncResult> RunAsync()
-    {
-        var odoo = new Mock<IOdooApiService>();
-        odoo.Setup(o => o.FetchDepartmentsAsync()).ReturnsAsync([]);
-        odoo.Setup(o => o.FetchStoresAsync()).ReturnsAsync([new OdooStoreResponse { Id = 2, Active = true }]);
-        odoo.Setup(o => o.FetchProductsAsync(It.IsAny<int>(), It.IsAny<int>()))
-            .ReturnsAsync(new OdooRecordPage<OdooProductResponse>([_jacket], []));
-        odoo.Setup(o => o.FetchArchivedProductsAsync(It.IsAny<int>(), It.IsAny<int>()))
-            .ReturnsAsync(new OdooRecordPage<OdooProductResponse>([], []));
-        odoo.Setup(o => o.GetProductTemplateAttributeLinesAsync(42))
-            .ReturnsAsync([new ProductTemplateAttributeLineResponse { Id = 5, Attribute = new Many2One { Id = 9, Name = "Size" } }]);
-        odoo.Setup(o => o.GetProductTemplateAttributeValuesAsync(42))
-            .ReturnsAsync(
-            [
-                new ProductTemplateAttributeValueResponse { Id = 92, Name = "XXL", PriceExtra = 5, PtavActive = true, Attribute = new Many2One { Id = 9, Name = "Size" } },
-                new ProductTemplateAttributeValueResponse { Id = 97, Name = "Add Name", PriceExtra = 7.5, PtavActive = true, Attribute = new Many2One { Id = 11, Name = "Print name" } }
-            ]);
-        odoo.Setup(o => o.GetProductAttributesAsync(42))
-            .ReturnsAsync([new ProductAttributeResponse { Id = 9, Name = "Size", CreateVariant = "always", DisplayType = "select", Visibility = "visible", AttributeLineIds = [5] }]);
-        odoo.Setup(o => o.GetPrintNameAttributeIdsAsync()).ReturnsAsync([11]);
-        odoo.Setup(o => o.GetProductAttributesAsync(0)).ReturnsAsync([new ProductAttributeResponse { Id = 11, Name = "Print name" }]);
-        odoo.Setup(o => o.GetProductVariantsAsync(42, It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(() => _variants);
-
-        var products = new Mock<IProductService>();
-        products.Setup(p => p.GetProductByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => _products.FirstOrDefault(p => p.Id == id));
-        products.Setup(p => p.InsertProductAsync(It.IsAny<Product>())).Callback<Product>(p => { p.Id = 1052; _products.Add(p); });
-        products.Setup(p => p.UpdateProductAsync(It.IsAny<Product>())).Callback(() => _productUpdates++);
-
-        var attributes = new Mock<IProductAttributeService>();
-        attributes.Setup(a => a.GetAllProductAttributesAsync("Size", 0, It.IsAny<int>()))
-            .ReturnsAsync(new Nop.Core.PagedList<ProductAttribute>([new ProductAttribute { Id = 100, Name = "Size" }], 0, 10));
-        attributes.Setup(a => a.GetProductAttributeByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => new ProductAttribute { Id = id });
-        attributes.Setup(a => a.GetProductAttributeMappingsByProductIdAsync(1052)).ReturnsAsync(() => _mappings.ToList());
-        attributes.Setup(a => a.InsertProductAttributeMappingAsync(It.IsAny<ProductAttributeMapping>()))
-            .Callback<ProductAttributeMapping>(m => { m.Id = 200 + _mappings.Count; _mappings.Add(m); });
-        attributes.Setup(a => a.GetProductAttributeValuesAsync(It.IsAny<int>()))
-            .ReturnsAsync((int mappingId) => _values.Where(v => v.ProductAttributeMappingId == mappingId).ToList());
-        attributes.Setup(a => a.InsertProductAttributeValueAsync(It.IsAny<ProductAttributeValue>()))
-            .Callback<ProductAttributeValue>(v => { v.Id = 300 + _values.Count; _values.Add(v); });
-        attributes.Setup(a => a.UpdateProductAttributeCombinationAsync(It.IsAny<ProductAttributeCombination>()))
-            .Returns(() => _combinationsFail ? Task.FromException(new InvalidOperationException("deadlock")) : Task.CompletedTask);
-        attributes.Setup(a => a.GetAllProductAttributeCombinationsAsync(1052)).ReturnsAsync(() => _combinations.ToList());
-        attributes.Setup(a => a.InsertProductAttributeCombinationAsync(It.IsAny<ProductAttributeCombination>()))
-            .Callback<ProductAttributeCombination>(_combinations.Add);
-
-        // nop's attributes as a background sync sees them: the rows of a product are read once per run, and rows the run
-        // adds or deletes do not change that copy
-        Dictionary<string, object?>? read = null;
-        Dictionary<string, object?> Read() => read ??= new(_attributes);
-
-        var generic = new Mock<IGenericAttributeService>();
-        generic.Setup(g => g.GetAttributeAsync<string>(It.IsAny<Product>(), It.IsAny<string>(), 0, null!))
-            .ReturnsAsync((Nop.Core.BaseEntity _, string key, int _, string _) => (string)Read().GetValueOrDefault(key)!);
-        generic.Setup(g => g.SaveAttributeAsync(It.IsAny<Product>(), It.IsAny<string>(), It.IsAny<string>(), 0))
-            .Callback((Nop.Core.BaseEntity _, string key, string? value, int _) =>
-            {
-                if (!Read().ContainsKey(key))
-                {
-                    if (!string.IsNullOrEmpty(value) && !_attributes.TryAdd(key, value))
-                        throw new InvalidOperationException($"a second row for {key}");
-                }
-                else if (string.IsNullOrEmpty(value))
-                    _attributes.Remove(key);
-                else
-                {
-                    Read()[key] = value;
-                    if (_attributes.ContainsKey(key))
-                        _attributes[key] = value;
-                }
-            });
-
-        var storeMap = new Mock<IOdooStoreMapService>();
-        storeMap.Setup(s => s.GetNopStoreIdLookupAsync()).ReturnsAsync(new Dictionary<int, int> { [2] = 5 });
-
-        var log = new Mock<IOdooLogService>();
-        log.Setup(l => l.ErrorAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>()))
-            .Callback((string message, int _, string _, string _, int? _, int? _) => _errors.Add(message));
-
-        log.Setup(l => l.InformationAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>()))
-            .Callback((string message, int _, string _, string _, int? _, int? _) => _information.Add(message));
-
-        var repository = new Mock<IRepository<Product>>();
-        repository.Setup(r => r.Table).Returns(() => _products.AsQueryable());
-
-        var taxes = new Mock<IOdooProductTaxService>();
-        taxes.Setup(t => t.LoadRulesAsync(new[] { 5 })).ReturnsAsync(() => new OdooProductTaxRules(
-            [new OdooTaxResponse { Id = 1, Name = "10% GST", Amount = 10, AmountType = "percent" }], _nopPricesIncludeTax,
-            new TaxCategory { Id = 6, Name = "GST" }, [_nopRate]));
-
-        var parser = new Mock<IProductAttributeParser>();
-        parser.Setup(p => p.AddProductAttribute(It.IsAny<string>(), It.IsAny<ProductAttributeMapping>(), It.IsAny<string>(), null)).Returns("<Attributes />");
-        parser.Setup(p => p.ParseProductAttributeMappingsAsync(It.IsAny<string>())).ReturnsAsync([]);
-
-        var specifications = new Mock<ISpecificationAttributeService>();
-        specifications.Setup(s => s.GetSpecificationAttributesByNameAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
-            .ReturnsAsync(new Nop.Core.PagedList<SpecificationAttribute>([], 0, 10));
-
-        return new ProductSyncService(products.Object, Mock.Of<IStoreService>(), Mock.Of<IStoreMappingService>(), log.Object, attributes.Object,
-            Mock.Of<IPictureService>(), Mock.Of<ICategoryService>(), Mock.Of<IUrlRecordService>(), specifications.Object, odoo.Object,
-            storeMap.Object, Mock.Of<IMultiStoreService>(), Mock.Of<IAclOverrideService>(), generic.Object, repository.Object, parser.Object,
-            taxes.Object, _settings).SyncOdooProductsAsync(1);
-    }
-
     private void EveryPriceIncludesGst()
     {
         var product = _products.Should().ContainSingle().Subject;
@@ -199,8 +24,6 @@ public class ProductSyncTaxTests
         _attributes[MarkerKey].Should().Be("17|2026-11-30 01:50:16|tax 10% ex>inc category 6");
         _errors.Should().BeEmpty();
     }
-
-    #endregion
 
     [Test]
     public async Task A_new_product_gets_every_price_with_its_tax()

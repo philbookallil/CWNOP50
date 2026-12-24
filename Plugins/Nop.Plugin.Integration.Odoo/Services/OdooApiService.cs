@@ -354,38 +354,38 @@ public class OdooApiService : IOdooApiService
     public Task<List<OdooTaxResponse>> GetTaxesAsync() =>
         CallAsync<List<OdooTaxResponse>>("account.tax", "search_read", new { domain = Array.Empty<object>(), fields = TaxFields });
 
-    /// <summary>
-    /// Retrieves a list of product variants for the specified product template asynchronously.
-    /// </summary>
-    /// <param name="productId">The identifier of the product template to retrieve variants for.</param>
-    /// <param name="limit">The maximum number of product variants to return.</param>
-    /// <param name="offset">The number of product variants to skip before starting to collect the result set.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains a list of product variant responses.</returns>
-    public async Task<List<ProductVariantResponse>> GetProductVariantsAsync(int productId, int limit = 100, int offset = 0)
+    /// <inheritdoc/>
+    public async Task<List<ProductVariantResponse>> GetProductVariantsAsync(int productId)
     {
-        var endpoint = $"{_settings.OdooUrl}/json/2/product.product/search_read";
+        const int pageSize = 100;
+        var variants = new List<ProductVariantResponse>();
 
-        var bodyObj = new
+        while (true)
         {
-            // Only the fields the variant sync reads. Without a list Odoo returns every product.product
-            // field (~175 KB per product, the image at five sizes), and each one must then match the
-            // response class exactly — one Odoo-side type change (e.g. "tracking" = false) failed the
-            // whole product's variants.
-            fields = new[] { "id", "display_name", "active", "default_code", "barcode", "lst_price",
-                "qty_available", "product_template_attribute_value_ids", "image_variant_1920", "image_1920" },
-            domain = new object[] { new object[] { "product_tmpl_id", "=", productId } },
-            limit = 200,
-        };
+            // From the last id read on, not by position: a variant archived in Odoo between two reads would move the next
+            // ones up a place, and one of them would be missed
+            var page = await CallAsync<List<ProductVariantResponse>>("product.product", "search_read", new
+            {
+                // Only the fields the variant sync reads. Without a list Odoo returns every product.product
+                // field (~175 KB per product, the image at five sizes), and each one must then match the
+                // response class exactly — one Odoo-side type change (e.g. "tracking" = false) failed the
+                // whole product's variants.
+                fields = new[] { "id", "display_name", "active", "default_code", "barcode", "lst_price",
+                    "qty_available", "product_template_attribute_value_ids", "image_variant_1920" },
+                domain = new object[]
+                {
+                    new object[] { "product_tmpl_id", "=", productId },
+                    new object[] { "id", ">", variants.LastOrDefault()?.Id ?? 0 }
+                },
+                limit = pageSize,
+                order = "id"
+            });
 
-        var json = JsonSerializer.Serialize(bodyObj, _jsonOptions);
-        var response = await SendRequestAsync(endpoint, json);
-        var content = await response.Content.ReadAsStringAsync();
+            variants.AddRange(page);
 
-        if (!response.IsSuccessStatusCode)
-            throw new OdooApiException(ParseOdooError(content) ?? $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}");
-
-        return JsonSerializer.Deserialize<List<ProductVariantResponse>>(content, _jsonOptions)
-            ?? new List<ProductVariantResponse>();
+            if (page.Count < pageSize)
+                return variants;
+        }
     }
 
     /// <summary>
@@ -839,7 +839,7 @@ public class OdooApiService : IOdooApiService
         ("product.template (eStore fields)", "product.template", new[] { "read" },
             new[] { "estore_ids", "estore_department_ids", "estore_sync_revision", "estore_style_code", "estore_print_name" }),
         ("product.product", "product.product", new[] { "read" }, new[] { "default_code", "barcode", "lst_price",
-            "qty_available", "free_qty", "product_template_attribute_value_ids", "image_variant_1920", "image_1920" }),
+            "qty_available", "free_qty", "product_template_attribute_value_ids", "image_variant_1920" }),
         ("product.template.attribute.line", "product.template.attribute.line", new[] { "read" }, Array.Empty<string>()),
         ("product.template.attribute.value", "product.template.attribute.value", new[] { "read" }, Array.Empty<string>()),
         ("product.attribute", "product.attribute", new[] { "read" }, Array.Empty<string>()),
