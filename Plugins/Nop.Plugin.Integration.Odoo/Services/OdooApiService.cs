@@ -350,6 +350,10 @@ public class OdooApiService : IOdooApiService
         return ReadRecordPage<OdooProductResponse>(content);
     }
 
+    /// <inheritdoc/>
+    public Task<List<OdooTaxResponse>> GetTaxesAsync() =>
+        CallAsync<List<OdooTaxResponse>>("account.tax", "search_read", new { domain = Array.Empty<object>(), fields = TaxFields });
+
     /// <summary>
     /// Retrieves a list of product variants for the specified product template asynchronously.
     /// </summary>
@@ -812,9 +816,14 @@ public class OdooApiService : IOdooApiService
         "id", "name", "display_name", "default_code", "is_published", "active", "sale_ok", "type",
         "categ_id", "weight", "barcode", "create_date", "write_date",
         "description_sale", "description", "description_ecommerce", "website_description", "website_published",
-        "list_price", "compare_list_price", "image_1920",
+        "list_price", "compare_list_price", "taxes_id", "image_1920",
         "attribute_line_ids", "product_variant_count", "product_variant_ids"
     };
+
+    /// <summary>
+    /// The account.tax fields the product sync reads to turn Odoo's prices into nop's.
+    /// </summary>
+    internal static readonly string[] TaxFields = { "id", "name", "amount", "amount_type", "price_include" };
 
     /// <summary>
     /// What the API user needs, per model: the operations the plugin runs on it and the fields it names.
@@ -834,6 +843,7 @@ public class OdooApiService : IOdooApiService
         ("product.template.attribute.line", "product.template.attribute.line", new[] { "read" }, Array.Empty<string>()),
         ("product.template.attribute.value", "product.template.attribute.value", new[] { "read" }, Array.Empty<string>()),
         ("product.attribute", "product.attribute", new[] { "read" }, Array.Empty<string>()),
+        ("account.tax", "account.tax", new[] { "read" }, TaxFields),
         ("product.pricelist.item", "product.pricelist.item", new[] { "read" }, Array.Empty<string>()),
         ("res.company", "res.company", new[] { "read" }, Array.Empty<string>())
     };

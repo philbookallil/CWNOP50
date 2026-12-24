@@ -45,6 +45,12 @@ public interface IOdooApiService
     /// </summary>
     Task<OdooRecordPage<OdooProductResponse>> FetchProductsAsync(int limit = 100, int offset = 0);
 
+    /// <summary>
+    /// The active taxes the API user can read (<c>account.tax</c>), with their rate and whether a product's price
+    /// already includes them. Read-only.
+    /// </summary>
+    Task<List<OdooTaxResponse>> GetTaxesAsync();
+
     Task<List<ProductVariantResponse>> GetProductVariantsAsync(int productId, int limit = 100, int offset = 0);
     Task<List<ProductTemplateAttributeLineResponse>> GetProductTemplateAttributeLinesAsync(int productId);
     Task<List<ProductTemplateAttributeValueResponse>> GetProductTemplateAttributeValuesAsync(int productId);

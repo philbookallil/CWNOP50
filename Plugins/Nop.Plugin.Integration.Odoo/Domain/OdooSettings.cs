@@ -72,6 +72,12 @@ public class OdooSettings : ISettings
     public int PrintNameChoiceProductAttributeId { get; set; }
 
     /// <summary>
+    /// The nop tax category the product sync gives a product Odoo charges sales tax on. nop must charge Odoo's rate for
+    /// it, or the product is not synced. 0 = none chosen, and no taxed product is synced.
+    /// </summary>
+    public int ProductTaxCategoryId { get; set; }
+
+    /// <summary>
     /// Whether Odoo takes orders to destinations other than the branch itself (the eStore addon's destinations, from
     /// <c>cityweb_estore</c> 20.0.4.0.0), as an admin says. On, such orders are sent with their destinations without
     /// asking Odoo for its contract version; off, they wait until Odoo reports contract version 2. Off until saved.

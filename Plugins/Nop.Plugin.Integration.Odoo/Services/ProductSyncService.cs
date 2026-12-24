@@ -38,6 +38,7 @@ public class ProductSyncService : IProductSyncService
     private readonly IGenericAttributeService _genericAttributeService;
     private readonly IRepository<Product> _productRepository;
     private readonly IProductAttributeParser _productAttributeParser;
+    private readonly IOdooProductTaxService _productTaxService;
     private readonly OdooSettings _settings;
 
     /// <summary>
@@ -62,6 +63,16 @@ public class ProductSyncService : IProductSyncService
     /// The ids of the active Odoo stores, loaded at the start of each run.
     /// </summary>
     private HashSet<int> _activeOdooStoreIds = new();
+
+    /// <summary>
+    /// What gives each product its tax, read from Odoo and nop at the start of each run.
+    /// </summary>
+    private OdooProductTaxRules _taxRules;
+
+    /// <summary>
+    /// The products of the run that have no sales tax in Odoo, for the line that names them in the log.
+    /// </summary>
+    private readonly List<string> _untaxedProductNames = new();
 
     /// <summary>
     /// The product attribute that carries Odoo's print name (<see cref="OdooSettings.PrintNameProductAttributeId"/>),
@@ -93,9 +104,14 @@ public class ProductSyncService : IProductSyncService
 
     /// <summary>
     /// Generic-attribute key storing the product's last synced Odoo change marker
-    /// (<c>estore_sync_revision|write_date</c>, see <see cref="GetSyncMarker"/>).
+    /// (<c>estore_sync_revision|write_date|tax</c>, see <see cref="GetSyncMarker"/>).
     /// </summary>
     private const string OdooProductSyncMarkerAttribute = "Odoo.ProductSyncMarker";
+
+    /// <summary>
+    /// The marker of a product whose sync has started and not finished: it matches no product, so the next run syncs it again.
+    /// </summary>
+    private const string UnfinishedSyncMarker = "unfinished";
 
     /// <summary>
     /// Generic-attribute key storing a fingerprint of the Odoo main image last seen for a product,
@@ -123,6 +139,7 @@ public class ProductSyncService : IProductSyncService
         IGenericAttributeService genericAttributeService,
         IRepository<Product> productRepository,
         IProductAttributeParser productAttributeParser,
+        IOdooProductTaxService productTaxService,
         OdooSettings settings)
     {
         _productService = productService;
@@ -141,6 +158,7 @@ public class ProductSyncService : IProductSyncService
         _genericAttributeService = genericAttributeService;
         _productRepository = productRepository;
         _productAttributeParser = productAttributeParser;
+        _productTaxService = productTaxService;
         _settings = settings;
     }
     #endregion
@@ -367,11 +385,23 @@ public class ProductSyncService : IProductSyncService
             if (!IsOnActiveStore(odooProduct.StoreIds, _activeOdooStoreIds))
                 return await UnpublishProductOnNoStoreAsync(logEventId, existingProduct, odooProduct);
 
+            // No price is written without knowing its tax: the product stays as it is, and is tried again on every run
+            var (tax, taxProblem) = _taxRules.Resolve(odooProduct.TaxesId, odooProduct.Type);
+            if (taxProblem != null)
+            {
+                await _odooLog.ErrorAsync($"Product '{odooProduct.Name}' (SKU {odooSku}) not synced: {taxProblem}",
+                    logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: existingProduct?.Id);
+                return SyncOutcome.Skipped;
+            }
+
+            if (tax.Rate == 0m)
+                _untaxedProductNames.Add(odooProduct.Name);
+
             if (existingProduct != null)
             {
-                // Incremental: skip only when BOTH the revision and write_date match the last sync.
+                // Incremental: skip only when the revision, the write_date and the tax all match the last sync.
                 var storedMarker = await _genericAttributeService.GetAttributeAsync<string>(existingProduct, OdooProductSyncMarkerAttribute);
-                var currentMarker = GetSyncMarker(odooProduct);
+                var currentMarker = GetSyncMarker(odooProduct, tax);
                 if (!string.IsNullOrEmpty(storedMarker) && string.Equals(storedMarker, currentMarker, StringComparison.Ordinal))
                 {
                     // A product synced before the variant id was recorded gets it without a full resync.
@@ -379,14 +409,17 @@ public class ProductSyncService : IProductSyncService
 
                     // The print-name attribute also follows the plugin's setting, which can change while the product
                     // does not. This path runs it on every sync, so a failure (logged) is simply tried again.
-                    var printName = await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct);
+                    var printName = await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct, tax);
 
-                    // Odoo decides what is published and what is shipped (its product type), so a product changed in
-                    // NOP follows Odoo again without a full resync.
+                    // Odoo decides what is published, what is shipped (its product type) and what is taxed, so a product
+                    // changed in NOP follows Odoo again without a full resync.
                     var shipped = IsShipped(odooProduct.Type);
-                    if (!existingProduct.Published || existingProduct.IsShipEnabled != shipped)
+                    var taxChanged = tax.ApplyTo(existingProduct);
+                    if (!existingProduct.Published || existingProduct.IsShipEnabled != shipped || taxChanged)
                     {
                         var changes = new List<string>();
+                        if (taxChanged)
+                            changes.Add(tax.Rate == 0m ? "marked as tax exempt: it has no sales tax in Odoo" : "given its tax category again");
                         if (!existingProduct.Published)
                             changes.Add("published again: it is on an active Odoo store");
                         if (existingProduct.IsShipEnabled != shipped)
@@ -414,19 +447,25 @@ public class ProductSyncService : IProductSyncService
 
                 await _odooLog.InformationAsync($"Product with SKU {odooSku} already exists (ID: {existingProduct.Id}). Updating.",
                     logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: existingProduct.Id);
-                await UpdateExistingProduct(logEventId, existingProduct, odooProduct);
+                // No marker that can match until every step is done: a sync that stops halfway is done again on the next run,
+                // even when the tax settings are by then the ones the old marker was saved with. The old marker is overwritten,
+                // not deleted: outside a web request nop keeps the product's attributes as first read, so a marker saved after
+                // a delete in the same run would update a row that is gone
+                if (!string.IsNullOrEmpty(storedMarker))
+                    await _genericAttributeService.SaveAttributeAsync(existingProduct, OdooProductSyncMarkerAttribute, UnfinishedSyncMarker);
+                await UpdateExistingProduct(logEventId, existingProduct, odooProduct, tax);
                 await SaveSingleVariantIdAsync(existingProduct, odooProduct);
                 await CheckMainImageOnUpdateAsync(logEventId, existingProduct, odooProduct);
-                var attributesSynced = await SyncAttributesAndVariants(logEventId, existingProduct, odooProduct);
-                var printNameSynced = (await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct)).Succeeded;
+                var attributesSynced = await SyncAttributesAndVariants(logEventId, existingProduct, odooProduct, tax);
+                var printNameSynced = (await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct, tax)).Succeeded;
                 await SyncProductCategory(logEventId, existingProduct, odooProduct);
-                await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, attributesSynced && printNameSynced);
+                await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, tax, attributesSynced && printNameSynced);
 
                 return SyncOutcome.Updated;
             }
 
             // Create new product
-            var product = MapOdooToNopProduct(odooProduct, odooSku);
+            var product = MapOdooToNopProduct(odooProduct, odooSku, tax);
             await _productService.InsertProductAsync(product);
             _productIdByOdooLink[product.ManufacturerPartNumber] = product.Id;
 
@@ -443,14 +482,14 @@ public class ProductSyncService : IProductSyncService
             await SaveSingleVariantIdAsync(product, odooProduct);
 
             // Sync attributes and variants, then the print-name attribute
-            var attributesCreated = await SyncAttributesAndVariants(logEventId, product, odooProduct);
-            var printNameCreated = (await SyncPrintNameAttributeAsync(logEventId, product, odooProduct)).Succeeded;
+            var attributesCreated = await SyncAttributesAndVariants(logEventId, product, odooProduct, tax);
+            var printNameCreated = (await SyncPrintNameAttributeAsync(logEventId, product, odooProduct, tax)).Succeeded;
 
             // Sync category
             await SyncProductCategory(logEventId, product, odooProduct);
 
             // Sync store mapping (estore_ids) and department ACL (estore_department_ids)
-            await SyncVisibilityAndMarkSyncedAsync(logEventId, product, odooProduct, attributesCreated && printNameCreated);
+            await SyncVisibilityAndMarkSyncedAsync(logEventId, product, odooProduct, tax, attributesCreated && printNameCreated);
 
             return SyncOutcome.Created;
         }
@@ -469,17 +508,17 @@ public class ProductSyncService : IProductSyncService
     /// <summary>
     /// Applies the product's store visibility and department ACL, then records it as synced — but
     /// only when both resolved completely and the attributes/variants step completed
-    /// (<paramref name="attributesSynced"/>). Otherwise the marker is left as it was, so the product is
+    /// (<paramref name="attributesSynced"/>). Otherwise no matching marker is saved, so it is
     /// re-processed on the next run (it stays restricted meanwhile; both visibility steps fail closed).
     /// </summary>
     private async Task SyncVisibilityAndMarkSyncedAsync(int logEventId, Product product, OdooProductResponse odooProduct,
-        bool attributesSynced)
+        OdooProductTax tax, bool attributesSynced)
     {
         var storesResolved = await SyncProductStoreMappingAsync(logEventId, product, odooProduct);
         var departmentsResolved = await SyncProductDepartmentsAsync(logEventId, product, odooProduct);
 
         if (storesResolved && departmentsResolved && attributesSynced)
-            await SaveProductSyncMarkerAsync(product, odooProduct);
+            await SaveProductSyncMarkerAsync(product, odooProduct, tax);
     }
 
     /// <summary>
@@ -642,19 +681,20 @@ public class ProductSyncService : IProductSyncService
     }
 
     /// <summary>
-    /// The change marker for an Odoo template: <c>estore_sync_revision|write_date</c>. What bumps the
+    /// The change marker for an Odoo template: <c>estore_sync_revision|write_date|tax</c>. What bumps the
     /// revision is configured in Odoo and not guaranteed to cover every edit; write_date is maintained
-    /// by the ORM on every write, so the pair only matches when neither has moved.
+    /// by the ORM on every write, so the pair only matches when neither has moved. A tax's rate, whether prices
+    /// include it, and nop's own tax settings change without touching the product, so the tax is part of the marker.
     /// </summary>
-    private static string GetSyncMarker(OdooProductResponse odooProduct) =>
-        $"{odooProduct.SyncRevision}|{odooProduct.WriteDate}";
+    internal static string GetSyncMarker(OdooProductResponse odooProduct, OdooProductTax tax) =>
+        $"{odooProduct.SyncRevision}|{odooProduct.WriteDate}|{tax.Marker}";
 
     /// <summary>
     /// Records the product's change marker as a generic attribute, so an unchanged product can be
     /// skipped on the next sync.
     /// </summary>
-    private Task SaveProductSyncMarkerAsync(Product product, OdooProductResponse odooProduct) =>
-        _genericAttributeService.SaveAttributeAsync(product, OdooProductSyncMarkerAttribute, GetSyncMarker(odooProduct));
+    private Task SaveProductSyncMarkerAsync(Product product, OdooProductResponse odooProduct, OdooProductTax tax) =>
+        _genericAttributeService.SaveAttributeAsync(product, OdooProductSyncMarkerAttribute, GetSyncMarker(odooProduct, tax));
 
     /// <summary>
     /// Records the Odoo variant of a template with exactly one variant, which an order line needs: such a
@@ -785,14 +825,14 @@ public class ProductSyncService : IProductSyncService
 
     #region Product mapping
 
-    private Product MapOdooToNopProduct(OdooProductResponse odooProduct, string odooSku)
+    private Product MapOdooToNopProduct(OdooProductResponse odooProduct, string odooSku, OdooProductTax tax)
     {
         var product = new Product
         {
             Name = (odooProduct.DisplayName?.Trim() ?? odooProduct.Name ?? "Unknown Product"),
             Sku = odooSku,
-            Price = odooProduct.ListPrice > 0 ? (decimal)odooProduct.ListPrice : decimal.Zero,
-            OldPrice = odooProduct.CompareListPrice > 0 ? (decimal)odooProduct.CompareListPrice : 0m,
+            Price = odooProduct.ListPrice > 0 ? tax.ToNopPrice(odooProduct.ListPrice) : decimal.Zero,
+            OldPrice = odooProduct.CompareListPrice > 0 ? tax.ToNopPrice(odooProduct.CompareListPrice) : 0m,
             ShortDescription = !string.IsNullOrWhiteSpace(odooProduct.DescriptionSale)
                 ? odooProduct.DescriptionSale : string.Empty,
             FullDescription = !string.IsNullOrWhiteSpace(odooProduct.Description)
@@ -826,11 +866,12 @@ public class ProductSyncService : IProductSyncService
         };
         product.MarkAsNewStartDateTimeUtc = product.CreatedOnUtc;
         product.MarkAsNewEndDateTimeUtc = product.CreatedOnUtc.AddMonths(1);
+        tax.ApplyTo(product);
 
         return product;
     }
 
-    private async Task UpdateExistingProduct(int logEventId, Product product, OdooProductResponse odooProduct)
+    private async Task UpdateExistingProduct(int logEventId, Product product, OdooProductResponse odooProduct, OdooProductTax tax)
     {
         // Keep the Odoo link and code current: re-links a product matched by SKU, restores a link
         // cleared or edited in NOP, and follows a default_code change made in Odoo.
@@ -839,8 +880,9 @@ public class ProductSyncService : IProductSyncService
         _productIdByOdooLink[product.ManufacturerPartNumber] = product.Id;
 
         product.Name = odooProduct.DisplayName?.Trim() ?? odooProduct.Name ?? product.Name;
-        product.Price = odooProduct.ListPrice > 0 ? (decimal)odooProduct.ListPrice : product.Price;
-        product.OldPrice = odooProduct.CompareListPrice > 0 ? (decimal)odooProduct.CompareListPrice : product.OldPrice;
+        product.Price = odooProduct.ListPrice > 0 ? tax.ToNopPrice(odooProduct.ListPrice) : product.Price;
+        product.OldPrice = odooProduct.CompareListPrice > 0 ? tax.ToNopPrice(odooProduct.CompareListPrice) : product.OldPrice;
+        tax.ApplyTo(product);
         product.ShortDescription = !string.IsNullOrWhiteSpace(odooProduct.DescriptionSale)
             ? odooProduct.DescriptionSale : product.ShortDescription;
         product.FullDescription = !string.IsNullOrWhiteSpace(odooProduct.WebsiteDescription)
@@ -878,15 +920,16 @@ public class ProductSyncService : IProductSyncService
     ///   ProductAttributeValue → values under a mapping (e.g. "Red", "Blue")
     ///   ProductAttributeCombination → a specific variant with AttributesXml
     /// </summary>
-    /// <returns>False when the step failed as a whole (the error is logged); the product must then not
-    /// be recorded as synced, or the next run would skip it as unchanged and its attributes and
-    /// variants would never be created.</returns>
-    private async Task<bool> SyncAttributesAndVariants(int logEventId, Product nopProduct, OdooProductResponse odooProduct)
+    /// <returns>False when the step failed as a whole, or for one of the variants (the error is logged); the product
+    /// must then not be recorded as synced, or the next run would skip it as unchanged and what failed would never be
+    /// created, or would keep a price from before the product's tax was known.</returns>
+    private async Task<bool> SyncAttributesAndVariants(int logEventId, Product nopProduct, OdooProductResponse odooProduct, OdooProductTax tax)
     {
         if (odooProduct.ProductVariantCount <= 0 && (odooProduct.AttributeLineIds == null || !odooProduct.AttributeLineIds.Any()))
         {
             await _odooLog.InformationAsync($"_____No attributes or variants for product {nopProduct.Name}",
                 logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: nopProduct.Id);
+            await ClearPricesOfMissingVariantsAsync(logEventId, nopProduct, []);
             return true;
         }
 
@@ -901,6 +944,7 @@ public class ProductSyncService : IProductSyncService
             {
                 await _odooLog.InformationAsync($"_____No attribute lines found for product {odooProduct.Id}",
                     logEventId, entityType: "Product", odooEntityId: odooProduct.Id);
+                await ClearPricesOfMissingVariantsAsync(logEventId, nopProduct, []);
                 return true;
             }
 
@@ -945,7 +989,7 @@ public class ProductSyncService : IProductSyncService
 
                     foreach (var odooValue in lineValues)
                     {
-                        var nopValue = await FindOrCreateAttributeValueAsync(nopMapping.Id, odooValue);
+                        var nopValue = await FindOrCreateAttributeValueAsync(nopMapping.Id, odooValue, tax);
                         attrValueLookup[odooValue.Id] = nopValue.Id;
                     }
                 }
@@ -997,7 +1041,7 @@ public class ProductSyncService : IProductSyncService
             if (odooProduct.ProductVariantCount > 0)
             {
                 var variants = await _odooApiService.GetProductVariantsAsync(odooProduct.Id);
-                await SyncProductVariantsAsync(logEventId, nopProduct, variants, templateAttrValues, attributeMappingLookup, attrValueLookup);
+                return await SyncProductVariantsAsync(logEventId, nopProduct, variants, templateAttrValues, attributeMappingLookup, attrValueLookup, tax);
             }
 
             return true;
@@ -1111,25 +1155,36 @@ public class ProductSyncService : IProductSyncService
     }
 
     /// <summary>
-    /// Finds an existing attribute value under a mapping, or creates one.
+    /// Finds an existing attribute value under a mapping, or creates one. Its price adjustment is the extra Odoo
+    /// charges for the value, so an existing value follows it too.
     /// </summary>
     private async Task<ProductAttributeValue> FindOrCreateAttributeValueAsync(
-        int mappingId, ProductTemplateAttributeValueResponse odooValue)
+        int mappingId, ProductTemplateAttributeValueResponse odooValue, OdooProductTax tax)
     {
         var valueName = odooValue.Name ?? odooValue.DisplayName ?? "Unknown";
+        var priceAdjustment = tax.ToNopPrice(odooValue.PriceExtra);
 
         var existingValues = await _productAttributeService.GetProductAttributeValuesAsync(mappingId);
         var existing = existingValues.FirstOrDefault(v =>
             string.Equals(v.Name, valueName, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
+        {
+            if (existing.PriceAdjustment != priceAdjustment || existing.PriceAdjustmentUsePercentage)
+            {
+                existing.PriceAdjustment = priceAdjustment;
+                existing.PriceAdjustmentUsePercentage = false;
+                await _productAttributeService.UpdateProductAttributeValueAsync(existing);
+            }
+
             return existing;
+        }
 
         var nopValue = new ProductAttributeValue
         {
             ProductAttributeMappingId = mappingId,
             Name = valueName,
             ColorSquaresRgb = !string.IsNullOrWhiteSpace(odooValue.HtmlColor) ? odooValue.HtmlColor : null,
-            PriceAdjustment = (decimal)odooValue.PriceExtra,
+            PriceAdjustment = priceAdjustment,
             WeightAdjustment = 0,
             IsPreSelected = false,
             DisplayOrder = 0,
@@ -1291,11 +1346,12 @@ public class ProductSyncService : IProductSyncService
     /// <param name="choice">The product's checkbox mapping; null when it has none</param>
     /// <param name="text">The product's print name text box; null when it has none</param>
     /// <param name="mappings">The product's mappings, as read before this step</param>
+    /// <param name="tax">The product's tax, for the checkbox's price</param>
     /// <returns>The checkbox, its value, and whether anything changed. A null checkbox when the template has no value
     /// of Odoo's print-name attribute (logged; nothing is changed and the product is retried)</returns>
     private async Task<(ProductAttributeMapping Choice, ProductAttributeValue Value, bool Changed)> SyncPrintNameChoiceAsync(int logEventId,
         Product product, OdooProductResponse odooProduct, ProductAttributeMapping choice, ProductAttributeMapping text,
-        IList<ProductAttributeMapping> mappings)
+        IList<ProductAttributeMapping> mappings, OdooProductTax tax)
     {
         var odooValue = FindPrintNameValue(await _odooApiService.GetProductTemplateAttributeValuesAsync(odooProduct.Id), _odooPrintNameAttributeIds);
         if (odooValue == null)
@@ -1327,8 +1383,7 @@ public class ProductSyncService : IProductSyncService
         }
 
         var name = odooValue.Name ?? odooValue.DisplayName ?? "Add Name";
-        // nop keeps a price adjustment to four decimals; more would read as a change on every run
-        var price = Math.Round((decimal)odooValue.PriceExtra, 4);
+        var price = tax.ToNopPrice(odooValue.PriceExtra);
 
         // The checkbox has exactly one value: the one the customer ticks to add a name
         var values = (await _productAttributeService.GetProductAttributeValuesAsync(choice.Id)).ToList();
@@ -1383,7 +1438,7 @@ public class ProductSyncService : IProductSyncService
     /// <returns>Whether the step completed (false: the error is logged, and the product must not be recorded as
     /// synced), and whether it changed the product's mappings or specifications.</returns>
     private async Task<(bool Succeeded, bool Changed)> SyncPrintNameAttributeAsync(int logEventId, Product product,
-        OdooProductResponse odooProduct)
+        OdooProductResponse odooProduct, OdooProductTax tax)
     {
         if (_printNameAttributeId <= 0)
             return (true, false);
@@ -1465,7 +1520,7 @@ public class ProductSyncService : IProductSyncService
             string conditionXml = null;
             if (shape.Choice)
             {
-                var (syncedChoice, choiceValue, choiceChanged) = await SyncPrintNameChoiceAsync(logEventId, product, odooProduct, choice, text, mappings);
+                var (syncedChoice, choiceValue, choiceChanged) = await SyncPrintNameChoiceAsync(logEventId, product, odooProduct, choice, text, mappings, tax);
                 if (syncedChoice == null)
                     return (false, changed);
 
@@ -1525,15 +1580,23 @@ public class ProductSyncService : IProductSyncService
 
     #region Variant sync
 
-    private async Task SyncProductVariantsAsync(int logEventId,
+    /// <summary>
+    /// Creates or updates a combination for each Odoo variant, and clears the price of the ones Odoo did not return.
+    /// </summary>
+    /// <returns>False when a variant could not be saved, so that the product is synced again on the next run. A variant
+    /// whose attributes have no match in nop does not count: trying again would not change that.</returns>
+    private async Task<bool> SyncProductVariantsAsync(int logEventId,
         Product parentProduct,
         List<ProductVariantResponse> variants,
         List<ProductTemplateAttributeValueResponse> templateAttrValues,
         Dictionary<int, int> attributeMappingLookup,
-        Dictionary<int, int> attrValueLookup)
+        Dictionary<int, int> attrValueLookup,
+        OdooProductTax tax)
     {
         var synced = 0;
         var failed = 0;
+        var allSaved = true;
+        var returnedIds = new HashSet<int>();
 
         // The product's combinations, loaded once; copied because the service may return a cached list.
         var existingCombinations = (await _productAttributeService.GetAllProductAttributeCombinationsAsync(parentProduct.Id)).ToList();
@@ -1556,7 +1619,8 @@ public class ProductSyncService : IProductSyncService
                 if (existingCombination != null)
                 {
                     // Update existing combination
-                    UpdateExistingCombination(existingCombination, variant);
+                    returnedIds.Add(existingCombination.Id);
+                    UpdateExistingCombination(existingCombination, variant, tax);
                     await _productAttributeService.UpdateProductAttributeCombinationAsync(existingCombination);
                     synced++;
                     continue;
@@ -1583,13 +1647,14 @@ public class ProductSyncService : IProductSyncService
                     AllowOutOfStockOrders = true,
                     ManufacturerPartNumber = OdooLink(variant.Id),
                     Gtin = !string.IsNullOrWhiteSpace(variant.Barcode) ? variant.Barcode : string.Empty,
-                    OverriddenPrice = variant.LstPrice > 0 ? (decimal)variant.LstPrice : null,
+                    OverriddenPrice = variant.LstPrice > 0 ? tax.ToNopPrice(variant.LstPrice) : null,
                     MinStockQuantity = 0,
                     NotifyAdminForQuantityBelow = 1,
                 };
 
                 await _productAttributeService.InsertProductAttributeCombinationAsync(combination);
                 existingCombinations.Add(combination);
+                returnedIds.Add(combination.Id);
                 await _odooLog.InformationAsync($"_____Created variant combination: {variant.DisplayName} (SKU: {combination.Sku})",
                     logEventId, entityType: "Variant", odooEntityId: variant.Id, nopEntityId: combination.Id);
 
@@ -1604,11 +1669,44 @@ public class ProductSyncService : IProductSyncService
                 await _odooLog.WarningAsync($"_____Failed to sync variant {variant.Id}: {ex.Message}",
                     logEventId, fullMessage: ex.ToString(), entityType: "Variant", odooEntityId: variant.Id);
                 failed++;
+                allSaved = false;
             }
         }
 
+        await ClearPricesOfMissingVariantsAsync(logEventId, parentProduct, returnedIds);
+
         await _odooLog.InformationAsync($"_____Variant sync for {parentProduct.Name}: {synced} synced, {failed} failed",
             logEventId, entityType: "Product", nopEntityId: parentProduct.Id);
+
+        return allSaved;
+    }
+
+    /// <summary>
+    /// Clears the own price of the combinations made from Odoo variants that Odoo did not return, such as an archived
+    /// size. Nothing updates that price any more, so it could be in another tax basis than the product. Without it nop
+    /// charges the product's price plus the extras of its options, which is how Odoo prices a variant too.
+    /// </summary>
+    /// <param name="logEventId">The run's log event</param>
+    /// <param name="product">The nop product</param>
+    /// <param name="returnedIds">The combinations of the variants Odoo returned</param>
+    private async Task ClearPricesOfMissingVariantsAsync(int logEventId, Product product, HashSet<int> returnedIds)
+    {
+        var missing = (await _productAttributeService.GetAllProductAttributeCombinationsAsync(product.Id))
+            .Where(combination => combination.OverriddenPrice.HasValue
+                && !returnedIds.Contains(combination.Id)
+                && IsLinkedToAnotherVariant(combination, link: null))
+            .ToList();
+
+        foreach (var combination in missing)
+        {
+            combination.OverriddenPrice = null;
+            await _productAttributeService.UpdateProductAttributeCombinationAsync(combination);
+        }
+
+        if (missing.Count > 0)
+            await _odooLog.InformationAsync(
+                $"_____{missing.Count} variant(s) of {product.Name} are no longer in Odoo ({string.Join(", ", missing.Select(c => c.Sku))}): their own price was removed, and they cost the product's price plus the extras of their options.",
+                logEventId, entityType: "Product", nopEntityId: product.Id);
     }
 
     /// <summary>
@@ -1642,7 +1740,7 @@ public class ProductSyncService : IProductSyncService
             && !string.Equals(mpn, link, StringComparison.Ordinal);
     }
 
-    private void UpdateExistingCombination(ProductAttributeCombination combination, ProductVariantResponse variant)
+    private void UpdateExistingCombination(ProductAttributeCombination combination, ProductVariantResponse variant, OdooProductTax tax)
     {
         // Keep the Odoo link and code current (also converts a legacy link to the ODOO_{id} form).
         combination.ManufacturerPartNumber = OdooLink(variant.Id);
@@ -1651,7 +1749,7 @@ public class ProductSyncService : IProductSyncService
 
         combination.StockQuantity = (int)variant.QuantityAvailable;
         combination.Gtin = !string.IsNullOrWhiteSpace(variant.Barcode) ? variant.Barcode : combination.Gtin;
-        combination.OverriddenPrice = variant.LstPrice > 0 ? (decimal)variant.LstPrice : combination.OverriddenPrice;
+        combination.OverriddenPrice = variant.LstPrice > 0 ? tax.ToNopPrice(variant.LstPrice) : combination.OverriddenPrice;
     }
 
     /// <summary>
@@ -1940,6 +2038,11 @@ public class ProductSyncService : IProductSyncService
             .ToHashSet();
         _productIdByOdooLink = await LoadOdooLinkedProductsAsync();
 
+        // Odoo's taxes and nop's tax settings: without them no price can be written, and the run stops here
+        _taxRules = await _productTaxService.LoadRulesAsync(_nopStoreIdByOdooStoreId.Values.Distinct().ToList());
+        await _odooLog.InformationAsync(_taxRules.Description, logEventId, entityType: "ProductSync");
+        _untaxedProductNames.Clear();
+
         // The print-name attribute, checked once per run: one deleted from nop since it was chosen syncs nothing.
         _printNameAttributeId = _settings.PrintNameProductAttributeId;
         if (_printNameAttributeId > 0 && await _productAttributeService.GetProductAttributeByIdAsync(_printNameAttributeId) == null)
@@ -1987,6 +2090,12 @@ public class ProductSyncService : IProductSyncService
             if (page.Count < pageSize)
                 break;
         }
+
+        // Named in the log because a tax the API user may not read looks the same as no tax
+        if (_untaxedProductNames.Count > 0)
+            await _odooLog.InformationAsync(
+                $"{_untaxedProductNames.Count} product(s) have no sales tax in Odoo and are sold without tax: {string.Join(", ", _untaxedProductNames.Take(50))}{(_untaxedProductNames.Count > 50 ? ", ..." : ".")}",
+                logEventId, entityType: "ProductSync");
 
         if (tally.Created + tally.Updated + tally.Skipped == 0)
             await _odooLog.InformationAsync("No active, sellable products found in Odoo to sync.", logEventId, entityType: "ProductSync");

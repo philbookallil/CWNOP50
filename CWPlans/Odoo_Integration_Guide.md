@@ -4,10 +4,10 @@
 `Nop.Plugin.Integration.Odoo` plugin does today, how to watch each sync on both sides, and what the manager's
 order brief (`CWPlans/OdooBriefs/nopcommerce-orders-prompt26Nov26.md`) changes.
 
-**Updated 2026-12-21.** The order send of sections 5 and 6 has since been rebuilt around the addon and tested on
+**Updated 2026-12-23.** The order send of sections 5 and 6 has since been rebuilt around the addon and tested on
 staging. Sections 1, 3 and 8.1 give the current state. Section 5 now describes only the old send, as history. The send
 as built is `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §8, the status shown and the
-shipments recorded from Odoo are §9, and the open items are §7 there.
+shipments recorded from Odoo are §9, GST on synced products is §12, and the open items are §7 there.
 
 The staging instance's address is in `CLAUDE.local.md`, not here: this repository is public (`CLAUDE.md` §0.9). In the
 examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings* page; it is never written into a file.
@@ -31,7 +31,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 | Area | State |
 |---|---|
 | Connection | JSON-2 API, bearer key, already configured on *Odoo › Settings* against the staging instance (the new `cityweb_estore` addon database). Since 2026-12-11 the key is stored protected with Data Protection (P1 closed, reference §10.1) |
-| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). **Since 2026-12-11** the branch sync, and since 2026-12-21 the department sync, saves and counts only real changes (P12, P28). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, the tax basis of Odoo's prices |
+| Stores, departments, products, branches (Odoo → nop) | **Working on the new addon** (run 2026-11-25: 2 stores, 6 departments, 6 products / 37 variants, 7 branches; change, archive and untag tests pass). **Added 2026-11-30:** the print-name text box from `estore_print_name`, without the duplicate "Print Name" specification (6.3), and the branch sync skips the eStore's own delivery addresses (`estore_address_type`, 4.4) and records which branch address it maintains (`Odoo.BranchAddressId`, 7.4a). **Added 2026-12-01:** an optional print name gets an "Add Name" checkbox priced from Odoo's `price_extra` (Q17, 6.3). **Since 2026-12-11** the branch sync, and since 2026-12-21 the department sync, saves and counts only real changes (P12, P28). **Since 2026-12-23** prices are converted to nop's *Prices include tax* and each product gets its tax category (P14, `2026_12_23_DATA_2.6`, reference §12; tested against a stand-in, the staging had expired). **Each site needs its GST set up first** (reference §12.3). Still open: price from the store's pricelist, stock from the store's warehouses, one revision number, hard deletes, P34–P36 |
 | Order send (nop → Odoo) | **Built 2026-12-02 on the addon** (in `2026_12_02_DATA_2.1`). Each nop order is one `estore.store/estore_import_order` call, with its destinations and their kind (A–E, P). Odoo splits the order by branch and destination. States are kept in `Odoo_OrderSend`: Held, Failed, Refused or Sent. Tested on staging: S00139–S00149. Reference §8 |
 | Delivery details at placement (CW.Core) | **Built 2026-11-30.** Each packname destination records where its address came from (branch / packname / packname's account) and the id of the address chosen; each line keeps the packname's PO number. An exchange replacement now ships to the returned packname's own destination. The send decides each destination's kind from these (`PackName_Order_Shipments.md` §3.7) |
 | Order status (Odoo → nop) | **Shown and recorded, built 2026-12-04** (version `2026_12_04_DATA_2.2`, P21 closed). The task reads `estore_order_status` on a schedule and keeps the answer and a progress value (In progress, Shipped, Invoiced, Cancelled). An Odoo card shows it on the admin and customer order pages, a badge on the admin order lists. Each delivery Odoo has done becomes a nop shipment, shipped with nop's "Shipped" e-mail. **Since 2026-12-21** the task marks it delivered, with the "Delivered" e-mail, a set number of days after Odoo shipped it (3), and the "Shipped" e-mail can show the con notes as links (P29, `2026_12_14_DATA_2.4`). Reference §9, §11 |
@@ -39,9 +39,10 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 | Shipping (2026-12-03) | A synced product is shipped unless Odoo's `product.template.type` is `service` (reference §4.7, P20 closed). Its returns open once Odoo's delivery is recorded as a nop shipment (reference §9.3), except on an on-account order while nop's *Return requests for completed orders only* is on (P26) |
 | Contract | The 3 December brief (`CWPlans/OdooBriefs/nopcommerce-orders-prompt_3Dec2026.md`). Staging reports no `contract_version`. The setting *Odoo takes delivery addresses* stands in for it (P17) |
 
-**In short:** the catalogue syncs, the order send and the status back all work against staging. What is left waits mostly
-on answers from the manager, the accountant and the Odoo side: the open items in the reference's §7 (P17–P19, P22–P25, P27 and P30–P33), and
-`Odoo_Open_Questions_For_Manager.md`.
+**In short:** the catalogue syncs, the order send and the status back all worked against the staging instance, which has
+since expired (it lasts one month); the manager is getting a new one. What is left waits mostly on it (P14, P24) and on
+answers from the manager, the accountant and the Odoo side: the open items in the reference's §7 (P14, P17, P19, P22–P24,
+P27, P30, P31, P33 and P34–P36), and `Odoo_Open_Questions_For_Manager.md`.
 
 ---
 
@@ -133,7 +134,7 @@ Section 9.2 has a small PowerShell helper so you can call the API yourself and l
 
 ### 3.1 Where it sits
 
-`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_22_DATA_2.5`. It is CW-owned
+`Plugins/Nop.Plugin.Integration.Odoo`, SystemName `Integration.Odoo`, version `2026_12_23_DATA_2.6`. It is CW-owned
 (`CLAUDE.md` §2) and compiles against the **built CW.Core DLL** (`CLAUDE.md` §10.2 Pattern C, `DependsOnSystemNames:
 CW.Core`). It may call CW.Core services directly: `IBranchService`, `IMultiStoreService`, `ICWOrderService`,
 `IExchangeService`, …. Never install it without CW.Core: the site would not start (lessons #22).
@@ -229,6 +230,7 @@ role with Odoo and writes only what differs; the rest count *Skipped* (reference
 |---|---|
 | `product.template.id` | `Product.ManufacturerPartNumber = ODOO_{id}` |
 | `name`, `default_code`, `list_price`, `description_sale`, `weight`, `barcode`, `categ_id` | name, SKU, price, description, weight, GTIN, category |
+| `taxes_id` → `account.tax` | the tax category, or tax exempt; every price above and below is converted to nop's *Prices include tax*. A product whose rate nop does not charge is not synced (reference §12) |
 | `type` (`consu`, `service`, `combo`) | *Shipping enabled*: on unless the product is a `service` (decided 2026-12-03). The weight no longer decides it |
 | `estore_ids` (stores) | store mappings. **On at least one active store = published; on none = unpublished** (decided 2026-11-25) |
 | `estore_department_ids` | department ACL: none = the whole store sees it; some = only those department roles |
@@ -241,9 +243,10 @@ role with Odoo and writes only what differs; the rest count *Skipped* (reference
 | archived template | unpublished, marker cleared (never deleted) |
 | `standard_price` (cost) | **no longer copied** |
 
-A product is skipped when its `estore_sync_revision` and `write_date` both match its marker (generic attribute
-`Odoo.ProductSyncMarker`). Even then it is published again, and its *Shipping enabled* set back, when either differs
-from what Odoo says, so an admin's change to either does not last (plugin reference §4.7).
+A product is skipped when its `estore_sync_revision`, `write_date` and tax all match its marker (generic attribute
+`Odoo.ProductSyncMarker`; `unfinished` there means its last sync stopped halfway and is done again). Even then it is
+published again, and its *Shipping enabled* and tax category set back, when one differs from what Odoo says, so an
+admin's change to any of them does not last (plugin reference §4.7, §12.2).
 
 **Shipped products and returns.** An order of a shipped product can be returned only once a nop shipment holds its
 units. Since 2026-12-04 each delivery Odoo has done is recorded as a nop shipment at the next status read (plugin
@@ -414,8 +417,8 @@ means Odoo does not have the order: send it again.
   The name box shows, and must be filled in, only when it is ticked; a required print name stays free. CW.Core finds
   the variant without the checkbox and adds its price to the variant's, so the line's price (the `unit_price` the send
   will put in Odoo) includes the extra, and subsidy pays it like the rest of the line (to confirm with the manager).
-  The detail, with the tax basis and the subsidy point still open, is in `References/Odoo_Plugin_Reference.md` §4.6
-  and §7 P14, P16.
+  The detail is in `References/Odoo_Plugin_Reference.md` §4.6; the extra is converted to nop's tax basis like the price
+  (§12), and subsidy pays it (P16).
 - The bulk-order grid sends no print name, so nop refuses a product whose print name is required there (accepted).
   With "Add Name" ticked the card sends the customer to the product page, which has nop's own form for a product that
   takes text.
@@ -648,8 +651,7 @@ accountant), and Q4, Q10, Q11 (their answers still to come). What the send spec 
 - **Price** (Q3, Q17): `unit_price` = `PriceExclTax ÷ Quantity`, as planned. Odoo's pricelist then has no effect on
   eStore orders. An optional print name's `price_extra` is inside that price since the Q17 change (6.3), so the send
   puts it in `unit_price` and adds no separate charge; its spec checks on staging that Odoo does not add `price_extra`
-  on top. Staging prices before tax and the extra is copied unchanged; the production basis is asked (the second batch
-  below; plugin reference §7 P14).
+  on top. The sync converts both from Odoo's own tax setting since 2026-12-23 (plugin reference §12).
 - **Nothing in `note` is invoiced** (Q5, Q6). The exchange fee travels as one line on the exchange-fee product
   (`OdooSettings.ExchangeFeeProductCode`, already a setting; decided 2026-12-01). Odoo is asked to create the product
   and confirm `estore_import_order` accepts a line on it. The shipping travels as the destination's freight fee (Q1).
@@ -674,9 +676,8 @@ last section):
   creating it would need the live integration user to create products, against Q10. Recommended: Odoo creates it once
   (or their import does when it is missing); the eStore's diagnostics check it is there.
 - **GST on the print-name extra:** Odoo says the extra includes GST; staging says the opposite (company
-  `tax_excluded`, 15% tax not included). Asked which basis the live system uses for list price and extra. The product
-  sync copies both unchanged into nop, whose dev site has *Prices include tax* on; once the live basis is known, the
-  sync converts from Odoo's own tax setting.
+  `tax_excluded`, 15% tax not included). Settled 2026-12-14: read Odoo's own tax setting. Built 2026-12-23: the product
+  sync converts both, whichever basis Odoo uses (plugin reference §12).
 - **Addon version:** 20.0.4.0.0 or higher carries PP18c. So the order-send spec can be written against PP18c; the
   missing `contract_version` on staging is asked again (Step 0 table).
 - **Address types:** `branch_extra` (B) and `packname` (C and D) only, by design; A is the branch itself; the kind

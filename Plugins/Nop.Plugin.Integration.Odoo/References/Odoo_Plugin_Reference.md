@@ -29,7 +29,7 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 |---|---|
 | D3 | A store with no URL in Odoo is still created, with empty Url / Hosts. |
 | D4 | Only active stores and departments are created. nop stores are never deleted. |
-| D5 | Incremental: a store or product is skipped only when **both** `x_studio_sync_revision` and `write_date` are unchanged. Stores keep them on the mapping row, products in the `Odoo.ProductSyncMarker` generic attribute (`revision|write_date`). Departments and branches are compared on every run and saved only when something differs (§10.2, §11.1). |
+| D5 | Incremental: a store or product is skipped only when **both** `x_studio_sync_revision` and `write_date` are unchanged. Stores keep them on the mapping row, products in the `Odoo.ProductSyncMarker` generic attribute (`revision|write_date|tax`; the tax part since 2026-12-23, §12.2). Departments and branches are compared on every run and saved only when something differs (§10.2, §11.1). |
 | D6 / O8 | Identity. Stores: `Odoo_StoreMapping` (one-to-one, unique on both columns). Departments: CW.Core's natural key (store, name). Products: `ManufacturerPartNumber = ODOO_{template id}` first, then SKU, never a product linked to another template. Combinations: `ODOO_{product.product id}`, then the 4.9 composite link, then the variant code. Branches: `CardCode` = Odoo partner id. |
 | D8 | A department **is** a role: created through CW.Core (`IMultiStoreService`, `ICustomerOverrideService.SaveDepartmentCustomerRole`), never reimplemented here. |
 | D10 | Products with no store or department still sync. |
@@ -88,8 +88,8 @@ Odoo's `product.template.estore_print_name` says whether the customer may type a
   (`ParsePrintNameRequirement`, case and spaces ignored) is logged and treated as none. nop treats a text box as
   non-combinable, so combinations are not affected. While an *"Add a name" attribute* is set, an `optional` print
   name also gets a priced checkbox, and the text box is shown by it (§4.6); `GetPrintNameShape` decides which.
-- **When it runs.** On create and update, after attributes and variants: a failure keeps the product's marker unsaved,
-  like a failed attribute step, so the next run retries it. On the unchanged (skipped) path it runs every time, because
+- **When it runs.** On create and update, after attributes and variants: after a failure no matching marker is saved,
+  as after a failed attribute step, so the next run retries it. On the unchanged (skipped) path it runs every time, because
   the setting can change while the product does not; a change there makes the product count Updated.
 - **No duplicate specification.** Odoo names its print-name attribute per company in
   `res.company.cp_print_name_attribute_id` (on staging `[9, "Print Name"]`, value "Add Name"). While a print-name
@@ -201,9 +201,8 @@ site against the staging instance on 2026-12-01 (T1–T16, all passed).
 - **Read on every run.** `price_extra` lives on `product.template.attribute.value`; changing it may not move the
   template's revision or `write_date`. The print-name step already runs on the unchanged path, so the value is read
   there too: one read per product with an optional print name per run. A changed price counts the product Updated.
-- **Tax.** On staging the company prices before tax (`res.company.account_price_include = tax_excluded`) and the
-  jacket's 15% tax has `price_include = false`. The sync copies `list_price` into nop unchanged, so `price_extra` goes
-  into the checkbox unchanged as well: both are on the same basis. The production basis is open (§7 P14).
+- **Tax.** `price_extra` is on the same basis as the product's price in Odoo, so it is converted to nop's *Prices include
+  tax* with the product's own tax, like every other price (§12). On staging that is a 15% tax not included in the price.
 - **CW.Core does the charging** (`CLAUDE.md` §13.4). nop puts a checkbox in the variant, so on its own a ticked line
   matches no combination and loses the variant's price, SKU, stock and picture, and the Odoo variant the send names;
   and a combination with its own price (`OverriddenPrice`, Odoo's variant price) takes no option's price adjustment.
@@ -390,6 +389,14 @@ The department sync's changes and the delivered step (§11):
 
 The pages, the real e-mails and the task are covered by the dev-site run of 2026-12-21 (§11.6).
 
+The tax of the prices (§12):
+
+- `OdooProductTaxTests`: the conversion both ways, that Odoo gets back the price it sent (4,286 prices at 10% and 15%, with
+  and without an extra), the marker, and which tax a product has or why it is not synced.
+- `OdooProductTaxServiceTests`: what is read from Odoo and nop, and when a run stops.
+- `ProductSyncTaxTests`: whole product syncs against a fake Odoo. Its stand-in for nop's generic attributes reads a
+  product's rows once per run, as nop does outside a web request (§12.5).
+
 ## 7. Open items
 
 | # | Item |
@@ -411,7 +418,7 @@ The pages, the real e-mails and the task are covered by the dev-site run of 2026
 | P11 | **Closed 2026-11-30: dead code removed** (`CWPlans/Deprecated/Exchange_PrintName_And_Odoo_Prep_Spec.md` part 3). `ProductSyncService.GetMimeTypeFromFilePath`, the unused `visibility` local and the `INopFileProvider` dependency; the test variable `productId` in `SyncOdooProductsAsync` and, with it, `FetchProductsAsync`'s `odooProductId` parameter; `FetchProductsAsync`'s commented-out code and its second `endpoint` assignment; `OdooPartnerResponse.CompanyType`, `Type`, `ParentId`, `ChildIds`, `Ref`, `IsCompany`, `Properties` and the class `OdooPartnerProperty`; the broken doc comments in `OdooApiService` and `IOdooApiService`. In CW.Core, the unused `customer` and `storeId` parameters of `IShoppingCartOverrideService.IsAddressValidForCheckoutAsync` and of `PackNameCheckoutModelFactory.ResolvePackNameAddressIdAsync`. |
 | P12 | **Closed 2026-12-11: the branch sync saves and counts only real changes** (§10.2). Before, every branch was counted *Updated* and saved, with its address, on every run (seen 2026-11-30). A run that changes nothing now reports every branch *Skipped*, with an "is unchanged" line each, and writes nothing. |
 | P13 | **Closed 2026-12-11, no code: the address the sync keeps belongs to Odoo** (§10.3). A branch address the sync created cannot be saved in *CW Admin › Branches › Edit address* until first name, last name, email, postcode and phone are filled in (seen 2026-11-30). The sync owns every field but the names, so the contact is completed in Odoo. |
-| P14 | **Tax basis of Odoo's prices.** Staging prices before tax, and the sync copies `list_price` and `price_extra` into nop unchanged. The manager's relay (2026-12-01) says the extra includes GST, which staging does not show; the production basis is asked (`CWPlans/Odoo_Open_Questions_For_Manager.md`, last section). The two stay on one basis whatever the answer, since Odoo keeps both by the same tax setting. Converting them to nop's *Prices include tax* (on, on the dev site, so nop reads $91.52 and $7.50 as tax-included) is a separate change to the product sync, for when the basis is known. **2026-12-14:** the manager read the question as "live pricing"; asked again as the basis of prices typed into the live Odoo. A new staging database in AUD and the Australian region is coming (Q21), which may settle it. **2026-12-14 (second answer):** settle it on the AUD staging database, and have the sync read the tax setting in Odoo (whether a product's sales tax is included in its price) and convert to nop's basis, instead of assuming one. |
+| P14 | **Built 2026-12-23: the sync converts Odoo's prices to nop's tax basis and sets the product's tax category** (§12). The dev-site run used a stand-in for Odoo, because the staging had expired. **Still open, on the new staging:** 1. *Run Diagnostics* shows `account.tax` allowed; 2. one product sync; 3. one plain and one packname order sent, compared with Odoo's own totals. **Also open, for the AUD database:** a tax that is included in Odoo's price is covered by unit tests only. With it, one question for the Odoo team: the send gives `unit_price` without tax. When Odoo's own tax is "included in price", does their import add the tax to it? If not, the order is short by the GST in Odoo. Nothing in the eStore can settle this. |
 | P15 | **A cart line keeps a removed checkbox** (pre-production, a note). Changing or clearing the *"Add a name" attribute* deletes the old checkbox; a line already in a cart still names it, so it keeps the name and loses the charge. Lines ordered before 2026-12-01 with a typed name have no checkbox: exchanging one now ticks it, so the difference includes the extra. A replacement registered before then keeps its saved options until it is edited. |
 | P16 | **Closed 2026-12-14, no code: subsidy pays the print-name extra.** The $7.50 is part of the line's price, so a packname's subsidy and store credit settle it like the rest of the line. The manager confirmed it, for a dollar-value subsidy too (`CWPlans/Odoo_Open_Questions_For_Manager.md`, "Answers of 14 December"). |
 | P17 | **Staging reports no contract version 2** (checked 2026-12-02, addon `cityweb_estore` 20.0.4.0.1). **Narrowed 2026-12-02** by the setting *Odoo takes delivery addresses* (§8.2): ticked, B, C, D and plain P orders go without the version (dev site: S00145, S00148). What stays open is only that Odoo does not report the version, so the admin has to say when the addon is new enough; once it does, the setting no longer matters. Asked of the Odoo side again 2026-12-01. **2026-12-14:** the Odoo side did not know what the version means; explained again in `CWPlans/Odoo_Open_Questions_For_Manager.md`, "Answers of 14 December (second message)". |
@@ -422,7 +429,7 @@ The pages, the real e-mails and the task are covered by the dev-site run of 2026
 | P22 | **No cancel in Odoo.** The integration user cannot write `sale.order` (manager question Q4, open), so the Orders page lists *To cancel in Odoo* and an admin cancels there by hand (§8.6). **2026-12-14, the manager:** explore Odoo's standard way of cancelling; to ask the Odoo side. **2026-12-14 (Odoo side):** research Odoo 20's standard cancel ourselves; an order already in production may not be cancellable, depending on its state. |
 | P23 | **Orders the old send made** (before `2026_12_02_DATA_2.0`) show as *Not sent*: their records went with `Odoo_OrderMapping`, and the import cannot match the plain sales orders the old send made. On a site the old send ran on, never use *Send all listed* without a *Placed from* date. |
 | P24 | **Still to check on staging:** that Odoo does not add the print-name `price_extra` on top of a line whose `unit_price` already includes it (§4.6); the names of `destinations`, `address`, `shipping` and `packnames` against the Odoo side's current contract document (asked for). A packname pickup is held (§8.2): does any packname store collect in store (manager question)? **2026-12-14:** the print-name extra is confirmed for a required name (in the price); the manager asked what "collect in store" means, explained in `CWPlans/Odoo_Open_Questions_For_Manager.md`, "Answers of 14 December". **2026-12-14 (second answer):** 99% of stores will not offer pickup, so pickup stays off and the packname pickup hold stays; the Odoo side says leave the $7.50 alone and there is no format document, so the field-name check is against the staging answers only. |
-| P25 | **An admin's edit of a packname order's shipping total does not reach Odoo.** nop's order page changes `Order.OrderShippingExclTax` but not the order's `CORE_PN_OrderShipping` rows, and the send reads a packname destination's charge from those rows, so a later send gives Odoo the charges from placement. |
+| P25 | **Closed 2026-12-23, no code: the case cannot happen.** The item said an admin's edit of a packname order's shipping total does not reach Odoo. CW.Core refuses that edit: `PackNameOrderAdminGuardFilter` blocks nop's `EditOrderTotals` and `EditShippingMethod` on a packname order, and its order page draws no *Edit order totals* button. On a plain order the edit is allowed, and the send reads the edited value (`Order.OrderShippingExclTax`). |
 | P26 | **An on-account order never becomes *Complete*, so its returns stay closed** while nop's *Return requests for completed orders only* is on (it is on the dev site). The recorded shipments make its units returnable for CW.Core, but nop completes an order only when it is also *Paid*, and nothing marks an on-account order paid. Asked as Q19 in `CWPlans/Odoo_Open_Questions_For_Manager.md`: either untick the setting (CW.Core already limits returns to shipped units), or mark the order paid when Odoo's invoice is paid, by hand or by reading Odoo's `payment_state: paid` into nop (new work). Seen on the dev site: NOP-5055, *Delivered*, offered nothing to return until the setting was unticked (§9.10). **Closed 2026-12-14, no code:** the manager chose to untick the setting on the packname stores (a go-live step). |
 | P27 | **Can a return transfer appear in `deliveries`?** The status answer carries no transfer type, so nop would record a `done` return (goods coming back) as a shipment. The brief's "one per shipment to the branch" reads as outgoing only; to confirm with the Odoo side, and if returns can appear, to ask for `picking_type_code` so nop records only `outgoing`. Meanwhile the cap (§9.3) keeps the harm small: a return can only add units nop has not shipped yet. Asked as Q20 in `CWPlans/Odoo_Open_Questions_For_Manager.md`. **More pressing since 2026-12-14:** returns are to go into Odoo as Odoo returns (P31), so return transfers will exist; still to ask the Odoo side. **2026-12-14 (Odoo side):** yes, returns will appear among the deliveries; the direction (`picking_type_code`) is needed before returns go into Odoo. |
 | P28 | **Closed 2026-12-21: the department sync saves and counts only real changes** (§11.1). Before, every active department was counted *Updated* and saved, with its role, on every run. A missing or misnamed customer role is still repaired, now on its own. |
@@ -431,6 +438,9 @@ The pages, the real e-mails and the task are covered by the dev-site run of 2026
 | P31 | **Returns and exchanges into Odoo** (manager's answer to Q20, 2026-12-14). A return goes into Odoo through Odoo's own return system; an exchange's replacement ships as a normal delivery, to the same delivery location as other orders. New work on both sides: a method in the addon to take a return, and the send of nop's return cases. Ties in with store credit (Q5: if Odoo holds the store-credit liability, the eStore reports credit used) and with P27. **2026-12-14 (Odoo side):** we research how Odoo 20 handles returns and how the eStore enters them. The order: the eStore confirms the return; then the exchange's order is sent, the return recorded in Odoo, and the returned stock put back in stock or in the reject bin location. |
 | P32 | **Closed 2026-12-21: self-registration with branch, department and optional subsidy** (manager's answer to Q13, 2026-12-14), built in CW.Core (`CWPlans/MultiStore_Management_Reference.md` §8i): every customer who registers on a store with an active branch is linked to one. Not checked: an order from a customer of a child branch reaching Odoo (the dev store is linked to no Odoo store). The request as it stood: A CW.Core feature, not this plugin's: a registration screen offering the store's branches and departments, and, switched on per store, a choice among eligible subsidies, so every registered customer has a branch and their orders can be sent. The 4.1 code is `NOP41/Nop.Plugin.TIG.Base` (`BusinessLogic/Customers/RegisterLogic.cs` `PrepareRegisterModel`, `Models/Customers/TIGRegisterModel.cs`, `Views/Customer/Register.cshtml`, `Views/_Registration.cshtml`). Store self-registration was deleted from 5.00 in phase 8 Part 1. |
 | P33 | **Odoo's own delivered date.** The Odoo side can report a delivered date per delivery (2026-12-14); its name and format are to agree. Proposed: `date_delivered`, in the format of `date_done`. Then a shipment is delivered at that date, and the wait of §11.2 stays only for a delivery with no date. |
+| P34 | **More than 200 variants.** The product sync reads at most 200 variants of a product. Those above are not created in nop, and nothing says so. Few products have that many. Need: read them in pages, or at least log it. (Found 2026-12-23.) |
+| P35 | **A category or main image that could not be saved is not tried again.** `SyncProductCategory` and the main-image step log their error, but the product's marker is still saved. The product stays without its category or image until it changes in Odoo. Need: make the marker wait for both steps, as it does for attributes, stores and departments. (Found 2026-12-23; older than that.) |
+| P36 | **A variant archived in Odoo can still be ordered in nop.** The sync never deletes a combination that Odoo no longer sends, and since 2026-12-23 it only takes its own price away (§12.2). To decide: remove it, or stop its sale by stock. (Found 2026-12-23, read from the code.) |
 
 ## 8. The order send (2026-12-02)
 
@@ -1072,3 +1082,99 @@ delivered-later test run" artifact).
 
 **Not shown:** an order turning *Complete* (the test orders are unpaid), a pickup order (none sent so far), a real
 failure in the step, and a recreated role. The unit tests cover the last three.
+
+## 12. GST on synced products (2026-12-23)
+
+Version `2026_12_23_DATA_2.6`. Spec, with every change: `CWPlans/Deprecated/Odoo_PriceTaxBasis_Spec.md`.
+
+Before this, the sync copied Odoo's price as it was and gave the product no tax category. Odoo's $91.52 before tax was
+shown and charged as $91.52, and Odoo added its tax on top.
+
+### 12.1 What the sync does
+
+1. It reads each product's sales tax (`product.template.taxes_id` → `account.tax`: `amount`, `amount_type`,
+   `price_include`).
+2. It adds the tax to every price, or takes it out, when Odoo and nop's *Prices include tax* differ. Every price is the
+   product's price and old price, each variant's price, each option's extra and the print-name extra.
+3. It gives the product the category of *Tax category of taxed products* (*Odoo › Settings*). A product with no sales tax
+   in Odoo, or a 0% one, is marked tax exempt instead.
+
+**No matching tax, no sync.** nop takes the tax out of a price with its own rate, so it must charge the same rate as Odoo.
+When it does not, the product stays as it is in nop, a new one is not created, and the log has one line that says why. It
+is tried again at every sync.
+
+| The product is not synced when | |
+|---|---|
+| No category is chosen | "no nop tax category is chosen for taxed products" |
+| The rates differ | "is 15%, but nop charges 0% for the tax category 'GST'" |
+| Its Odoo tax is not one percentage | two sales taxes, a fixed amount or a group of taxes |
+| It is a combo | Odoo keeps the tax on its parts |
+
+Two cases stop the whole run before anything is written: Odoo's taxes cannot be read, and the linked stores differ in
+*Prices include tax* (a nop product has one price for every store).
+
+### 12.2 Rules behind it
+
+- **Which nop rate:** the active tax provider's rate for the category, once per linked store, at the store's default tax
+  address.
+- **Four decimals, not cents.** The jacket is 105.248 in the database, and nop shows and charges $105.25. Rounding here
+  would round the price and an extra separately, and Odoo could get a cent more or less.
+- **The marker carries the tax,** so a new rate, or a switch in Odoo or nop, converts the product at the next sync.
+- **A tax category changed by hand in nop is put back,** as *Published* and *Shipping enabled* are.
+- **An option's extra follows Odoo** on every full sync; before, it was written only when the option was created.
+- **A sync that stops halfway is done again.** The marker is `unfinished` from the start of an update until everything
+  succeeded, each variant included.
+- **A variant that Odoo no longer sends loses its own price.** Nothing would convert it. nop then charges the product's
+  price plus its options' extras. It can still be ordered (P36).
+- **Products without tax are named in one line of the log.** A tax the API user may not read looks the same as none.
+- **The order send did not change.** It sends `PriceExclTax`, which nop can now work out.
+
+The code: `OdooProductTaxService` reads the taxes and nop's rates once per run, `OdooProductTaxRules` decides a product's
+tax or the reason not to sync it, and `OdooProductTax` converts a price.
+
+### 12.3 To do on each site before the first sync
+
+After the update **no taxed product syncs** until this is done.
+
+1. *Configuration › Tax categories*: add "GST".
+2. *Configuration › Tax providers*: give it Odoo's rate (10%), as a **fixed rate**. Rates by country are checked at one
+   address only, the default tax address, while the checkout uses the customer's own. If a site needs them, set *Tax based
+   on* to the default address, and give that address its country.
+3. *Tax settings*: *Tax display type* on "Including tax" (a new nop site has "Excluding tax"), and *Prices include tax* the
+   same in every linked store. If shipping carries GST, choose the category as its tax category too. nop refuses to save
+   this page for all stores until the default tax address has a postcode.
+4. *Odoo › Settings*: choose "GST" as *Tax category of taxed products*. *Run Diagnostics*: `account.tax` must be allowed.
+5. Run the product sync and read its log, the line of products without tax included.
+
+### 12.4 Limits
+
+- **An exact exchange of something sold before this change** keeps its old price, which had no GST in it, and nop now takes
+  GST out of it. It concerns test orders only.
+- **Several units** can differ by a cent: nop works from the shown price, Odoo from the price before tax.
+- **Not part of it:** the tax of shipping, payment fees and exchange fees (P19), tier prices and other prices typed in nop.
+- **A packname order with a discount** can show too little GST: `CWPlans/Subsidy_PackName_Open_Items.md` 4.27.
+
+### 12.5 Traps
+
+- **Outside a web request, a generic attribute that was deleted cannot be saved again in the same scope.** nop keeps an
+  entity's attributes as first read. The event that clears that copy looks for it in the root container, not in the sync's
+  scope. So a save after a delete updates a row that is gone, with no error. A new row is not seen either: saving a new key
+  twice makes two rows. Overwrite a value, never delete it and save it again; save a new key once.
+- **Outside a web request, nop builds a plugin once** and keeps its settings until the site restarts. The tax check
+  therefore builds the tax provider in its own scope, not through nop's plugin manager.
+
+### 12.6 The dev-site run of 2026-12-23
+
+The staging had expired, so a small stand-in on the dev computer answered for Odoo: the eight products as last read, with a
+15% tax not included in the price. All 12 steps passed (tracker: the "Odoo GST test run" artifact).
+
+- **T0–T3:** the setting, the diagnostics, and eight clear errors without a category and with the wrong rate; no price
+  changed.
+- **T4–T6:** eight products and 47 variants went up by exactly 15% (jacket $105.25); a repeat skipped all eight; a tax
+  category changed by hand came back. T5 failed at first (the marker was lost, §12.5) and passed after the fix.
+- **T7–T9:** stores that differ stopped the run; prices followed *Prices include tax* both ways while the shop showed
+  $105.25; a change of the provider's rates was seen without a restart.
+- **T10–T11:** a plain order of one jacket (6084: $105.25, of which $13.73 GST) and a packname order of two (6085: the subsidy
+  paid $210.50) sent 91.52 per unit.
+
+**Not shown:** anything on Odoo's side (P14).

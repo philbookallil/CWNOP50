@@ -101,6 +101,17 @@ public record ConfigurationModel : BaseNopModel
     public int MarkDeliveredAfterDays { get; init; }
 
     /// <summary>
+    /// The nop tax category of products Odoo charges sales tax on; 0 when none is chosen.
+    /// </summary>
+    [NopResourceDisplayName("Integration.Odoo.Fields.ProductTaxCategoryId")]
+    public int ProductTaxCategoryId { get; init; }
+
+    /// <summary>
+    /// The tax categories to choose from, "None" (0) first.
+    /// </summary>
+    public IList<SelectListItem> AvailableTaxCategories { get; set; } = new List<SelectListItem>();
+
+    /// <summary>
     /// The nop product attribute that carries Odoo's print-name option; 0 when print names are not synced.
     /// </summary>
     [NopResourceDisplayName("Integration.Odoo.Fields.PrintNameProductAttributeId")]

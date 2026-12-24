@@ -232,9 +232,8 @@ test system's USD is only a setup leftover, nothing changes on our side.
 staging system it does not. There the company enters prices before tax (`account_price_include = tax_excluded`) and
 the jacket's 15% sales tax is not included in its price; the $7.50 extra is on that same basis. The eStore copies the
 list price and the extra into nop unchanged, so both must be on the basis nop's prices use (the dev site has *Prices
-include tax* on). *To ask:* "Are product prices — the list price and the print-name extra — entered with GST included
-on the live system? On staging they are entered before tax." *Our recommendation:* once that is known, the product
-sync converts both to nop's basis from Odoo's own tax setting rather than assuming one; until then nothing changes.
+include tax* on). **Built 2026-12-23:** the product sync reads Odoo's own tax setting and converts both, whichever basis
+Odoo uses, so the question no longer needs an answer.
 
 **Addon version.** *Odoo's answer:* the addon will be 20.0.4.0.0 or higher and contains PP18c, already on their test
 system and on staging. **Open:** on staging (20.0.4.0.0, checked 30 November) `estore_order_status` for an unknown
@@ -342,7 +341,7 @@ first sync is run again.
 prices in NOP. We sync products and pricing over from Odoo." **Still open; to explain:** we meant the live Odoo system,
 not live pricing. The question is whether the prices typed into Odoo include GST. On the test system they are before
 GST, and the eStore shows prices including GST, so the sync must know which basis Odoo uses (reference P14). The new
-staging database may settle it.
+staging database may settle it. **Built 2026-12-23** (see "GST basis" in the section below).
 
 **The format version in every status answer.** *Answer:* not sure. **Still open:** a question for the Odoo team, not
 the manager.
@@ -374,8 +373,10 @@ needs nothing more unless a store asks for pickup.
 **GST basis of Odoo's prices.** *Answer:* determine it with the new AUD staging database; the eStore should also read
 the setting in Odoo that says how prices are held, and price accordingly. **Settled as a direction:** the product sync
 reads Odoo's tax setting (whether a product's sales tax is included in its price) instead of assuming a basis, and
-converts to nop's *Prices include tax* when they differ. To build once the AUD staging database is available
-(reference P14).
+converts to nop's *Prices include tax* when they differ. **Built 2026-12-23** (reference §12). A product also gets its GST
+category, and is synced only when the eStore charges the same rate as Odoo, so the customer is never billed GST twice.
+**On each site,** the GST rate is set up in the eStore before the first sync (reference §12.3). **Still to do** on the new
+staging: one sync and two orders, compared with Odoo's totals (reference P14).
 
 **Store credit.** *Answer:* yes, correct (it stays in the eStore; if returns into Odoo create an Odoo credit note, the
 eStore tells Odoo when credit is used). **Settled.**
@@ -411,3 +412,7 @@ eStore tells Odoo when credit is used). **Settled.**
     data. It happens only after the eStore has confirmed the return; then the exchange's order is sent, the return is
     recorded, and the returned stock goes back in stock or to the reject bin. **Open:** a research and design task on
     our side (reference P31).
+11. **New, 2026-12-23: a tax that is included in Odoo's price.** The eStore sends each line's price without tax. When the
+    product's tax in Odoo is set as "included in price", does your import add the tax to the price we send? If it does
+    not, the sales order is short by the GST. *Our recommendation:* the import treats our `unit_price` as before tax
+    always, whatever the tax's own setting (reference P14).

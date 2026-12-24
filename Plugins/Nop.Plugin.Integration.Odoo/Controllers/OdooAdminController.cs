@@ -17,6 +17,7 @@ using Nop.Services.Messages;
 using Nop.Services.Orders;
 using Nop.Services.Security;
 using Nop.Services.Stores;
+using Nop.Services.Tax;
 using Nop.Web.Framework;
 using Nop.Web.Framework.Controllers;
 using Nop.Web.Framework.Models.Extensions;
@@ -44,6 +45,9 @@ public class OdooAdminController : BasePluginController
     /// <summary>The "None" entry of the print name attribute's list</summary>
     protected const string PrintNameNoneResource = "Integration.Odoo.Fields.PrintNameProductAttributeId.None";
 
+    /// <summary>The "None" entry of the tax category list</summary>
+    protected const string TaxCategoryNoneResource = "Integration.Odoo.Fields.ProductTaxCategoryId.None";
+
     /// <summary>The "None" entry of the "add a name" checkbox attribute's list</summary>
     protected const string PrintNameChoiceNoneResource = "Integration.Odoo.Fields.PrintNameChoiceProductAttributeId.None";
 
@@ -61,6 +65,7 @@ public class OdooAdminController : BasePluginController
     protected readonly IOdooOrderStatusModelFactory _orderStatusModelFactory;
     protected readonly IWorkContext _workContext;
     protected readonly IOdooApiKeyProtector _apiKeyProtector;
+    protected readonly ITaxCategoryService _taxCategoryService;
 
     /// <summary>The most orders one request for list badges may ask about</summary>
     protected const int OrderBadgeLimit = 500;
@@ -83,12 +88,14 @@ public class OdooAdminController : BasePluginController
         IOrderService orderService,
         IOdooOrderStatusModelFactory orderStatusModelFactory,
         IWorkContext workContext,
-        IOdooApiKeyProtector apiKeyProtector)
+        IOdooApiKeyProtector apiKeyProtector,
+        ITaxCategoryService taxCategoryService)
     {
         _orderService = orderService;
         _orderStatusModelFactory = orderStatusModelFactory;
         _workContext = workContext;
         _apiKeyProtector = apiKeyProtector;
+        _taxCategoryService = taxCategoryService;
         _settingService = settingService;
         _localizationService = localizationService;
         _notificationService = notificationService;
@@ -161,6 +168,22 @@ public class OdooAdminController : BasePluginController
     }
 
     /// <summary>
+    /// The tax categories the product sync can give taxed products, "None" (0) first.
+    /// </summary>
+    protected async Task<IList<SelectListItem>> PrepareAvailableTaxCategoriesAsync()
+    {
+        var items = new List<SelectListItem>
+        {
+            new() { Text = await _localizationService.GetResourceAsync(TaxCategoryNoneResource), Value = "0" }
+        };
+
+        foreach (var taxCategory in await _taxCategoryService.GetAllTaxCategoriesAsync())
+            items.Add(new SelectListItem { Text = taxCategory.Name, Value = taxCategory.Id.ToString() });
+
+        return items;
+    }
+
+    /// <summary>
     /// The Configure page model from the saved settings, dates in the admin's time zone. The API key itself never
     /// goes to the view.
     /// </summary>
@@ -184,6 +207,8 @@ public class OdooAdminController : BasePluginController
         OdooTakesDestinations = settings.OdooTakesDestinations,
         CourierTrackingUrls = settings.CourierTrackingUrls,
         MarkDeliveredAfterDays = settings.MarkDeliveredAfterDays,
+        ProductTaxCategoryId = settings.ProductTaxCategoryId,
+        AvailableTaxCategories = await PrepareAvailableTaxCategoriesAsync(),
         PrintNameProductAttributeId = settings.PrintNameProductAttributeId,
         PrintNameChoiceProductAttributeId = settings.PrintNameChoiceProductAttributeId,
         AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource),
@@ -299,7 +324,8 @@ public class OdooAdminController : BasePluginController
 
         if (!ModelState.IsValid)
         {
-            // The attribute lists are not posted back; without them the dropdowns would come back empty
+            // The lists are not posted back; without them the dropdowns would come back empty
+            model.AvailableTaxCategories = await PrepareAvailableTaxCategoriesAsync();
             model.AvailableProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameNoneResource);
             model.AvailableChoiceProductAttributes = await PrepareAvailableProductAttributesAsync(PrintNameChoiceNoneResource);
 
@@ -333,6 +359,7 @@ public class OdooAdminController : BasePluginController
         settings.SendOrdersFromUtc = model.SendOrdersFrom.HasValue
             ? _dateTimeHelper.ConvertToUtcTime(model.SendOrdersFrom.Value, await _dateTimeHelper.GetCurrentTimeZoneAsync())
             : model.SendOrdersAutomatically ? DateTime.UtcNow : null;
+        settings.ProductTaxCategoryId = Math.Max(model.ProductTaxCategoryId, 0);
         settings.PrintNameProductAttributeId = Math.Max(model.PrintNameProductAttributeId, 0);
         settings.PrintNameChoiceProductAttributeId = Math.Max(model.PrintNameChoiceProductAttributeId, 0);
         settings.CourierTrackingUrls = string.Join(Environment.NewLine, (model.CourierTrackingUrls ?? string.Empty)

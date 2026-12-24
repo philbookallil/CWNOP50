@@ -22,6 +22,9 @@ public class NopStartup : INopStartup
         services.AddScoped<IOdooApiService, OdooApiService>();
         services.AddScoped<IOdooApiKeyProtector, OdooApiKeyProtector>();
 
+        // Odoo's taxes and nop's tax settings, which turn Odoo's prices into nop's
+        services.AddScoped<IOdooProductTaxService, OdooProductTaxService>();
+
         // Register ProductSyncService with required NopCommerce services
         services.AddScoped<IProductSyncService, ProductSyncService>();
 
