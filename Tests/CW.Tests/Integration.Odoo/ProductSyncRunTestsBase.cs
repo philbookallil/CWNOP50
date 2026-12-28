@@ -53,9 +53,20 @@ public abstract class ProductSyncRunTestsBase
     protected bool _variantsFail;
     protected List<(byte[] Image, bool Validate)> _savedImages = null!;
     protected Dictionary<string, string> _urls = null!;
+    protected List<ProductTemplateAttributeValueResponse> _options = null!;
+    protected List<ProductAttributeCombinationPicture> _combinationPictures = null!;
+    protected List<ProductAttributeValuePicture> _valuePictures = null!;
+    protected List<string> _pictureNames = null!;
+    protected bool _combinationPicturesFail;
+    protected int _failingCombinationId;
+    protected bool _mainPictureFails;
+    protected bool _valuePicturesFail;
 
     /// <summary>What nop makes of an image it has checked, such as a smaller copy</summary>
     protected static readonly byte[] CheckedImage = [9, 9];
+
+    /// <summary>An image nop cannot read</summary>
+    protected static readonly byte[] SvgImage = [0x3C, 0x73, 0x76, 0x67];
 
     [SetUp]
     public void SetUp()
@@ -85,6 +96,18 @@ public abstract class ProductSyncRunTestsBase
         _variantsFail = false;
         _savedImages = new();
         _urls = new();
+        _combinationPictures = new();
+        _valuePictures = new();
+        _pictureNames = new();
+        _combinationPicturesFail = false;
+        _failingCombinationId = 0;
+        _mainPictureFails = false;
+        _valuePicturesFail = false;
+        _options =
+        [
+            new ProductTemplateAttributeValueResponse { Id = 92, Name = "XXL", PriceExtra = 5, PtavActive = true, Attribute = new Many2One { Id = 9, Name = "Size" } },
+            new ProductTemplateAttributeValueResponse { Id = 97, Name = "Add Name", PriceExtra = 7.5, PtavActive = true, Attribute = new Many2One { Id = 11, Name = "Print name" } }
+        ];
         _jacket = new OdooProductResponse
         {
             Id = 42, Name = "Summit Jacket", DisplayName = "Summit Jacket", Active = true, SaleOk = true, Type = "consu",
@@ -121,15 +144,14 @@ public abstract class ProductSyncRunTestsBase
         odoo.Setup(o => o.FetchArchivedProductsAsync(It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(new OdooRecordPage<OdooProductResponse>([], []));
         odoo.Setup(o => o.GetProductTemplateAttributeLinesAsync(42))
-            .ReturnsAsync([new ProductTemplateAttributeLineResponse { Id = 5, Attribute = new Many2One { Id = 9, Name = "Size" } }]);
+            .ReturnsAsync(() => OptionsThatMakeVariants().Select(o => new ProductTemplateAttributeLineResponse { Id = o.Id - 4, Attribute = o }).ToList());
         odoo.Setup(o => o.GetProductTemplateAttributeValuesAsync(42))
-            .ReturnsAsync(
-            [
-                new ProductTemplateAttributeValueResponse { Id = 92, Name = "XXL", PriceExtra = 5, PtavActive = true, Attribute = new Many2One { Id = 9, Name = "Size" } },
-                new ProductTemplateAttributeValueResponse { Id = 97, Name = "Add Name", PriceExtra = 7.5, PtavActive = true, Attribute = new Many2One { Id = 11, Name = "Print name" } }
-            ]);
+            .ReturnsAsync(() => _options);
         odoo.Setup(o => o.GetProductAttributesAsync(42))
-            .ReturnsAsync([new ProductAttributeResponse { Id = 9, Name = "Size", CreateVariant = "always", DisplayType = "select", Visibility = "visible", AttributeLineIds = [5] }]);
+            .ReturnsAsync(() => OptionsThatMakeVariants().Select(o => new ProductAttributeResponse
+            {
+                Id = o.Id, Name = o.Name, CreateVariant = "always", DisplayType = "select", Visibility = "visible", AttributeLineIds = [o.Id - 4]
+            }).ToList());
         odoo.Setup(o => o.GetPrintNameAttributeIdsAsync()).ReturnsAsync([11]);
         odoo.Setup(o => o.GetProductAttributesAsync(0)).ReturnsAsync([new ProductAttributeResponse { Id = 11, Name = "Print name" }]);
         odoo.Setup(o => o.GetProductVariantsAsync(42)).Returns(() => _variantsFail
@@ -153,16 +175,17 @@ public abstract class ProductSyncRunTestsBase
 
         var pictures = new Mock<IPictureService>();
         pictures.Setup(p => p.ValidatePictureAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>()))
-            .Returns((byte[] _, string _, string _) => _imageUnreadable
+            .Returns((byte[] image, string _, string _) => _imageUnreadable || image.SequenceEqual(SvgImage)
                 ? Task.FromException<byte[]>(new NopException("Cannot decode picture binary"))
                 : Task.FromResult(CheckedImage));
         pictures.Setup(p => p.InsertPictureAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), true, It.IsAny<bool>()))
-            .Returns((byte[] image, string _, string _, string _, string _, bool _, bool validate) =>
+            .Returns((byte[] image, string _, string _, string alt, string _, bool _, bool validate) =>
             {
-                if (_picturesFail)
+                if (_picturesFail || (_mainPictureFails && alt == _jacket.Name))
                     return Task.FromException<Picture>(new IOException("the disk is full"));
 
                 _savedImages.Add((image, validate));
+                _pictureNames.Add(alt);
                 return Task.FromResult(new Picture { Id = 70 + _savedImages.Count });
             });
 
@@ -190,6 +213,8 @@ public abstract class ProductSyncRunTestsBase
         var attributes = new Mock<IProductAttributeService>();
         attributes.Setup(a => a.GetAllProductAttributesAsync("Size", 0, It.IsAny<int>()))
             .ReturnsAsync(new PagedList<ProductAttribute>([new ProductAttribute { Id = 100, Name = "Size" }], 0, 10));
+        attributes.Setup(a => a.GetAllProductAttributesAsync("Color", 0, It.IsAny<int>()))
+            .ReturnsAsync(new PagedList<ProductAttribute>([new ProductAttribute { Id = 101, Name = "Color" }], 0, 10));
         attributes.Setup(a => a.GetProductAttributeByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => new ProductAttribute { Id = id });
         attributes.Setup(a => a.GetProductAttributeMappingsByProductIdAsync(1052)).ReturnsAsync(() => _mappings.ToList());
         attributes.Setup(a => a.InsertProductAttributeMappingAsync(It.IsAny<ProductAttributeMapping>()))
@@ -202,7 +227,53 @@ public abstract class ProductSyncRunTestsBase
             .Returns(() => _combinationsFail ? Task.FromException(new InvalidOperationException("deadlock")) : Task.CompletedTask);
         attributes.Setup(a => a.GetAllProductAttributeCombinationsAsync(1052)).ReturnsAsync(() => _combinations.ToList());
         attributes.Setup(a => a.InsertProductAttributeCombinationAsync(It.IsAny<ProductAttributeCombination>()))
-            .Callback<ProductAttributeCombination>(_combinations.Add);
+            .Callback<ProductAttributeCombination>(c => { c.Id = 400 + _combinations.Count; _combinations.Add(c); });
+
+        // nop answers only the pictures that are in the product's gallery, in the gallery's order
+        IEnumerable<ProductPicture> Gallery() => _pictures.OrderBy(p => p.DisplayOrder).ThenBy(p => p.PictureId);
+        bool Fails(ProductAttributeCombinationPicture picture) => _combinationPicturesFail || picture.ProductAttributeCombinationId == _failingCombinationId;
+        attributes.Setup(a => a.GetProductAttributeCombinationPicturesAsync(It.IsAny<int>())).ReturnsAsync((int id) => Gallery()
+            .SelectMany(g => _combinationPictures.Where(p => p.ProductAttributeCombinationId == id && p.PictureId == g.PictureId)).ToList());
+        attributes.Setup(a => a.InsertProductAttributeCombinationPictureAsync(It.IsAny<ProductAttributeCombinationPicture>()))
+            .Returns((ProductAttributeCombinationPicture picture) =>
+            {
+                if (Fails(picture))
+                    return Task.FromException(new InvalidOperationException("deadlock"));
+
+                picture.Id = 500 + _combinationPictures.Count;
+                _combinationPictures.Add(picture);
+                return Task.CompletedTask;
+            });
+        attributes.Setup(a => a.UpdateProductAttributeCombinationPictureAsync(It.IsAny<ProductAttributeCombinationPicture>()))
+            .Returns((ProductAttributeCombinationPicture picture) =>
+            {
+                if (Fails(picture))
+                    return Task.FromException(new InvalidOperationException("deadlock"));
+
+                _combinationPictures[_combinationPictures.FindIndex(p => p.Id == picture.Id)] = picture;
+                return Task.CompletedTask;
+            });
+        attributes.Setup(a => a.GetProductAttributeValuePicturesAsync(It.IsAny<int>())).ReturnsAsync((int id) => Gallery()
+            .SelectMany(g => _valuePictures.Where(p => p.ProductAttributeValueId == id && p.PictureId == g.PictureId)).ToList());
+        attributes.Setup(a => a.InsertProductAttributeValuePictureAsync(It.IsAny<ProductAttributeValuePicture>()))
+            .Returns((ProductAttributeValuePicture picture) =>
+            {
+                if (_valuePicturesFail)
+                    return Task.FromException(new InvalidOperationException("deadlock"));
+
+                picture.Id = 600 + _valuePictures.Count;
+                _valuePictures.Add(picture);
+                return Task.CompletedTask;
+            });
+        attributes.Setup(a => a.UpdateProductAttributeValuePictureAsync(It.IsAny<ProductAttributeValuePicture>()))
+            .Returns((ProductAttributeValuePicture picture) =>
+            {
+                if (_valuePicturesFail)
+                    return Task.FromException(new InvalidOperationException("deadlock"));
+
+                _valuePictures[_valuePictures.FindIndex(p => p.Id == picture.Id)] = picture;
+                return Task.CompletedTask;
+            });
 
         // nop's attributes as a background sync sees them: the rows of a product are read once per run, and rows the run
         // adds or deletes do not change that copy
@@ -264,6 +335,10 @@ public abstract class ProductSyncRunTestsBase
             storeMap.Object, Mock.Of<IMultiStoreService>(), Mock.Of<IAclOverrideService>(), generic.Object, repository.Object, parser.Object,
             taxes.Object, _settings).SyncOdooProductsAsync(1);
     }
+
+    /// <summary>The product's options, without the print name, which makes no variants</summary>
+    private IEnumerable<Many2One> OptionsThatMakeVariants() =>
+        _options.Select(o => o.Attribute).Where(o => o.Name != "Print name").DistinctBy(o => o.Id);
 
     private void SetUpUrls<T>(Mock<IUrlRecordService> urls) where T : BaseEntity, ISlugSupported
     {

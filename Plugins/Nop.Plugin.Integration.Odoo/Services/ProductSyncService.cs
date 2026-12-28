@@ -115,10 +115,9 @@ public class ProductSyncService : IProductSyncService
     private const string UnfinishedSyncMarker = "unfinished";
 
     /// <summary>
-    /// Generic-attribute key storing a fingerprint of the Odoo main image last seen for a product,
-    /// see <see cref="GetImageFingerprint"/>.
+    /// Generic-attribute key storing what the sync knows of a product's main image, see <see cref="MainImageRecord"/>.
     /// </summary>
-    private const string OdooImageFingerprintAttribute = "Odoo.MainImageFingerprint";
+    private const string OdooMainImageAttribute = "Odoo.MainImageFingerprint";
 
     #endregion
 
@@ -457,12 +456,12 @@ public class ProductSyncService : IProductSyncService
                 await UpdateExistingProduct(logEventId, existingProduct, odooProduct, tax);
                 var urlSynced = await EnsureUrlAsync(logEventId, existingProduct, existingProduct.Name);
                 await SaveSingleVariantIdAsync(existingProduct, odooProduct);
-                var imageSynced = await CheckMainImageOnUpdateAsync(logEventId, existingProduct, odooProduct);
-                var attributesSynced = await SyncAttributesAndVariants(logEventId, existingProduct, odooProduct, tax);
+                var mainImage = await CheckMainImageOnUpdateAsync(logEventId, existingProduct, odooProduct);
+                var attributesSynced = await SyncAttributesAndVariants(logEventId, existingProduct, odooProduct, tax, mainImage);
                 var printNameSynced = (await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct, tax)).Succeeded;
                 var categorySynced = await SyncProductCategoryAsync(logEventId, existingProduct, odooProduct);
                 await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, tax,
-                    urlSynced && imageSynced && attributesSynced && printNameSynced && categorySynced);
+                    urlSynced && mainImage != null && attributesSynced && printNameSynced && categorySynced);
 
                 return SyncOutcome.Updated;
             }
@@ -477,13 +476,13 @@ public class ProductSyncService : IProductSyncService
                 logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
 
             // Sync main image
-            var imageCreated = string.IsNullOrWhiteSpace(odooProduct.Image1920)
-                || await SyncProductMainImageAsync(logEventId, product, odooProduct);
-            await _genericAttributeService.SaveAttributeAsync(product, OdooImageFingerprintAttribute, GetImageFingerprint(odooProduct));
+            var createdMainImage = new MainImageRecord { LastSeen = GetImageFingerprint(odooProduct.Image1920) };
+            var imageCreated = await SyncProductMainImageAsync(logEventId, product, odooProduct, createdMainImage);
+            await _genericAttributeService.SaveAttributeAsync(product, OdooMainImageAttribute, createdMainImage.ToString());
             await SaveSingleVariantIdAsync(product, odooProduct);
 
             // Sync attributes and variants, then the print-name attribute
-            var attributesCreated = await SyncAttributesAndVariants(logEventId, product, odooProduct, tax);
+            var attributesCreated = await SyncAttributesAndVariants(logEventId, product, odooProduct, tax, imageCreated ? createdMainImage : null);
             var printNameCreated = (await SyncPrintNameAttributeAsync(logEventId, product, odooProduct, tax)).Succeeded;
 
             // Sync category
@@ -936,7 +935,7 @@ public class ProductSyncService : IProductSyncService
     #region Attribute and variant sync
 
     /// <summary>
-    /// Orchestrates attribute creation and variant sync for a product.
+    /// Orchestrates attribute creation, variant sync and the variants' pictures for a product.
     /// 
     /// Odoo structure:
     ///   product.template → has attribute_line_ids (ProductTemplateAttributeLine)
@@ -950,10 +949,13 @@ public class ProductSyncService : IProductSyncService
     ///   ProductAttributeValue → values under a mapping (e.g. "Red", "Blue")
     ///   ProductAttributeCombination → a specific variant with AttributesXml
     /// </summary>
-    /// <returns>False when the step failed as a whole, or for one of the variants (the error is logged); the product
+    /// <param name="mainImage">What is known of the product's main image; null when it could not be saved: the variants' pictures
+    /// then wait for the next run, because the first picture in the gallery is the product's main one</param>
+    /// <returns>False when the step failed as a whole, for one of the variants or for their pictures (the error is logged); the product
     /// must then not be recorded as synced, or the next run would skip it as unchanged and what failed would never be
     /// created, or would keep a price from before the product's tax was known.</returns>
-    private async Task<bool> SyncAttributesAndVariants(int logEventId, Product nopProduct, OdooProductResponse odooProduct, OdooProductTax tax)
+    private async Task<bool> SyncAttributesAndVariants(int logEventId, Product nopProduct, OdooProductResponse odooProduct, OdooProductTax tax,
+        MainImageRecord mainImage)
     {
         if (odooProduct.ProductVariantCount <= 0 && (odooProduct.AttributeLineIds == null || !odooProduct.AttributeLineIds.Any()))
         {
@@ -1071,7 +1073,12 @@ public class ProductSyncService : IProductSyncService
             if (odooProduct.ProductVariantCount > 0)
             {
                 var variants = await _odooApiService.GetProductVariantsAsync(odooProduct.Id);
-                return await SyncProductVariantsAsync(logEventId, nopProduct, variants, templateAttrValues, attributeMappingLookup, attrValueLookup, tax);
+                var variantsSynced = await SyncProductVariantsAsync(logEventId, nopProduct, variants, templateAttrValues, attributeMappingLookup, attrValueLookup, tax);
+
+                // Step 4: Give the variants their pictures
+                return mainImage != null
+                    && await SyncVariantPicturesAsync(logEventId, nopProduct, odooProduct, mainImage, variants, templateAttrValues, attrValueLookup)
+                    && variantsSynced;
             }
 
             return true;
@@ -1688,10 +1695,6 @@ public class ProductSyncService : IProductSyncService
                 await _odooLog.InformationAsync($"_____Created variant combination: {variant.DisplayName} (SKU: {combination.Sku})",
                     logEventId, entityType: "Variant", odooEntityId: variant.Id, nopEntityId: combination.Id);
 
-                // Sync variant image
-                if (!string.IsNullOrWhiteSpace(variant.ImageVariant1920))
-                    await SyncVariantImageAsync(logEventId, variant, combination);
-
                 synced++;
             }
             catch (Exception ex)
@@ -1865,68 +1868,136 @@ public class ProductSyncService : IProductSyncService
     #region Image sync
 
     /// <summary>
-    /// A fingerprint of the Odoo template's main image ("none" when it has none), stored when the
-    /// product is synced so a later change in Odoo can be detected without keeping the image itself.
+    /// What the sync knows of a product's main image, stored with the product: the image last seen in Odoo, and which nop
+    /// picture shows each main image Odoo has had. nop owns the pictures after the first one, so the gallery alone does not tell
+    /// which of them came from Odoo's main image.
     /// </summary>
-    private static string GetImageFingerprint(OdooProductResponse odooProduct) =>
-        string.IsNullOrWhiteSpace(odooProduct.Image1920)
-            ? "none"
-            : Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(odooProduct.Image1920)));
+    private sealed class MainImageRecord
+    {
+        /// <summary>The fingerprint of the main image Odoo had when the product was last synced</summary>
+        public string LastSeen { get; set; }
+
+        /// <summary>The nop picture of each main image, by its fingerprint; 0 for an image that has none</summary>
+        public Dictionary<string, int> Pictures { get; } = new();
+
+        /// <summary>Reads the stored text; null when nothing is stored</summary>
+        public static MainImageRecord Parse(string stored)
+        {
+            if (string.IsNullOrEmpty(stored))
+                return null;
+
+            var parts = stored.Split('|');
+            var record = new MainImageRecord { LastSeen = parts[0] };
+            foreach (var picture in parts.Skip(1).Select(part => part.Split(':')))
+                record.Pictures[picture[0]] = int.Parse(picture[1]);
+
+            return record;
+        }
+
+        /// <summary>The text to store</summary>
+        public override string ToString() =>
+            string.Join('|', Pictures.Select(picture => $"{picture.Key}:{picture.Value}").Prepend(LastSeen));
+    }
+
+    /// <summary>
+    /// A variant of a nop product and the pictures it shows.
+    /// </summary>
+    private sealed class VariantPictures
+    {
+        public int CombinationId { get; init; }
+
+        /// <summary>The variant in Odoo; null when it is not active there, or was added in nop</summary>
+        public ProductVariantResponse Variant { get; init; }
+
+        /// <summary>The fingerprint of the image the variant shows in Odoo: its own, else the product's main one</summary>
+        public string Image { get; init; }
+
+        /// <summary>The variant's pictures that are in the product's gallery; nop shows the first</summary>
+        public List<ProductAttributeCombinationPicture> Links { get; init; }
+
+        /// <summary>The picture nop shows for the variant, this run's change included; 0 for none</summary>
+        public int PictureId { get; set; }
+    }
+
+    /// <summary>What <see cref="GetImageFingerprint"/> answers for no image</summary>
+    private const string NoImage = "none";
+
+    /// <summary>
+    /// A fingerprint of an Odoo image, stored so that the image can be recognised later without keeping it.
+    /// </summary>
+    private static string GetImageFingerprint(string base64Image) =>
+        string.IsNullOrWhiteSpace(base64Image)
+            ? NoImage
+            : Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(base64Image)));
 
     /// <summary>
     /// Odoo sets a product's first image; after that NOP owns its images. On update: a product with
     /// no picture yet gets Odoo's image as its first one; otherwise a change to Odoo's main image is
     /// only reported as a warning (once per change) — NOP's pictures are never replaced.
     /// </summary>
-    /// <returns>False when the step failed (logged): the product must then not be recorded as synced.</returns>
-    private async Task<bool> CheckMainImageOnUpdateAsync(int logEventId, Product product, OdooProductResponse odooProduct)
+    /// <returns>What is known of the main image; null when the step failed (logged): the product must then not be recorded as
+    /// synced.</returns>
+    private async Task<MainImageRecord> CheckMainImageOnUpdateAsync(int logEventId, Product product, OdooProductResponse odooProduct)
     {
         try
         {
             var imageSynced = true;
-            var fingerprint = GetImageFingerprint(odooProduct);
+            var fingerprint = GetImageFingerprint(odooProduct.Image1920);
             var pictures = await _productService.GetProductPicturesByProductIdAsync(product.Id);
 
-            if (pictures.Count == 0 && !string.IsNullOrWhiteSpace(odooProduct.Image1920))
-            {
-                imageSynced = await SyncProductMainImageAsync(logEventId, product, odooProduct);
-            }
-            else
-            {
-                // No fingerprint yet (product synced before this check existed): record a baseline, no warning.
-                var recorded = await _genericAttributeService.GetAttributeAsync<string>(product, OdooImageFingerprintAttribute);
-                if (recorded != null && !string.Equals(recorded, fingerprint, StringComparison.Ordinal))
-                    await _odooLog.WarningAsync(
-                        $"Odoo's main image for product '{product.Name}' (ID: {product.Id}) has changed since NOP last saw it. NOP keeps its own images — update the picture manually if the new one is wanted.",
-                        logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
-            }
+            // Nothing stored (product synced before this check existed): record a baseline, no warning.
+            var mainImage = MainImageRecord.Parse(await _genericAttributeService.GetAttributeAsync<string>(product, OdooMainImageAttribute))
+                ?? new MainImageRecord { LastSeen = fingerprint };
 
-            await _genericAttributeService.SaveAttributeAsync(product, OdooImageFingerprintAttribute, fingerprint);
+            // Synced when only the image last seen was stored: the product's first picture is that image
+            if (mainImage.Pictures.Count == 0)
+                mainImage.Pictures[mainImage.LastSeen] = pictures.FirstOrDefault()?.PictureId ?? 0;
 
-            return imageSynced;
+            if (pictures.Count == 0)
+                imageSynced = await SyncProductMainImageAsync(logEventId, product, odooProduct, mainImage);
+            else if (!string.Equals(mainImage.LastSeen, fingerprint, StringComparison.Ordinal))
+                await _odooLog.WarningAsync(
+                    $"Odoo's main image for product '{product.Name}' (ID: {product.Id}) has changed since NOP last saw it. NOP keeps its own images — update the picture manually if the new one is wanted.",
+                    logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+
+            mainImage.LastSeen = fingerprint;
+            await _genericAttributeService.SaveAttributeAsync(product, OdooMainImageAttribute, mainImage.ToString());
+
+            return imageSynced ? mainImage : null;
         }
         catch (Exception ex)
         {
             await _odooLog.WarningAsync($"_____Could not check the main image for product {product.Id}, tried again at the next sync: {ex.Message}",
                 logEventId, fullMessage: ex.ToString(), entityType: "Product", nopEntityId: product.Id);
 
-            return false;
+            return null;
         }
     }
 
     /// <summary>
-    /// Adds Odoo's main image to a product that has no picture.
+    /// Adds Odoo's main image to a product that has no picture, and notes in <paramref name="mainImage"/> which picture it is.
     /// </summary>
     /// <returns>False when the image could not be saved (logged): the product must then not be recorded as synced, so that
-    /// the next run tries again. An image nop cannot read does not count: trying again would not change that.</returns>
-    private async Task<bool> SyncProductMainImageAsync(int logEventId, Product product, OdooProductResponse odooProduct)
+    /// the next run tries again. No image, or one nop cannot read, does not count: trying again would not change that.</returns>
+    private async Task<bool> SyncProductMainImageAsync(int logEventId, Product product, OdooProductResponse odooProduct,
+        MainImageRecord mainImage)
     {
+        var fingerprint = GetImageFingerprint(odooProduct.Image1920);
+        if (fingerprint == NoImage)
+        {
+            mainImage.Pictures[fingerprint] = 0;
+            return true;
+        }
+
         try
         {
             var (image, mimeType) = await ReadImageAsync(logEventId, odooProduct.Image1920,
                 $"Odoo's main image of product '{product.Name}'", "Product", odooProduct.Id, product.Id);
             if (image == null)
+            {
+                mainImage.Pictures[fingerprint] = 0;
                 return true;
+            }
 
             var picture = await InsertPictureAsync(image, mimeType, product.Name);
             await _productService.InsertProductPictureAsync(new ProductPicture
@@ -1935,6 +2006,7 @@ public class ProductSyncService : IProductSyncService
                 PictureId = picture.Id,
                 DisplayOrder = 0
             });
+            mainImage.Pictures[fingerprint] = picture.Id;
             await _odooLog.InformationAsync($"_____Synced main image for product {product.Name} (Picture ID: {picture.Id})",
                 logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
 
@@ -1950,28 +2022,231 @@ public class ProductSyncService : IProductSyncService
     }
 
     /// <summary>
-    /// Adds the own image of an Odoo variant to its new combination.
+    /// Gives every variant without a picture the one it has in Odoo. nop shows a variant's picture only when it is in the
+    /// product's gallery, so each different image is added there once, after the pictures the product has, and the variants
+    /// that share it are linked to the same one. A variant that has a picture keeps it: after the first one nop owns them. Only
+    /// the main picture, which a variant shows while Odoo has no image of its own for it, makes way for that image.
     /// </summary>
-    private async Task SyncVariantImageAsync(int logEventId, ProductVariantResponse variant, ProductAttributeCombination combination)
+    /// <param name="logEventId">The run's log event</param>
+    /// <param name="product">The nop product</param>
+    /// <param name="odooProduct">The Odoo product, for its main image</param>
+    /// <param name="mainImage">What is known of the product's main image</param>
+    /// <param name="variants">The product's variants in Odoo</param>
+    /// <param name="templateAttrValues">The product's options in Odoo</param>
+    /// <param name="attrValueLookup">The nop option of each Odoo option</param>
+    /// <returns>False when a picture could not be saved (logged): the product must then not be recorded as synced</returns>
+    private async Task<bool> SyncVariantPicturesAsync(int logEventId, Product product, OdooProductResponse odooProduct,
+        MainImageRecord mainImage, List<ProductVariantResponse> variants, List<ProductTemplateAttributeValueResponse> templateAttrValues,
+        Dictionary<int, int> attrValueLookup)
     {
+        var mainFingerprint = GetImageFingerprint(odooProduct.Image1920);
+        var activeVariants = variants.Where(variant => variant.Active).ToList();
+
+        // They all look like the product: nop shows its first picture for a variant without one
+        if (activeVariants.All(variant => string.IsNullOrWhiteSpace(variant.ImageVariant1920) || variant.ImageVariant1920 == odooProduct.Image1920))
+            return true;
+
         try
         {
-            var (image, mimeType) = await ReadImageAsync(logEventId, variant.ImageVariant1920,
-                $"Odoo's image of variant '{variant.DisplayName}'", "Variant", variant.Id, combination.Id);
-            if (image == null)
-                return;
-
-            var picture = await InsertPictureAsync(image, mimeType, variant.DisplayName);
-            await _productAttributeService.InsertProductAttributeCombinationPictureAsync(new ProductAttributeCombinationPicture
+            var gallery = (await _productService.GetProductPicturesByProductIdAsync(product.Id)).ToList();
+            var variantByLink = activeVariants.ToDictionary(variant => OdooLink(variant.Id));
+            var shown = new List<VariantPictures>();
+            foreach (var combination in await _productAttributeService.GetAllProductAttributeCombinationsAsync(product.Id))
             {
-                PictureId = picture.Id,
-                ProductAttributeCombinationId = combination.Id
-            });
+                var variant = variantByLink.GetValueOrDefault(combination.ManufacturerPartNumber ?? string.Empty);
+                var links = (await _productAttributeService.GetProductAttributeCombinationPicturesAsync(combination.Id))
+                    .Where(link => gallery.Any(picture => picture.PictureId == link.PictureId))
+                    .ToList();
+                shown.Add(new VariantPictures
+                {
+                    CombinationId = combination.Id,
+                    Variant = variant,
+                    Image = variant == null ? null
+                        : string.IsNullOrWhiteSpace(variant.ImageVariant1920) ? mainFingerprint : GetImageFingerprint(variant.ImageVariant1920),
+                    Links = links,
+                    PictureId = links.FirstOrDefault()?.PictureId ?? 0
+                });
+            }
+
+            // The picture of Odoo's main image. When that one was deleted in nop, the product's first picture took its place,
+            // unless it is the picture of a variant with another image. A main image not seen before has no picture yet.
+            var mainPictureId = mainImage.Pictures.GetValueOrDefault(mainFingerprint);
+            if (mainImage.Pictures.ContainsKey(mainFingerprint) && gallery.All(picture => picture.PictureId != mainPictureId))
+            {
+                mainPictureId = gallery.FirstOrDefault()?.PictureId ?? 0;
+                if (shown.Any(variant => variant.Image != mainFingerprint && variant.Links.Any(link => link.PictureId == mainPictureId)))
+                    mainPictureId = 0;
+            }
+
+            foreach (var variantsOfImage in shown.Where(variant => variant.Variant != null).GroupBy(variant => variant.Image))
+            {
+                var isMainImage = variantsOfImage.Key == mainFingerprint;
+                var toLink = variantsOfImage
+                    .Where(variant => variant.PictureId == 0
+                        || (!isMainImage && IsStandIn(mainImage, variant.Links.Select(link => link.PictureId).ToList(), variant.Image)))
+                    .ToList();
+                if (toLink.Count == 0)
+                    continue;
+
+                var pictureId = isMainImage ? mainPictureId : MostShown(variantsOfImage.Except(toLink));
+
+                // An image that was the product's main one has its picture already
+                if (pictureId == 0 && mainImage.Pictures.TryGetValue(variantsOfImage.Key, out var knownPictureId)
+                    && gallery.Any(picture => picture.PictureId == knownPictureId))
+                    pictureId = knownPictureId;
+
+                var isNewPicture = pictureId == 0 && variantsOfImage.Key != NoImage;
+                if (isNewPicture)
+                    pictureId = await InsertVariantPictureAsync(logEventId, product, odooProduct,
+                        variantsOfImage.Select(variant => variant.Variant).ToList(), isMainImage, templateAttrValues);
+
+                // No image in Odoo, or one nop cannot read
+                if (pictureId == 0)
+                    continue;
+
+                foreach (var variant in toLink)
+                {
+                    var link = new ProductAttributeCombinationPicture
+                    {
+                        Id = variant.Links.FirstOrDefault()?.Id ?? 0,
+                        PictureId = pictureId,
+                        ProductAttributeCombinationId = variant.CombinationId
+                    };
+                    if (link.Id == 0)
+                        await _productAttributeService.InsertProductAttributeCombinationPictureAsync(link);
+                    else
+                        await _productAttributeService.UpdateProductAttributeCombinationPictureAsync(link);
+
+                    variant.PictureId = pictureId;
+                }
+
+                // Into the gallery last: when a link above fails, the next run adds the image again, and a picture that is not in
+                // the gallery is not shown
+                if (isNewPicture)
+                {
+                    var productPicture = new ProductPicture
+                    {
+                        ProductId = product.Id,
+                        PictureId = pictureId,
+                        DisplayOrder = gallery.Count == 0 ? 0 : gallery.Max(picture => picture.DisplayOrder) + 1
+                    };
+                    await _productService.InsertProductPictureAsync(productPicture);
+                    gallery.Add(productPicture);
+                }
+
+                if (isMainImage && mainImage.Pictures.GetValueOrDefault(mainFingerprint) != pictureId)
+                {
+                    mainImage.Pictures[mainFingerprint] = pictureId;
+                    await _genericAttributeService.SaveAttributeAsync(product, OdooMainImageAttribute, mainImage.ToString());
+                }
+
+                await _odooLog.InformationAsync(
+                    $"_____{toLink.Count} variant(s) of {product.Name} got {(isNewPicture ? "a new picture" : "a picture the product has")} (Picture ID: {pictureId})",
+                    logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+            }
+
+            await SyncOptionPicturesAsync(shown, mainImage, templateAttrValues, attrValueLookup, gallery);
+
+            return true;
         }
         catch (Exception ex)
         {
-            await _odooLog.WarningAsync($"_____Failed to sync variant image for variant {variant.Id}: {ex.Message}",
-                logEventId, fullMessage: ex.ToString(), entityType: "Variant", odooEntityId: variant.Id);
+            await _odooLog.WarningAsync($"_____The variants' pictures of product '{product.Name}' (ID: {product.Id}) could not be saved, tried again at the next sync: {ex.Message}",
+                logEventId, fullMessage: ex.ToString(), entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: product.Id);
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether a variant or an option shows the picture of a main image only because Odoo had no image of its own for it: that
+    /// picture is the only one it has, and it holds another image than the one Odoo has now.
+    /// </summary>
+    private static bool IsStandIn(MainImageRecord mainImage, List<int> pictureIds, string image) =>
+        pictureIds.Count == 1
+        && mainImage.Pictures.ContainsValue(pictureIds[0])
+        && mainImage.Pictures.GetValueOrDefault(image) != pictureIds[0];
+
+    /// <summary>
+    /// The picture most of the variants show, the lowest identifier on a draw; 0 when none of them has a picture.
+    /// </summary>
+    private static int MostShown(IEnumerable<VariantPictures> variants) =>
+        variants
+            .Where(variant => variant.PictureId != 0)
+            .GroupBy(variant => variant.PictureId)
+            .OrderByDescending(variantsOfPicture => variantsOfPicture.Count())
+            .ThenBy(variantsOfPicture => variantsOfPicture.Key)
+            .FirstOrDefault()?.Key ?? 0;
+
+    /// <summary>
+    /// Adds the image that some of a product's variants share to nop's pictures, named after the product and the options those
+    /// variants have in common ("Staff Polo, White").
+    /// </summary>
+    /// <returns>The picture's identifier; 0 when nop cannot read the image (logged)</returns>
+    private async Task<int> InsertVariantPictureAsync(int logEventId, Product product, OdooProductResponse odooProduct,
+        List<ProductVariantResponse> variants, bool isMainImage, List<ProductTemplateAttributeValueResponse> templateAttrValues)
+    {
+        var commonOptions = templateAttrValues
+            .Where(value => variants.All(variant => variant.ProductTemplateAttributeValueIds?.Contains(value.Id) == true))
+            .Select(value => value.Name ?? value.DisplayName ?? "Unknown");
+        var name = string.Join(", ", commonOptions.Prepend(product.Name));
+
+        var (image, mimeType) = await ReadImageAsync(logEventId, isMainImage ? odooProduct.Image1920 : variants[0].ImageVariant1920,
+            $"Odoo's image of '{name}'", "Product", odooProduct.Id, product.Id);
+
+        return image == null ? 0 : (await InsertPictureAsync(image, mimeType, name)).Id;
+    }
+
+    /// <summary>
+    /// Gives the values of the option that decides the picture, such as the colour, the picture their variants show, so that the
+    /// picture also follows a customer who chose the colour and no size yet. An option decides it when each of its values has
+    /// one image in Odoo and the images differ. A value keeps the picture it has, except a main one once Odoo has an image for it.
+    /// </summary>
+    /// <param name="shown">The product's variants and the pictures they show</param>
+    /// <param name="mainImage">What is known of the product's main image</param>
+    /// <param name="templateAttrValues">The product's options in Odoo</param>
+    /// <param name="attrValueLookup">The nop option of each Odoo option</param>
+    /// <param name="gallery">The product's gallery</param>
+    private async Task SyncOptionPicturesAsync(List<VariantPictures> shown, MainImageRecord mainImage,
+        List<ProductTemplateAttributeValueResponse> templateAttrValues, Dictionary<int, int> attrValueLookup, List<ProductPicture> gallery)
+    {
+        foreach (var option in templateAttrValues.GroupBy(value => value.Attribute.Id))
+        {
+            var variantsByValue = option
+                .Select(value => (value.Id, Variants: shown
+                    .Where(variant => variant.Variant?.ProductTemplateAttributeValueIds?.Contains(value.Id) == true)
+                    .ToList()))
+                .Where(value => value.Variants.Count > 0)
+                .ToList();
+
+            if (variantsByValue.Any(value => value.Variants.DistinctBy(variant => variant.Image).Count() > 1)
+                || variantsByValue.DistinctBy(value => value.Variants[0].Image).Count() < 2)
+                continue;
+
+            foreach (var (odooValueId, variants) in variantsByValue)
+            {
+                var pictureId = MostShown(variants);
+                if (pictureId == 0 || !attrValueLookup.TryGetValue(odooValueId, out var valueId))
+                    continue;
+
+                var links = (await _productAttributeService.GetProductAttributeValuePicturesAsync(valueId))
+                    .Where(link => gallery.Any(picture => picture.PictureId == link.PictureId))
+                    .ToList();
+                if (links.Count > 0 && (links[0].PictureId == pictureId
+                    || !IsStandIn(mainImage, links.Select(link => link.PictureId).ToList(), variants[0].Image)))
+                    continue;
+
+                var newLink = new ProductAttributeValuePicture
+                {
+                    Id = links.FirstOrDefault()?.Id ?? 0,
+                    PictureId = pictureId,
+                    ProductAttributeValueId = valueId
+                };
+                if (newLink.Id == 0)
+                    await _productAttributeService.InsertProductAttributeValuePictureAsync(newLink);
+                else
+                    await _productAttributeService.UpdateProductAttributeValuePictureAsync(newLink);
+            }
         }
     }
 

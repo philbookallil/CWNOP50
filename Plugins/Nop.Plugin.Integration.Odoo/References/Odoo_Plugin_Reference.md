@@ -36,7 +36,7 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 | D11 | Archived in Odoo → reflected in nop: department deactivated, product unpublished (never deleted, so a reactivation finds it again) with its marker cleared, delivery address → branch deactivated, store → logged only. Archived records are never created. |
 | D12 | Store updates never destroy nop configuration: an empty Odoo URL never blanks Url / Hosts, an Odoo host is added to the host list, `DisplayOrder` and `SslEnabled` are set on create only, and a new store never sorts ahead of the existing ones. |
 | D13 | Head Office = top-level branch; the parent is re-applied on every update, since Odoo owns the hierarchy. A new branch then goes through CW.Core's `ProvisionNewBranchAsync`, as one created in the admin does: its default packname list, when the store uses branches as packname lists and has the PackName feature on (added in 5.00; 4.9 skipped it). |
-| D14 | Images: Odoo sets a product's first image; after that nop owns the pictures. A later change to Odoo's main image is logged once (SHA-256 fingerprint in `Odoo.MainImageFingerprint`), never applied. An image that could not be saved is tried again at the next sync; one nop cannot read is not (§13.2). |
+| D14 | Images: Odoo sets a product's first image; after that nop owns the pictures. A later change to Odoo's main image is logged once (SHA-256 fingerprint in `Odoo.MainImageFingerprint`), never applied. An image that could not be saved is tried again at the next sync; one nop cannot read is not (§13.2). The variants' own pictures follow the same rule: one gallery picture for each different image, and a variant that has a picture in nop keeps it (§14). |
 | O3 | Product visibility fails **closed**: a new product is created restricted, and unresolved stores / departments restrict it to what did resolve; the marker is saved only when both resolved and every step before them succeeded (§13.2), so the product is retried. |
 
 ## 3. Structure
@@ -404,6 +404,9 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 - `ProductSyncRetryTests`: an image, a category or a web address that failed is tried again, for a new and for a synced
   product; an image nop cannot read is not; the category with the same name is taken; variants that cannot be read leave
   those in nop as they are.
+- `ProductSyncVariantPictureTests` (§14): each rule with its exception; main images replaced, deleted or added later, in Odoo
+  and in nop; an admin's own choices; the colour's picture; a product synced before; a link or a picture that could not be
+  saved, tried again. The fake nop answers only pictures that are in the gallery, as nop does.
 
 ## 7. Open items
 
@@ -449,7 +452,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 | P34 | **Closed 2026-12-24: every variant is read** (§13.1). Before, a product's variants above the first 200 were not created in nop, and nothing said so. The page-by-page read ran against a stand-in; one product sync on the new staging confirms it. |
 | P35 | **Closed 2026-12-24: a category, main image or web address that could not be saved is tried again** at the next sync (§13.2). Before, the error was logged but the product still counted as synced. |
 | P36 | **A variant archived in Odoo can still be ordered in nop.** The sync never deletes a combination that Odoo no longer sends, and since 2026-12-23 it only takes its own price away (§12.2). To decide: remove it, or stop its sale by stock. (Found 2026-12-23, read from the code.) |
-| P37 | **The shop never shows the variants' own pictures.** The sync saves them, but nop shows a variant's picture only when it is also in the product's gallery, and the sync does not put it there. On the dev site all 47 are saved and none is in a gallery. To decide: adding them shows a customer up to ten more small pictures, most of them the same as the main one. Recommended: one gallery picture for each *different* image. A variant's picture that fails to save is not tried again until then. (Found 2026-12-23.) |
+| P37 | **Closed 2026-12-28: the shop shows each colour's own picture** (§14): one gallery picture for each different image, linked to its variants and to the colour. Before, the sync saved the pictures but nop never showed them. It ran against a stand-in; one product sync on the new staging, the query of §14.5 and a look at a product with two colours confirm it. |
 | P38 | **A product moved to another category in Odoo stays in the old one too.** The sync adds the new category and never removes one. To decide: an admin may have added categories by hand, and the sync cannot tell which are its own. (Found 2026-12-23, seen in the run of 2026-12-24.) |
 | P39 | **Dead code: `ProductVariantResponse`** has 250 properties, and the sync asks Odoo for nine of them; the rest are never filled. A clean-up of its own. (Found 2026-12-23.) |
 
@@ -1207,14 +1210,15 @@ A read that fails half way gives nothing, so no variant is touched and the produ
 ### 13.2 What did not work is tried again
 
 The marker is saved only when all of this succeeded: the web address, the main image, the attributes and variants, the print
-name, the category, the stores and the departments. One that fails stops none of the others.
+name, the category, the stores, the departments and, since 2026-12-28, the variants' pictures. One that fails stops none of
+the others, except that the variants' pictures wait for the main image (§14.3).
 
 | Case | The product |
 |---|---|
 | The main image, the category or a web address could not be saved | Logged "tried again at the next sync", and it is |
 | nop cannot read the image (an SVG) | One warning. It counts as synced: trying again would not change it |
 | It has no image or no category in Odoo | Counts as synced |
-| A variant's own picture could not be saved | One warning, not tried again (P37) |
+| A variant's own picture could not be saved | Logged "tried again at the next sync", and it is (§14.3) |
 
 `EnsureUrlAsync` gives a web address to a product or category that has none, and never touches one that is there.
 
@@ -1244,3 +1248,92 @@ the first try (tracker: the "Odoo complete products test run" artifact).
 - **T6–T7:** "Phones" became a category of its own, with its web address; *Run Diagnostics* passes.
 
 **Not shown:** the paged read against a real Odoo.
+
+## 14. The variants' own pictures (2026-12-28)
+
+Version still `2026_12_23_DATA_2.6`: nothing to install. Spec, with every change:
+`CWPlans/Deprecated/Odoo_Variant_Pictures_Spec.md`. The code is the image region of `ProductSyncService`
+(`SyncVariantPicturesAsync`, `SyncOptionPicturesAsync`).
+
+nop shows a variant's picture only when it is also in the product's gallery. The sync saved one picture per variant and put
+none there, so the shop never showed them (P37).
+
+### 14.1 The rules
+
+1. Variants with the same image in Odoo share **one** picture, added at the end of the gallery. The main picture stays first. It
+   is named after the product and the options its variants share: "Acme Club Polo, White".
+2. **A variant that looks like the product in Odoo is linked to the main picture.** Without the link, going from White to Navy
+   would leave the white picture on screen. A variant with no image of its own counts as looking like the product.
+3. When every variant looks like the product (one colour), nothing is linked: nop shows the first picture.
+4. **A variant that has a picture in nop keeps it.** One exception, a colour photographed later: when all it shows is the main
+   picture and Odoo now has its own image, it gets that one. So an admin's choice of only the main picture for such a colour is
+   undone: the sync cannot tell the two apart.
+5. A new size takes the picture most variants with the same image have in nop, or the main picture when it looks like the product.
+6. **The colour gets the picture too** (the attribute value's picture), so the product page changes before a size is chosen,
+   and CW's returns pages, which look only there, show the right one. The sync takes the option that decides the picture:
+   each of its values has one image, and the images differ. A colour that has a picture keeps it.
+
+### 14.2 How the sync knows the main picture
+
+It remembers which nop picture shows each main image the product has had in Odoo, in the attribute that already held the
+fingerprint, `Odoo.MainImageFingerprint`:
+
+`<last seen fingerprint>|<fingerprint>:<picture id>|…` (0 = no picture)
+
+A value with only the fingerprint comes from an earlier version: the product's first picture is taken to be that image. When an
+admin put another picture first in nop, the variants that need the main picture get that one. When the admin only deleted it, the
+first picture may be another colour's, so the variants get Odoo's main image again.
+
+### 14.3 When a picture cannot be saved
+
+One warning, "tried again at the next sync", and the product is. The new picture goes into the gallery after its variants are
+linked, so a failed try does not show there. It leaves one unused picture row and its links in the database, which no page
+shows. An image nop cannot read is a warning only. When the **main** image could not be saved, the variants' pictures wait
+for the next sync; otherwise a colour's picture would become the product's first.
+
+### 14.4 Limits
+
+- **A product synced before this change** gets its pictures at its next full sync: save it in Odoo once.
+- **A variant's image that changes later in Odoo is not taken over**, and the log does not say so. To take the new one,
+  delete the colour's old picture from the gallery in nop and save the product in Odoo.
+- A variant's picture an admin deletes comes back while Odoo has it. Remove it in Odoo, or give the variant another one.
+- To give the main colour a better photo in nop, delete the old main picture, or tick the new one on its variants. Putting
+  the new one first is not enough.
+- When a main picture is deleted in nop, the next one becomes the product's first. The sync adds Odoo's main image back at the
+  end: the admin sets the display order.
+- A change of a variant's image alone may not reach nop until the product itself is saved in Odoo (O4).
+- **The bulk-order grid does not change.** It shows a colour's swatch before a picture, and Odoo gives every colour one.
+- The pictures saved before this change stay in the database, unused, with their links.
+
+### 14.5 Traps
+
+- nop caches each combination's and value's picture list. Change links on nop's pages, never by SQL: the sync would
+  read the old list.
+- `IProductAttributeService` inserts and updates a value's picture but has no delete, so the sync updates the row in place.
+- Saving a product in nop's admin renames its pictures after the product alone; the colour in the file name is lost.
+- In a background run, a generic attribute row inserted earlier in the same run is not seen by the next save (§12.5). The
+  picture memory shares the fingerprint's row for that reason. A product must never have two rows:
+
+```sql
+SELECT EntityId, COUNT(*) FROM GenericAttribute
+WHERE KeyGroup = 'Product' AND [Key] = 'Odoo.MainImageFingerprint'
+GROUP BY EntityId HAVING COUNT(*) > 1
+```
+
+### 14.6 The dev-site run of 2026-12-28
+
+Against the stand-in for Odoo of §12.6, with the pictures the real staging had sent. All ten steps passed (tracker: the "Odoo
+variant pictures test run" artifact).
+
+- **T0–T1:** three new pictures for the eight products, one each for the three with two colours; 22 variants and six colours
+  linked, the five products of one colour untouched; the next sync skipped all.
+- **T2:** Summit Staff Polo turns navy when Navy is chosen, before the size, and back to white.
+- **T3:** a product with 230 variants and three photographed colours got three pictures; an 11th size took its colour's.
+- **T4:** three cart lines, and order 5045 in the admin, each show their own colour.
+- **T5:** a database trigger refused one link: two warnings and no change in the gallery; without it, one new picture.
+- **T6–T7:** the pictures an admin gave one variant, and then all of them, were kept.
+- **T8:** with the main picture deleted in nop, Navy got Odoo's main image again, not the black one.
+- **T9:** the customer's return 4006 shows the navy polo.
+- No product had two rows of the attribute.
+
+**Not shown:** the same against a real Odoo.
