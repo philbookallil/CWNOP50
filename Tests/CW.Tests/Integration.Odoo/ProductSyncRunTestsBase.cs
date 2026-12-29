@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Moq;
 using Nop.Core;
 using Nop.Core.Domain.Catalog;
@@ -5,6 +6,7 @@ using Nop.Core.Domain.Media;
 using Nop.Core.Domain.Seo;
 using Nop.Core.Domain.Tax;
 using Nop.Data;
+using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Plugin.CW.Core.Services.MultiStores;
 using Nop.Plugin.CW.Core.Services.Security;
 using Nop.Plugin.Integration.Odoo.Domain;
@@ -127,11 +129,15 @@ public abstract class ProductSyncRunTestsBase
         };
         _products.Add(product);
         _values.Add(new ProductAttributeValue { Id = 300, ProductAttributeMappingId = 200, Name = "XXL", PriceAdjustment = 5m });
-        _combinations.Add(new ProductAttributeCombination { Id = 400, ProductId = 1052, ManufacturerPartNumber = "ODOO_420", OverriddenPrice = 96.52m });
+        _combinations.Add(new ProductAttributeCombination { Id = 400, ProductId = 1052, ManufacturerPartNumber = "ODOO_420", AttributesXml = Xml((200, 300)), OverriddenPrice = 96.52m });
         _attributes[MarkerKey] = "17|2026-11-30 01:50:16";
 
         return product;
     }
+
+    /// <summary>The options of a combination, as nop and the sync write them: the mapping and the value chosen</summary>
+    protected static string Xml(params (int Mapping, int Value)[] options) => "<Attributes>" + string.Concat(options.Select(o =>
+        $"<ProductAttribute ID=\"{o.Mapping}\"><ProductAttributeValue><Value>{o.Value}</Value></ProductAttributeValue></ProductAttribute>")) + "</Attributes>";
 
     /// <summary>One product sync run over the lists above</summary>
     protected Task<ProductSyncResult> RunAsync()
@@ -215,7 +221,7 @@ public abstract class ProductSyncRunTestsBase
             .ReturnsAsync(new PagedList<ProductAttribute>([new ProductAttribute { Id = 100, Name = "Size" }], 0, 10));
         attributes.Setup(a => a.GetAllProductAttributesAsync("Color", 0, It.IsAny<int>()))
             .ReturnsAsync(new PagedList<ProductAttribute>([new ProductAttribute { Id = 101, Name = "Color" }], 0, 10));
-        attributes.Setup(a => a.GetProductAttributeByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => new ProductAttribute { Id = id });
+        attributes.Setup(a => a.GetProductAttributeByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => new ProductAttribute { Id = id, Name = id == 101 ? "Color" : "Size" });
         attributes.Setup(a => a.GetProductAttributeMappingsByProductIdAsync(1052)).ReturnsAsync(() => _mappings.ToList());
         attributes.Setup(a => a.InsertProductAttributeMappingAsync(It.IsAny<ProductAttributeMapping>()))
             .Callback<ProductAttributeMapping>(m => { m.Id = 200 + _mappings.Count; _mappings.Add(m); });
@@ -324,7 +330,10 @@ public abstract class ProductSyncRunTestsBase
 
         var parser = new Mock<IProductAttributeParser>();
         parser.Setup(p => p.AddProductAttribute(It.IsAny<string>(), It.IsAny<ProductAttributeMapping>(), It.IsAny<string>(), null)).Returns("<Attributes />");
-        parser.Setup(p => p.ParseProductAttributeMappingsAsync(It.IsAny<string>())).ReturnsAsync([]);
+        static List<string> Values(string xml, int mappingId) => string.IsNullOrEmpty(xml) ? [] : XElement.Parse(xml).Elements()
+            .Where(option => (int)option.Attribute("ID")! == mappingId).SelectMany(option => option.Descendants("Value").Select(value => value.Value)).ToList();
+        parser.Setup(p => p.ParseProductAttributeMappingsAsync(It.IsAny<string>())).ReturnsAsync((string xml) => _mappings.Where(m => Values(xml, m.Id).Count > 0).ToList());
+        parser.Setup(p => p.ParseValues(It.IsAny<string>(), It.IsAny<int>())).Returns((string xml, int mappingId) => Values(xml, mappingId));
 
         var specifications = new Mock<ISpecificationAttributeService>();
         specifications.Setup(s => s.GetSpecificationAttributesByNameAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
@@ -333,7 +342,7 @@ public abstract class ProductSyncRunTestsBase
         return new ProductSyncService(products.Object, Mock.Of<IStoreService>(), Mock.Of<IStoreMappingService>(), log.Object, attributes.Object,
             pictures.Object, categories.Object, urls.Object, specifications.Object, odoo.Object,
             storeMap.Object, Mock.Of<IMultiStoreService>(), Mock.Of<IAclOverrideService>(), generic.Object, repository.Object, parser.Object,
-            taxes.Object, _settings).SyncOdooProductsAsync(1);
+            taxes.Object, new OrderableCombinationService(generic.Object, parser.Object, attributes.Object), _settings).SyncOdooProductsAsync(1);
     }
 
     /// <summary>The product's options, without the print name, which makes no variants</summary>

@@ -175,7 +175,7 @@ current setting). Concretely:
   `CWFeature.CreditNotes` is on for the store (both the wizard's buttons and `CheckSubmissionAsync` read it). A return
   already submitted for credit is still approved as credit, and an exchange still raises its own-money note.
 - The exemptions of a replacement already in a cart (`ShoppingCartOverrideService.IsExchangeReplacementAsync` /
-  `GetCartLineReplacementAsync`: selling quantities, required products, subsidy caps, catalogue window) and its free
+  `GetCartLineReplacementAsync`: selling quantities, required products, subsidy caps, catalogue window, options no longer sold) and its free
   delivery (`OrderTotalCalculationOverrideService.IsFreeShippingAsync`) — **not** gated by `CWFeature.Exchanges`.
 - Admin `CreditNotesController.SaveCreditNote` / `DeleteCreditNote` — gated via `ICWFeatureGuard.BlockIfDisabledAsync` (new/destructive write).
 - Admin list/report/history actions on `CreditNotesController` (balances owed) — **deliberately ungated**, they show money the store owes regardless of the toggle.
@@ -393,7 +393,9 @@ Logic (`ExecuteApprovedLineCoreAsync`):
      see §9.2), marks `NeedsCompletion = true`, and sends the "pending payment" notification with the amount still
      owed. At checkout the ordinary pipeline settles it against the restored entitlement first.
    - On any failure in either pathway: `CleanupFailedExchangeWorkflowAsync` — undoes the credit note (if
-     one was created this run), the subsidy restore rows and any cart items added.
+     one was created this run), the subsidy restore rows and any cart items added. When the cart refuses the replacement, the
+     page of the return shows the cart's own reasons under the general message (`RegisterApprovedExchangedItemsAsync` returns
+     them), for example that the item is not available in the options chosen.
    Otherwise (no exchange) the line is marked complete and `SendCreditApprovalEmailAsync` queues
    `ReturnAuthorisedCredit.CustomerNotification` (the note raised and/or the subsidy given back; nothing is sent when
    neither came back). A failure to queue it is logged and never undoes the approval.
@@ -485,7 +487,7 @@ above what CW's return page offers. From there:
    into a `ReturnWizardSubmission`, validated by `ReturnWizardSubmissionValidator` and checked on the server by
    `IReturnSubmissionLogic.CheckSubmissionAsync` (the reason is active and its action linked, returnable shipped
    units, the mode allowed, each replacement against its type, its required options (chosen, or carried from the
-   returned line, §7.2) and the item's packname catalogue). The same check runs on the gather post and on *Confirm*. On failure the
+   returned line, §7.2), a choice that can still be ordered, and the item's packname catalogue). The same check runs on the gather post and on *Confirm*. On failure the
    gather step is **redisplayed with the customer's selections intact**; on success it computes
    `EstimatedFees` from the applicable `FeeRule`s and shows the summary (Figure 8/9: fees, "if faulty no
    cost" messaging comes from the rule engine, not hard-coded). Fee *rules* are also previewed on the
@@ -806,7 +808,9 @@ page and its stub were removed.
   closed period never blocks a replacement. A saved replacement line carries its type from its `ReturnRequestItem`.
   Options answers 404 for a product the packname may not see. The wizard's **submission** checks the posted
   replacement the same way (`ReturnSubmissionLogic.IsReplacementValidAsync`: its type, every required option with
-  one of the product's values or carried from the returned line (§7.2), published and visible individually, and the
+  one of the product's values or carried from the returned line (§7.2), a choice that can still be ordered
+  (`IOrderableCombinationService`; an exact exchange is checked with the returned line's own options), published and visible
+  individually, and the
   packname's catalogue as *Different Style*). One residue: the picker's list (`ExchangesModelFactory.PrepareReplacementProductListModelAsync`) still
   offers grouped-product parents (`Subsidy_PackName_Open_Items.md`).
 - The **Branch Manager / Head Office credit-note routing setting** mentioned in §2.3 Option 2 does not

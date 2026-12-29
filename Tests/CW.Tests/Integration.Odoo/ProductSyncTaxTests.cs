@@ -21,7 +21,7 @@ public class ProductSyncTaxTests : ProductSyncRunTestsBase
         product.IsTaxExempt.Should().BeFalse();
         _values.Should().ContainSingle().Which.PriceAdjustment.Should().Be(5.5m);
         _combinations.Should().ContainSingle().Which.OverriddenPrice.Should().Be(106.172m);
-        _attributes[MarkerKey].Should().Be("17|2026-11-30 01:50:16|tax 10% ex>inc category 6");
+        _attributes[MarkerKey].Should().Be("17|2026-11-30 01:50:16|tax 10% ex>inc category 6|1 variants DB55DA3FC309");
         _errors.Should().BeEmpty();
     }
 

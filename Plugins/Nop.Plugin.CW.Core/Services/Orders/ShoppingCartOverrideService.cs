@@ -17,6 +17,7 @@ using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Services.Branches;
+using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.PackNames;
 using Nop.Plugin.CW.Core.Services.Settings;
@@ -60,6 +61,7 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     protected readonly Lazy<IExchangeService> _exchangeService;
     protected readonly IOrderPONumberService _orderPONumberService;
     protected readonly IBranchDeliveryService _branchDeliveryService;
+    protected readonly IOrderableCombinationService _orderableCombinationService;
 
     #endregion
 
@@ -112,7 +114,8 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
     Lazy<ISubsidyAllocationService> subsidyAllocationService,
     Lazy<IExchangeService> exchangeService,
     IOrderPONumberService orderPONumberService,
-    IBranchDeliveryService branchDeliveryService) : base(catalogSettings,
+    IBranchDeliveryService branchDeliveryService,
+    IOrderableCombinationService orderableCombinationService) : base(catalogSettings,
         aclService,
         checkoutAttributeParser,
         checkoutAttributeService,
@@ -161,6 +164,7 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
         _exchangeService = exchangeService;
         _orderPONumberService = orderPONumberService;
         _branchDeliveryService = branchDeliveryService;
+        _orderableCombinationService = orderableCombinationService;
     }
 
     #endregion
@@ -778,6 +782,55 @@ public class ShoppingCartOverrideService : ShoppingCartService, IShoppingCartOve
 
         return await base.GetStandardWarningsAsync(customer, shoppingCartType, product, attributesXml,
             customerEnteredPrice, effectiveQuantity, shoppingCartItemId, storeId);
+    }
+
+    /// <summary>
+    /// The warnings about a line's options, one more when they are complete and that choice cannot be ordered
+    /// </summary>
+    /// <remarks>
+    /// Checked here and not with the stock, because only here is it known that no option is missing: a customer who chose
+    /// no size yet is asked for the size and nothing else. nop asks without the options that make no combination when an
+    /// administrator creates a combination, which is no order. An approved replacement in the cart stays valid: its line
+    /// cannot be removed, so refusing it later would leave the customer with a cart that cannot be ordered. Units added to that
+    /// line are not the replacement, and one that is being approved now can still be refused.
+    /// </remarks>
+    /// <param name="customer">Customer</param>
+    /// <param name="shoppingCartType">Shopping cart type</param>
+    /// <param name="product">Product</param>
+    /// <param name="quantity">Quantity</param>
+    /// <param name="attributesXml">Attributes in XML format</param>
+    /// <param name="ignoreNonCombinableAttributes">Whether non-combinable attributes are ignored</param>
+    /// <param name="ignoreConditionMet">Whether the attributes' conditions are ignored</param>
+    /// <param name="ignoreBundledProducts">Whether bundled products are ignored</param>
+    /// <param name="shoppingCartItemId">Shopping cart item identifier; 0 for a new line</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the warnings
+    /// </returns>
+    public override async Task<IList<string>> GetShoppingCartItemAttributeWarningsAsync(Customer customer,
+        ShoppingCartType shoppingCartType,
+        Product product,
+        int quantity = 1,
+        string attributesXml = "",
+        bool ignoreNonCombinableAttributes = false,
+        bool ignoreConditionMet = false,
+        bool ignoreBundledProducts = false,
+        int shoppingCartItemId = 0)
+    {
+        var warnings = await base.GetShoppingCartItemAttributeWarningsAsync(customer, shoppingCartType, product, quantity, attributesXml,
+            ignoreNonCombinableAttributes, ignoreConditionMet, ignoreBundledProducts, shoppingCartItemId);
+
+        if (warnings.Any() || ignoreNonCombinableAttributes || shoppingCartType != ShoppingCartType.ShoppingCart
+            || await _orderableCombinationService.CanBeOrderedAsync(product, attributesXml))
+            return warnings;
+
+        if (!ExchangeReplacementScope.IsActive && await IsExchangeReplacementAsync(customer.Id, shoppingCartItemId)
+            && await GetReturnedCartItemFloorAsync(shoppingCartItemId) is int returnedQuantity && quantity <= returnedQuantity)
+            return warnings;
+
+        warnings.Add(await _localizationService.GetResourceAsync("Plugins.CW.Core.ShoppingCart.OptionsNotAvailable"));
+
+        return warnings;
     }
 
     /// <summary>

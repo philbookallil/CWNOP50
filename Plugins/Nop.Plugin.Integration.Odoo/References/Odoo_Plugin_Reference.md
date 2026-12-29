@@ -29,7 +29,7 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 |---|---|
 | D3 | A store with no URL in Odoo is still created, with empty Url / Hosts. |
 | D4 | Only active stores and departments are created. nop stores are never deleted. |
-| D5 | Incremental: a store or product is skipped only when **both** `x_studio_sync_revision` and `write_date` are unchanged. Stores keep them on the mapping row, products in the `Odoo.ProductSyncMarker` generic attribute (`revision|write_date|tax`; the tax part since 2026-12-23, §12.2). Departments and branches are compared on every run and saved only when something differs (§10.2, §11.1). |
+| D5 | Incremental: a store or product is skipped only when **both** `x_studio_sync_revision` and `write_date` are unchanged. Stores keep them on the mapping row, products in the `Odoo.ProductSyncMarker` generic attribute (`revision|write_date|tax|variants`; the tax part since 2026-12-23, §12.2, the variants since 2026-12-28, §15.2). Departments and branches are compared on every run and saved only when something differs (§10.2, §11.1). |
 | D6 / O8 | Identity. Stores: `Odoo_StoreMapping` (one-to-one, unique on both columns). Departments: CW.Core's natural key (store, name). Products: `ManufacturerPartNumber = ODOO_{template id}` first, then SKU, never a product linked to another template. Combinations: `ODOO_{product.product id}`, then the 4.9 composite link, then the variant code. Branches: `CardCode` = Odoo partner id. |
 | D8 | A department **is** a role: created through CW.Core (`IMultiStoreService`, `ICustomerOverrideService.SaveDepartmentCustomerRole`), never reimplemented here. |
 | D10 | Products with no store or department still sync. |
@@ -407,13 +407,17 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 - `ProductSyncVariantPictureTests` (§14): each rule with its exception; main images replaced, deleted or added later, in Odoo
   and in nop; an admin's own choices; the colour's picture; a product synced before; a link or a picture that could not be
   saved, tried again. The fake nop answers only pictures that are in the gallery, as nop does.
+- `ProductSyncArchivedVariantTests` (§15): a variant archived, restored, or deleted and created again; options added, removed and
+  renamed in Odoo; an option nop has and Odoo does not; which combination a variant takes. The refusal itself is CW.Core's:
+  `OrderableCombinationServiceTests`, `OrderableOptionsCartTests`, `BulkOrderGridOrderableTests`, `ReturnSubmissionCheckTests` and
+  `ExchangeApprovalReasonTests`.
 
 ## 7. Open items
 
 | # | Item |
 |---|---|
 | O1 / O2 | Meaning of `x_studio_external_id`, and first-run matching to stores that already exist in nop (by host, then name). |
-| O4 | `write_date` is the template's: an edit that touches only a variant or an attribute value's `price_extra` is skipped until the template is next written. Except the print-name value's `price_extra`, which is read on every run (§4.6). |
+| O4 | `write_date` is the template's: an edit that touches only a variant or an attribute value's `price_extra` is skipped until the template is next written. Except the print-name value's `price_extra`, which is read on every run (§4.6), and a variant added, archived or restored, which syncs the product at the next run (§15.2). |
 | O6 | **Closed (CW.Core design).** CW.Core 5.00 defines an inactive department as "no new assignments": access it already gives stays. So an archived Odoo department keeps the product ACL it had, and `SaveAclDepartmentAsync` adds no new inactive department. |
 | O10 | `SaveAclDepartmentAsync` also drops a department whose store the product is not mapped to, and the sync still marks the product synced without logging it (as in 4.9). |
 | P1 | **Closed 2026-12-11: the API key is protected** with Data Protection (`OdooSettings.ApiKeyProtected`, §10.1). The update protected the plain key and deleted its row; a key this server cannot read is refused everywhere with one message, and the scheduled task then touches no send. |
@@ -451,7 +455,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 | P33 | **Odoo's own delivered date.** The Odoo side can report a delivered date per delivery (2026-12-14); its name and format are to agree. Proposed: `date_delivered`, in the format of `date_done`. Then a shipment is delivered at that date, and the wait of §11.2 stays only for a delivery with no date. |
 | P34 | **Closed 2026-12-24: every variant is read** (§13.1). Before, a product's variants above the first 200 were not created in nop, and nothing said so. The page-by-page read ran against a stand-in; one product sync on the new staging confirms it. |
 | P35 | **Closed 2026-12-24: a category, main image or web address that could not be saved is tried again** at the next sync (§13.2). Before, the error was logged but the product still counted as synced. |
-| P36 | **A variant archived in Odoo can still be ordered in nop.** The sync never deletes a combination that Odoo no longer sends, and since 2026-12-23 it only takes its own price away (§12.2). To decide: remove it, or stop its sale by stock. (Found 2026-12-23, read from the code.) |
+| P36 | **Closed 2026-12-28: a variant archived in Odoo can no longer be ordered in nop** (§15). Its combination stays, so past orders and returns read correctly. Before, nop kept selling it, and the sync did not notice the archiving. It ran against a stand-in; on the new staging, archive one variant, sync, check that it is refused, restore it and sync. |
 | P37 | **Closed 2026-12-28: the shop shows each colour's own picture** (§14): one gallery picture for each different image, linked to its variants and to the colour. Before, the sync saved the pictures but nop never showed them. It ran against a stand-in; one product sync on the new staging, the query of §14.5 and a look at a product with two colours confirm it. |
 | P38 | **A product moved to another category in Odoo stays in the old one too.** The sync adds the new category and never removes one. To decide: an admin may have added categories by hand, and the sync cannot tell which are its own. (Found 2026-12-23, seen in the run of 2026-12-24.) |
 | P39 | **Dead code: `ProductVariantResponse`** has 250 properties, and the sync asks Odoo for nine of them; the rest are never filled. A clean-up of its own. (Found 2026-12-23.) |
@@ -1139,7 +1143,7 @@ Two cases stop the whole run before anything is written: Odoo's taxes cannot be 
 - **A sync that stops halfway is done again.** The marker is `unfinished` from the start of an update until everything
   succeeded: each variant, and since 2026-12-24 the category, the main image and the web address too (§13.2).
 - **A variant that Odoo no longer sends loses its own price.** Nothing would convert it. nop then charges the product's
-  price plus its options' extras. It can still be ordered (P36).
+  price plus its options' extras. Since 2026-12-28 it can no longer be ordered (§15).
 - **Products without tax are named in one line of the log.** A tax the API user may not read looks the same as none.
 - **The order send did not change.** It sends `PriceExclTax`, which nop can now work out.
 
@@ -1335,5 +1339,85 @@ variant pictures test run" artifact).
 - **T8:** with the main picture deleted in nop, Navy got Odoo's main image again, not the black one.
 - **T9:** the customer's return 4006 shows the navy polo.
 - No product had two rows of the attribute.
+
+**Not shown:** the same against a real Odoo.
+
+## 15. A variant archived in Odoo is no longer sold (2026-12-28)
+
+CW.Core `2026_12_28_DATA_0.12`, which installs one message; this plugin's version is still `2026_12_23_DATA_2.6`. Spec, with every
+change: `CWPlans/Deprecated/Odoo_Archived_Variants_Spec.md`.
+
+nop sells any choice of a product's options, also one that has no combination, unless it tracks stock per combination. So an
+archived size stayed on sale. The order was then held because Odoo had no such variant or, when the product had one variant left,
+went out as that one. Archiving does not change the product's own date in Odoo either, so the sync skipped it (P36).
+
+### 15.1 The rule
+
+After each full sync of a product, the plugin gives CW.Core the list of combinations that Odoo sells
+(`RetireMissingVariantsAsync` → `IOrderableCombinationService.SetOrderableCombinationsAsync`). CW.Core keeps it on the product, in
+the generic attribute `CW.OrderableCombinations`, and its cart refuses every other complete choice: "This item is not available in
+the options you chose. Please choose others."
+
+- **Where:** wherever a product enters a cart: the product page, the bulk-ordering grid (a dash), the subsidy catalogue, a
+  re-order, an exchange, and a product an administrator adds to an order. It is checked again when the order is placed. The wishlist
+  accepts it.
+- **Nothing is deleted.** The combination stays without its own price, so past orders and returns read as before.
+- **A product without a list is sold as nop sells it:** every product that is not from Odoo, and every Odoo product without options.
+- The message comes only when the choice is complete. The print name and its checkbox do not count.
+- **A choice that never existed in Odoo is refused too**, such as a colour made only in some sizes, and so is a choice with a list,
+  radio or colour option that an administrator added in nop.
+- An approved replacement already in the cart stays valid, because the customer cannot remove that line. An exchange that is
+  approved after its variant was archived is refused, and the return page shows why.
+- The rule has no switch.
+
+### 15.2 How the sync notices
+
+The marker (D5) carries the number of the product's variants and a short hash of their ids: `…|10 variants 0FCFCBAE3FAF`. Odoo sends
+the ids of the variants that are not archived with every product, so this costs no extra call. A variant that is archived, restored
+or added syncs its product at the next run. **The first sync after this version syncs every product once**, and writes the lists.
+
+### 15.3 When a variant's options change in Odoo
+
+nop finds the variant of a cart line, an order or a return by its options, so **the sync never changes the options of a combination
+nop already has**. A variant with new options gets a new combination, and the earlier one stays with its Odoo link, so an order that
+was not sent yet still finds its variant.
+
+| In Odoo | In nop |
+|---|---|
+| A size is deleted and created again | The new variant takes over the old combination, which has the same options |
+| A "Fit" is added | The page asks for Fit, and the new combinations have it |
+| Size "S" is renamed "Small" | "Small" is sold. "S" stays on the page and is refused, until somebody deletes it there |
+| "Fit" is removed | The page still asks for it, and the shirt is sold with the Fit it had |
+
+**An option that nop has and Odoo does not** can leave variants that no choice reaches. The sync then logs a warning that names the
+option and asks to delete it in nop, with the combinations that use it. It does not delete options itself: an administrator may
+have added them. Until it is solved the product syncs in full, with the warning, at every run.
+
+### 15.4 Limits
+
+- nop's product page still lists the archived size, and refuses it on *Add to cart*.
+- The packname checkout page opens with such a line in the cart. It shows the message, and refuses the order at *Confirm*.
+- A sale stops at the next product sync, not at the moment of archiving. An order placed in between is held.
+- An exact exchange of an item whose size was renamed in Odoo is refused. The customer chooses "same style" and the new name.
+- Two variants that differ only by an option hidden in Odoo look the same in nop, which sells the first. When that one is archived
+  the other takes its place, and an order for the first that is not sent yet goes out as the other.
+- *Generate all combinations* in nop's admin replaces an Odoo product's combinations, and none can be ordered until its next full
+  sync.
+- If this plugin is uninstalled, the lists stay.
+
+### 15.5 The dev-site run of 2026-12-28
+
+Against the stand-in for Odoo of §12.6 (tracker: the "Odoo archived variants test run" artifact). Ten of the eleven steps pass, one in
+part.
+
+- **T0:** the first sync updated ten products and wrote nine lists, 278 combinations; the second skipped all ten.
+- **T1–T3:** a size archived without touching the product's date was noticed. nop's checkout and the packname checkout refused the
+  line already in the cart, and the product page refused a new one.
+- **T4, in part:** the bulk-ordering grid shows a dash, and no column for a size archived in every colour. The subsidy catalogue was
+  not tested, because no subsidy has a synced product.
+- **T5:** order 5057 reads as before, a re-order does not add the item, the approval of its exchange is refused with the reason on
+  the page (return 4014), and a new exchange is refused.
+- **T6–T8:** restored, created again, and an option added and then removed.
+- **T9:** an administrator could not add the archived choice to an order.
 
 **Not shown:** the same against a real Odoo.

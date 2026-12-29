@@ -110,6 +110,7 @@ public class NopStartup : INopStartup
 
         services.AddScoped<IProductService, ProductOverrideService>();
         services.AddScoped<IProductAttributeParser, ProductAttributeParserOverride>();
+        services.AddScoped<IOrderableCombinationService, OrderableCombinationService>();
 
         services.AddScoped<IPluginService, PluginOverrideService>();
 

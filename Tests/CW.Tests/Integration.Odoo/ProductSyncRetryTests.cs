@@ -13,7 +13,7 @@ namespace CW.Tests.Integration.Odoo;
 [TestFixture]
 public class ProductSyncRetryTests : ProductSyncRunTestsBase
 {
-    private const string Synced = "17|2026-11-30 01:50:16|tax 10% ex>inc category 6";
+    private const string Synced = "17|2026-11-30 01:50:16|tax 10% ex>inc category 6|1 variants DB55DA3FC309";
 
     [SetUp]
     public void ImageAndCategory()

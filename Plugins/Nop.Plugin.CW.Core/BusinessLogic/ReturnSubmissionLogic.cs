@@ -7,6 +7,7 @@ using Nop.Plugin.CW.Core.Domain.Returns;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Models.Exchanges;
+using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Messages;
 using Nop.Plugin.CW.Core.Services.Orders;
@@ -52,6 +53,8 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
     protected readonly ICWOrderService _cwOrderService;
     protected readonly IPackNameService _packNameService;
     protected readonly ICWFeatureService _cwFeatureService;
+    protected readonly IOrderableCombinationService _orderableCombinationService;
+    protected readonly IProductAttributeParser _productAttributeParser;
 
     #endregion
 
@@ -78,7 +81,9 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
         IProductAttributeService productAttributeService,
         ICWOrderService cwOrderService,
         IPackNameService packNameService,
-        ICWFeatureService cwFeatureService)
+        ICWFeatureService cwFeatureService,
+        IOrderableCombinationService orderableCombinationService,
+        IProductAttributeParser productAttributeParser)
     {
         _orderService = orderService;
         _exchangeService = exchangeService;
@@ -102,6 +107,8 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
         _cwOrderService = cwOrderService;
         _packNameService = packNameService;
         _cwFeatureService = cwFeatureService;
+        _orderableCombinationService = orderableCombinationService;
+        _productAttributeParser = productAttributeParser;
     }
 
     #endregion
@@ -142,7 +149,8 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
     /// picker cannot take (rental dates, gift card details). An option that takes no values (a print name) is not
     /// chosen in the picker: it takes the returned line's text for the same product attribute, and is missing when the
     /// returned line has none. An option that only shows such a text option (an "add a name" checkbox) is not chosen
-    /// either: it is set when the text is carried, and the text option it shows applies only then.
+    /// either: it is set when the text is carried, and the text option it shows applies only then. The options chosen, or
+    /// the returned item's own for an exact exchange, must be a choice that can still be ordered.
     /// </summary>
     /// <param name="order">The returned item's order</param>
     /// <param name="orderItem">The returned order item</param>
@@ -151,7 +159,14 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
     protected virtual async Task<bool> IsReplacementValidAsync(Order order, OrderItem orderItem, ReturnWizardLine line)
     {
         if (line.ExchangeType == ExchangeType.Exact)
-            return !line.ReplacementProductId.HasValue;
+        {
+            if (line.ReplacementProductId.HasValue)
+                return false;
+
+            var returnedProduct = await _productService.GetProductByIdAsync(orderItem.ProductId);
+
+            return returnedProduct == null || await _orderableCombinationService.CanBeOrderedAsync(returnedProduct, orderItem.AttributesXml);
+        }
 
         if (!line.ReplacementProductId.HasValue)
             return true;
@@ -178,6 +193,14 @@ public class ReturnSubmissionLogic : IReturnSubmissionLogic
                 || (await _productAttributeService.GetProductAttributeValuesAsync(mapping.Id)).All(attributeValue => attributeValue.Id != valueId))
                 return false;
         }
+
+        var attributesXml = string.Empty;
+        foreach (var mapping in mappings)
+            if (line.ReplacementAttributes.TryGetValue(mapping.Id, out var chosenValueId))
+                attributesXml = _productAttributeParser.AddProductAttribute(attributesXml, mapping, chosenValueId.ToString());
+
+        if (!await _orderableCombinationService.CanBeOrderedAsync(product, attributesXml))
+            return false;
 
         //the returned product itself: the customer already has it
         if (sameProduct)

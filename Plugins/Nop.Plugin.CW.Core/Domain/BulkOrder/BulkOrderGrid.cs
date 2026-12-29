@@ -20,9 +20,10 @@ public record BulkOrderGrid
     public IList<BulkOrderRow> Rows { get; init; } = [];
 
     /// <summary>
-    /// True when nop itself would refuse a selection that has no combination row - that is, when the
+    /// True when the cart would refuse a selection that has no combination row - that is, when the
     /// product is ManageStockByAttributes AND AllowAddingOnlyExistingAttributeCombinations
-    /// (ShoppingCartService.cs:496-517). False for every other product, including products that have
+    /// (ShoppingCartService.cs:496-517), or has a list of the combinations that can be ordered
+    /// (IOrderableCombinationService). False for every other product, including products that have
     /// combinations: there the combination is information, not a gate.
     /// </summary>
     public bool RestrictsToExistingCombinations { get; init; }
@@ -60,7 +61,7 @@ public record BulkOrderGrid
     public string RequiredChoiceAttributeName { get; init; }
 
     /// <summary>
-    /// True when the product has at least one combination row. With RestrictsToExistingCombinations, this
+    /// True when the product has at least one combination row that can be ordered. With RestrictsToExistingCombinations, this
     /// separates "your pins matched nothing, try others" from "nothing can ever match" - a restricted
     /// product with no combinations at all is one nop refuses every selection on.
     /// </summary>

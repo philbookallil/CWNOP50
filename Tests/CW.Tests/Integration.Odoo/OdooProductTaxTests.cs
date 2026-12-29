@@ -132,8 +132,18 @@ public class OdooProductTaxTests
     {
         var product = new OdooProductResponse { SyncRevision = 17, WriteDate = "2026-11-30 01:50:16" };
 
-        ProductSyncService.GetSyncMarker(product, OdooProductTax.None).Should().Be("17|2026-11-30 01:50:16|no tax")
+        ProductSyncService.GetSyncMarker(product, OdooProductTax.None).Should().Be("17|2026-11-30 01:50:16|no tax|0 variants E3B0C44298FC")
             .And.NotBe("17|2026-11-30 01:50:16");
+    }
+
+    [Test]
+    public void The_marker_follows_the_variants_and_not_their_order()
+    {
+        static string MarkerOf(params int[] variantIds) =>
+            ProductSyncService.GetSyncMarker(new OdooProductResponse { ProductVariantIds = [.. variantIds] }, OdooProductTax.None);
+
+        MarkerOf(421, 420).Should().Be(MarkerOf(420, 421));
+        new[] { MarkerOf(420, 421), MarkerOf(420), MarkerOf(420, 422), MarkerOf() }.Should().OnlyHaveUniqueItems();
     }
 
     #endregion

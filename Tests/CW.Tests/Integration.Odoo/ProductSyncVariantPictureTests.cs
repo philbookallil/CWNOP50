@@ -13,7 +13,7 @@ namespace CW.Tests.Integration.Odoo;
 [TestFixture]
 public class ProductSyncVariantPictureTests : ProductSyncRunTestsBase
 {
-    private const string Synced = "17|2026-11-30 01:50:16|tax 10% ex>inc category 6";
+    private const string Synced = "17|2026-11-30 01:50:16|tax 10% ex>inc category 6|4 variants 08B9A6894B71";
     private const int Small = 90, Large = 91, Navy = 80, White = 81;
 
     private static readonly string NavyImage = Convert.ToBase64String([1, 1, 1]);
@@ -605,9 +605,15 @@ public class ProductSyncVariantPictureTests : ProductSyncRunTestsBase
         SyncedBefore();
         _combinations.Clear();
         _pictures.Add(new ProductPicture { ProductId = 1052, PictureId = 9 });
+        _values.Clear();
+        _mappings.Add(new ProductAttributeMapping { Id = 201, ProductId = 1052, ProductAttributeId = 101, AttributeControlType = AttributeControlType.DropdownList });
+        foreach (var option in _options)
+            _values.Add(new ProductAttributeValue { Id = 300 + _values.Count, ProductAttributeMappingId = option.Attribute.Id == 9 ? 200 : 201, Name = option.Name });
+
         foreach (var variant in _variants)
         {
-            _combinations.Add(new ProductAttributeCombination { Id = 400 + _combinations.Count, ProductId = 1052, ManufacturerPartNumber = $"ODOO_{variant.Id}" });
+            var xml = Xml([.. variant.ProductTemplateAttributeValueIds.Select(id => _values.Single(v => v.Name == _options.Single(o => o.Id == id).Name)).Select(v => (v.ProductAttributeMappingId, v.Id))]);
+            _combinations.Add(new ProductAttributeCombination { Id = 400 + _combinations.Count, ProductId = 1052, ManufacturerPartNumber = $"ODOO_{variant.Id}", AttributesXml = xml });
             _combinationPictures.Add(new ProductAttributeCombinationPicture { ProductAttributeCombinationId = _combinations[^1].Id, PictureId = variant.Id });
         }
     }

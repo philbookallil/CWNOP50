@@ -414,6 +414,13 @@ rows: 4,303 are `ManageInventoryMethodId = 0`, 39 are method 2 with the flag off
 on — **zero restrict**. Keying the grid on "has combinations" therefore dashed purchasable cells on the entire
 catalogue. The grid is a front end for nop's rules; it may not invent stricter ones.
 
+**A list of orderable combinations restricts too.** A product whose variants another system keeps can have a list of the
+combinations that can be ordered (`IOrderableCombinationService`; the Odoo product sync writes it), and CW.Core's cart refuses every
+other choice, so the rule above still holds: the grid closes what the store would refuse. When the product has a list and at least
+one combination, `restricts` is true whatever its stock method, and a combination that is not in the list is left out of the index
+and of the signatures: its cell is a dash, and a value that no listed combination has gets no column or row. The list is read on
+every request, not cached with the skeleton.
+
 When `restricts` is false:
 
 ```

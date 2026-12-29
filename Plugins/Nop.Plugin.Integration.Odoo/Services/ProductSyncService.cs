@@ -5,6 +5,7 @@ using Nop.Core.Domain.Seo;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
+using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Plugin.CW.Core.Services.MultiStores;
 using Nop.Plugin.CW.Core.Services.Security;
 using Nop.Services.Catalog;
@@ -40,6 +41,7 @@ public class ProductSyncService : IProductSyncService
     private readonly IRepository<Product> _productRepository;
     private readonly IProductAttributeParser _productAttributeParser;
     private readonly IOdooProductTaxService _productTaxService;
+    private readonly IOrderableCombinationService _orderableCombinationService;
     private readonly OdooSettings _settings;
 
     /// <summary>
@@ -105,7 +107,7 @@ public class ProductSyncService : IProductSyncService
 
     /// <summary>
     /// Generic-attribute key storing the product's last synced Odoo change marker
-    /// (<c>estore_sync_revision|write_date|tax</c>, see <see cref="GetSyncMarker"/>).
+    /// (<c>estore_sync_revision|write_date|tax|variants</c>, see <see cref="GetSyncMarker"/>).
     /// </summary>
     private const string OdooProductSyncMarkerAttribute = "Odoo.ProductSyncMarker";
 
@@ -140,6 +142,7 @@ public class ProductSyncService : IProductSyncService
         IRepository<Product> productRepository,
         IProductAttributeParser productAttributeParser,
         IOdooProductTaxService productTaxService,
+        IOrderableCombinationService orderableCombinationService,
         OdooSettings settings)
     {
         _productService = productService;
@@ -159,6 +162,7 @@ public class ProductSyncService : IProductSyncService
         _productRepository = productRepository;
         _productAttributeParser = productAttributeParser;
         _productTaxService = productTaxService;
+        _orderableCombinationService = orderableCombinationService;
         _settings = settings;
     }
     #endregion
@@ -399,7 +403,7 @@ public class ProductSyncService : IProductSyncService
 
             if (existingProduct != null)
             {
-                // Incremental: skip only when the revision, the write_date and the tax all match the last sync.
+                // Incremental: skip only when the revision, the write_date, the tax and the variants all match the last sync.
                 var storedMarker = await _genericAttributeService.GetAttributeAsync<string>(existingProduct, OdooProductSyncMarkerAttribute);
                 var currentMarker = GetSyncMarker(odooProduct, tax);
                 if (!string.IsNullOrEmpty(storedMarker) && string.Equals(storedMarker, currentMarker, StringComparison.Ordinal))
@@ -682,13 +686,20 @@ public class ProductSyncService : IProductSyncService
     }
 
     /// <summary>
-    /// The change marker for an Odoo template: <c>estore_sync_revision|write_date|tax</c>. What bumps the
+    /// The change marker for an Odoo template: <c>estore_sync_revision|write_date|tax|variants</c>. What bumps the
     /// revision is configured in Odoo and not guaranteed to cover every edit; write_date is maintained
     /// by the ORM on every write, so the pair only matches when neither has moved. A tax's rate, whether prices
     /// include it, and nop's own tax settings change without touching the product, so the tax is part of the marker.
+    /// Archiving a variant, or restoring one, does not touch the template either: the variants it has now are part of it too.
     /// </summary>
-    internal static string GetSyncMarker(OdooProductResponse odooProduct, OdooProductTax tax) =>
-        $"{odooProduct.SyncRevision}|{odooProduct.WriteDate}|{tax.Marker}";
+    internal static string GetSyncMarker(OdooProductResponse odooProduct, OdooProductTax tax)
+    {
+        // Odoo lists only the variants that are not archived. Their number and a short hash: a product can have hundreds
+        var variantIds = (odooProduct.ProductVariantIds ?? []).Order().ToList();
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(',', variantIds))))[..12];
+
+        return $"{odooProduct.SyncRevision}|{odooProduct.WriteDate}|{tax.Marker}|{variantIds.Count} variants {hash}";
+    }
 
     /// <summary>
     /// Records the product's change marker as a generic attribute, so an unchanged product can be
@@ -961,8 +972,7 @@ public class ProductSyncService : IProductSyncService
         {
             await _odooLog.InformationAsync($"_____No attributes or variants for product {nopProduct.Name}",
                 logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: nopProduct.Id);
-            await ClearPricesOfMissingVariantsAsync(logEventId, nopProduct, []);
-            return true;
+            return await RetireMissingVariantsAsync(logEventId, nopProduct, [], odooOptionIds: []);
         }
 
         try
@@ -976,8 +986,7 @@ public class ProductSyncService : IProductSyncService
             {
                 await _odooLog.InformationAsync($"_____No attribute lines found for product {odooProduct.Id}",
                     logEventId, entityType: "Product", odooEntityId: odooProduct.Id);
-                await ClearPricesOfMissingVariantsAsync(logEventId, nopProduct, []);
-                return true;
+                return await RetireMissingVariantsAsync(logEventId, nopProduct, [], odooOptionIds: []);
             }
 
             // Step 2: Create/find nopCommerce attributes and mappings
@@ -1081,7 +1090,7 @@ public class ProductSyncService : IProductSyncService
                     && variantsSynced;
             }
 
-            return true;
+            return await RetireMissingVariantsAsync(logEventId, nopProduct, [], attributeMappingLookup.Values);
         }
         catch (Exception ex)
         {
@@ -1618,10 +1627,10 @@ public class ProductSyncService : IProductSyncService
     #region Variant sync
 
     /// <summary>
-    /// Creates or updates a combination for each Odoo variant, and clears the price of the ones Odoo did not return.
+    /// Creates or updates a combination for each Odoo variant, and stops the sale of the ones Odoo did not return.
     /// </summary>
-    /// <returns>False when a variant could not be saved, so that the product is synced again on the next run. A variant
-    /// whose attributes have no match in nop does not count: trying again would not change that.</returns>
+    /// <returns>False when a variant could not be saved or cannot be ordered, so that the product is synced again on the next run.
+    /// A variant whose attributes have no match in nop does not count: trying again would not change that.</returns>
     private async Task<bool> SyncProductVariantsAsync(int logEventId,
         Product parentProduct,
         List<ProductVariantResponse> variants,
@@ -1637,6 +1646,7 @@ public class ProductSyncService : IProductSyncService
 
         // The product's combinations, loaded once; copied because the service may return a cached list.
         var existingCombinations = (await _productAttributeService.GetAllProductAttributeCombinationsAsync(parentProduct.Id)).ToList();
+        var options = await GetOptionsToChooseAsync(parentProduct.Id);
 
         foreach (var variant in variants)
         {
@@ -1651,8 +1661,14 @@ public class ProductSyncService : IProductSyncService
 
                 var variantSku = GenerateVariantSku(variant, parentProduct.Sku);
 
-                // Check if the combination already exists (by its Odoo link, see FindExistingCombination)
-                var existingCombination = FindExistingCombination(existingCombinations, variant);
+                // Build AttributesXml from variant's attribute value IDs
+                var isNew = !existingCombinations.Any(combination => IsCombinationOf(combination, variant));
+                var attributesXml = await BuildAttributesXmlAsync(logEventId,
+                    variant, templateAttrValues, attributeMappingLookup, attrValueLookup, logUnknownOptions: isNew);
+
+                // Check if the combination already exists
+                var existingCombination = await FindExistingCombinationAsync(
+                    existingCombinations.Where(combination => !returnedIds.Contains(combination.Id)).ToList(), variant, attributesXml, options);
                 if (existingCombination != null)
                 {
                     // Update existing combination
@@ -1662,11 +1678,6 @@ public class ProductSyncService : IProductSyncService
                     synced++;
                     continue;
                 }
-
-                // Build AttributesXml from variant's attribute value IDs
-                var attributesXml = await BuildAttributesXmlAsync(logEventId,
-                    variant, templateAttrValues, attributeMappingLookup, attrValueLookup);
-
                 if (string.IsNullOrEmpty(attributesXml) && variant.ProductTemplateAttributeValueIds?.Any() == true)
                 {
                     await _odooLog.WarningAsync($"_____Could not build AttributesXml for variant {variant.Id} - skipping",
@@ -1706,13 +1717,87 @@ public class ProductSyncService : IProductSyncService
             }
         }
 
-        await ClearPricesOfMissingVariantsAsync(logEventId, parentProduct, returnedIds);
+        var allCanBeOrdered = await RetireMissingVariantsAsync(logEventId, parentProduct, returnedIds, attributeMappingLookup.Values);
 
         await _odooLog.InformationAsync($"_____Variant sync for {parentProduct.Name}: {synced} synced, {failed} failed",
             logEventId, entityType: "Product", nopEntityId: parentProduct.Id);
 
-        return allSaved;
+        return allSaved && allCanBeOrdered;
     }
+
+    /// <summary>
+    /// The options a customer chooses a variant by. A checkbox is not one: a line finds its combination without the ones no
+    /// combination is made of.
+    /// </summary>
+    private async Task<List<ProductAttributeMapping>> GetOptionsToChooseAsync(int productId) =>
+        (await _productAttributeService.GetProductAttributeMappingsByProductIdAsync(productId))
+            .Where(mapping => mapping.ShouldHaveValues() && !mapping.IsNonCombinable() && mapping.AttributeControlType != AttributeControlType.Checkboxes)
+            .ToList();
+
+    /// <summary>
+    /// Stops the sale of the choices Odoo did not return, such as an archived size. Their combinations stay, so that the orders
+    /// and returns that have them still read correctly, but they can no longer be ordered and have no price of their own.
+    /// </summary>
+    /// <param name="logEventId">The run's log event</param>
+    /// <param name="product">The nop product</param>
+    /// <param name="returnedIds">The combinations of the variants Odoo returned</param>
+    /// <param name="odooOptionIds">The product's options in nop that it has in Odoo</param>
+    /// <returns>False when a variant cannot be ordered because nop has an option that Odoo does not have, or hides (logged). The
+    /// product must then not be recorded as synced: an administrator deletes the option in nop, which Odoo does not notice, and
+    /// the next run finishes the work.</returns>
+    private async Task<bool> RetireMissingVariantsAsync(int logEventId, Product product, HashSet<int> returnedIds, ICollection<int> odooOptionIds)
+    {
+        var combinations = await _productAttributeService.GetAllProductAttributeCombinationsAsync(product.Id);
+
+        // A product with no combination from Odoo is sold as nop sells it: its options, if it has any, are nop's own
+        var hasOdooVariants = combinations.Any(combination => IsLinkedToAnotherVariant(combination, link: null));
+        var orderable = combinations.Where(combination => returnedIds.Contains(combination.Id)).ToList();
+
+        if (await _orderableCombinationService.SetOrderableCombinationsAsync(product, hasOdooVariants ? returnedIds : null) && hasOdooVariants)
+        {
+            // A variant whose options changed has its earlier combination too: that one is not named, because the variant is still sold
+            var retired = combinations
+                .Where(combination => !returnedIds.Contains(combination.Id)
+                    && orderable.All(sold => sold.ManufacturerPartNumber != combination.ManufacturerPartNumber))
+                .Select(combination => combination.Sku)
+                .ToList();
+            await _odooLog.InformationAsync(
+                $"_____{returnedIds.Count} variant(s) of {product.Name} can be ordered" + (retired.Count > 0 ? $"; not in Odoo, so no longer: {string.Join(", ", retired)}." : "."),
+                logEventId, entityType: "Product", nopEntityId: product.Id);
+        }
+
+        await ClearPricesOfMissingVariantsAsync(logEventId, product, returnedIds);
+
+        if (!hasOdooVariants)
+            return true;
+
+        // A choice with an option its variant does not have matches no combination. A variant without options is the product
+        // itself, whatever is chosen, unless another combination has the option
+        var options = await GetOptionsToChooseAsync(product.Id);
+        var unknownOptions = options
+            .Where(option => !odooOptionIds.Contains(option.Id) && (orderable.Count == 0 || orderable.Any(combination => !HasOption(combination, option)
+                && (options.Any(other => HasOption(combination, other)) || combinations.Any(other => HasOption(other, option))))))
+            .ToList();
+        if (unknownOptions.Count == 0)
+            return true;
+
+        var names = new List<string>();
+        foreach (var option in unknownOptions)
+            names.Add((await _productAttributeService.GetProductAttributeByIdAsync(option.ProductAttributeId))?.Name);
+
+        var affected = orderable.Count(combination => unknownOptions.Any(option => !HasOption(combination, option)));
+        await _odooLog.WarningAsync(
+            $"_____{product.Name}: {(orderable.Count == 0 ? "it" : $"{affected} of its {orderable.Count} variant(s)")} cannot be ordered with {string.Join(", ", names)}, which the product does not have, or hides, in Odoo. Delete that option, and the combinations that use it, on the product's page in nop. The next sync does the rest.",
+            logEventId, entityType: "Product", nopEntityId: product.Id);
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a combination is made of an option.
+    /// </summary>
+    private bool HasOption(ProductAttributeCombination combination, ProductAttributeMapping option) =>
+        _productAttributeParser.ParseValues(combination.AttributesXml, option.Id).Any();
 
     /// <summary>
     /// Clears the own price of the combinations made from Odoo variants that Odoo did not return, such as an archived
@@ -1738,28 +1823,59 @@ public class ProductSyncService : IProductSyncService
 
         if (missing.Count > 0)
             await _odooLog.InformationAsync(
-                $"_____{missing.Count} variant(s) of {product.Name} are no longer in Odoo ({string.Join(", ", missing.Select(c => c.Sku))}): their own price was removed, and they cost the product's price plus the extras of their options.",
+                $"_____{missing.Count} earlier combination(s) of {product.Name} ({string.Join(", ", missing.Select(c => c.Sku))}): their own price was removed.",
                 logEventId, entityType: "Product", nopEntityId: product.Id);
     }
 
     /// <summary>
-    /// Finds the combination for an Odoo variant (product.product) among the product's combinations:
-    /// by its Odoo link <c>ODOO_{id}</c>; else by the link the original sync wrote
-    /// (<c>{parentSku}_ODOOVAR_{id}_{code}</c>), so its combinations are adopted rather than duplicated;
-    /// else by the variant's code, on a combination not linked to another variant.
+    /// Finds the combination to sell an Odoo variant (product.product) with: one with the variant's options, or one of the
+    /// variant's own that has them and more. Of several, the first that has every option the product page asks for.
     /// </summary>
-    private static ProductAttributeCombination FindExistingCombination(
-        IList<ProductAttributeCombination> combinations, ProductVariantResponse variant)
+    /// <remarks>
+    /// nop finds a line's combination by its options and takes the first. So the options count before the Odoo link: a size
+    /// deleted in Odoo and created again takes over the combination of the old one. The options of a combination never change,
+    /// because the lines, orders and returns that have it are found by them. A variant with new options in Odoo (a fit added to a
+    /// shirt, a size renamed) gets a new combination, and the one it had stays with its link: an order not sent yet finds the
+    /// variant by it. An option that Odoo no longer has, and nop still asks for, is why one with more options serves too.
+    /// </remarks>
+    /// <param name="combinations">The product's combinations that no variant of this run has yet</param>
+    /// <param name="variant">The Odoo variant</param>
+    /// <param name="attributesXml">The variant's options in nop</param>
+    /// <param name="options">The options the customer chooses a variant by</param>
+    private async Task<ProductAttributeCombination> FindExistingCombinationAsync(IList<ProductAttributeCombination> combinations,
+        ProductVariantResponse variant, string attributesXml, IList<ProductAttributeMapping> options)
+    {
+        var variantOptions = await _productAttributeParser.ParseProductAttributeMappingsAsync(attributesXml);
+        var candidates = new List<ProductAttributeCombination>();
+
+        foreach (var combination in combinations)
+        {
+            var hasVariantOptions = variantOptions.All(option => _productAttributeParser.ParseValues(attributesXml, option.Id).ToHashSet()
+                .SetEquals(_productAttributeParser.ParseValues(combination.AttributesXml, option.Id)));
+
+            if (hasVariantOptions && (IsCombinationOf(combination, variant)
+                || (variantOptions.Count > 0 && !options.Any(option => variantOptions.All(own => own.Id != option.Id) && HasOption(combination, option)))))
+                candidates.Add(combination);
+        }
+
+        return candidates.FirstOrDefault(combination => options.Where(option => option.IsRequired).All(option => HasOption(combination, option)))
+            ?? candidates.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Whether a combination was made for an Odoo variant: by its Odoo link <c>ODOO_{id}</c>, or the link the original sync wrote
+    /// (<c>{parentSku}_ODOOVAR_{id}_{code}</c>), so its combinations are adopted rather than duplicated; else by the variant's
+    /// code, on a combination not linked to another variant.
+    /// </summary>
+    private static bool IsCombinationOf(ProductAttributeCombination combination, ProductVariantResponse variant)
     {
         var link = OdooLink(variant.Id);
-        var legacyLink = $"_ODOOVAR_{variant.Id}_";
 
-        return combinations.FirstOrDefault(c => string.Equals(c.ManufacturerPartNumber, link, StringComparison.Ordinal))
-            ?? combinations.FirstOrDefault(c => c.ManufacturerPartNumber?.Contains(legacyLink, StringComparison.Ordinal) == true)
-            ?? (string.IsNullOrWhiteSpace(variant.DefaultCode)
-                ? null
-                : combinations.FirstOrDefault(c =>
-                    string.Equals(c.Sku, variant.DefaultCode, StringComparison.Ordinal) && !IsLinkedToAnotherVariant(c, link)));
+        return string.Equals(combination.ManufacturerPartNumber, link, StringComparison.Ordinal)
+            || combination.ManufacturerPartNumber?.Contains($"_ODOOVAR_{variant.Id}_", StringComparison.Ordinal) == true
+            || (!string.IsNullOrWhiteSpace(variant.DefaultCode)
+                && string.Equals(combination.Sku, variant.DefaultCode, StringComparison.Ordinal)
+                && !IsLinkedToAnotherVariant(combination, link));
     }
 
     /// <summary>
@@ -1797,13 +1913,15 @@ public class ProductSyncService : IProductSyncService
     ///
     /// The mapping: variant.ProductTemplateAttributeValueIds contains Odoo PTAV IDs.
     /// Each PTAV has an Attribute (e.g. Color) and a value name (e.g. Red).
-    /// We look up the corresponding nopCommerce mapping ID and value ID.
+    /// We look up the corresponding nopCommerce mapping ID and value ID. An option nop does not have, such as one hidden in
+    /// Odoo, is left out, and logged when the variant is new.
     /// </summary>
     private async Task<string> BuildAttributesXmlAsync(int logEventId,
         ProductVariantResponse variant,
         List<ProductTemplateAttributeValueResponse> templateAttrValues,
         Dictionary<int, int> attributeMappingLookup,
-        Dictionary<int, int> attrValueLookup)
+        Dictionary<int, int> attrValueLookup,
+        bool logUnknownOptions)
     {
         var ptavIds = variant.ProductTemplateAttributeValueIds;
         if (ptavIds == null || !ptavIds.Any())
@@ -1818,8 +1936,9 @@ public class ProductSyncService : IProductSyncService
         {
             if (!attrValueLookup.TryGetValue(ptavId, out var nopValueId))
             {
-                await _odooLog.WarningAsync($"_____No nopCommerce value mapping for Odoo PTAV {ptavId}",
-                    logEventId, entityType: "AttributeValue", odooEntityId: ptavId);
+                if (logUnknownOptions)
+                    await _odooLog.WarningAsync($"_____No nopCommerce value mapping for Odoo PTAV {ptavId}",
+                        logEventId, entityType: "AttributeValue", odooEntityId: ptavId);
                 continue;
             }
 
@@ -1827,16 +1946,18 @@ public class ProductSyncService : IProductSyncService
             var ptav = templateAttrValues.FirstOrDefault(v => v.Id == ptavId);
             if (ptav == null)
             {
-                await _odooLog.WarningAsync($"_____PTAV {ptavId} not found in template attribute values",
-                    logEventId, entityType: "AttributeValue", odooEntityId: ptavId);
+                if (logUnknownOptions)
+                    await _odooLog.WarningAsync($"_____PTAV {ptavId} not found in template attribute values",
+                        logEventId, entityType: "AttributeValue", odooEntityId: ptavId);
                 continue;
             }
 
             var odooAttrId = ptav.Attribute.Id;
             if (!attributeMappingLookup.TryGetValue(odooAttrId, out var nopMappingId))
             {
-                await _odooLog.WarningAsync($"_____No nopCommerce mapping for Odoo attribute {odooAttrId}",
-                    logEventId, entityType: "Attribute", odooEntityId: odooAttrId);
+                if (logUnknownOptions)
+                    await _odooLog.WarningAsync($"_____No nopCommerce mapping for Odoo attribute {odooAttrId}",
+                        logEventId, entityType: "Attribute", odooEntityId: odooAttrId);
                 continue;
             }
 

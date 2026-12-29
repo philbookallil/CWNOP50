@@ -1766,6 +1766,7 @@ public class CWCorePlugin : BasePlugin, IWidgetPlugin
             ["Plugins.CW.Core.ShoppingCart.CannotRemoveReturnedItem"] = "This item belongs to a return request and cannot be removed from the cart.",
             ["Plugins.CW.Core.ShoppingCart.CannotChangeReturnedItem"] = "This item is part of an approved return and cannot be reduced below {0}. You can still increase the quantity.",
             ["Plugins.CW.Core.ShoppingCart.ItemNotFound"] = "This item is no longer in your cart. Please refresh the page.",
+            ["Plugins.CW.Core.ShoppingCart.OptionsNotAvailable"] = "This item is not available in the options you chose. Please choose others.",
 
             ["Plugins.CW.Core.PackNameCheckout.ShippingAddress"] = "Shipping Address",
             ["Plugins.CW.Core.PackNameCheckout.EmptyShoppingCart"] = "Your Shopping Cart is empty!",

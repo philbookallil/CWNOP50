@@ -448,7 +448,9 @@ public class ExchangesLogic : IExchangesLogic
             }
             else // Second pathway: the replacement goes to the cart and the customer checks out (extra money, fees, or the restored entitlement pays)
             {
-                if (await RegisterApprovedExchangedItemsAsync(returnRequest, returnRequestItem))
+                var notAddedReasons = await RegisterApprovedExchangedItemsAsync(returnRequest, returnRequestItem);
+
+                if (notAddedReasons.Count == 0)
                 {
                     // We must flag the Exchange request as needing further actions (needs completion)
                     await _exchangeService.SetExchangeRequestNeedsCompletionAsync(returnRequestItem);
@@ -473,6 +475,8 @@ public class ExchangesLogic : IExchangesLogic
                     await CleanupFailedExchangeWorkflowAsync(returnRequest, creditNoteWasApplied);
 
                     result.AddError("Could not add approved exchanged items to the customer's cart");
+                    foreach (var reason in notAddedReasons)
+                        result.AddError(reason);
                 }
             }
         }
@@ -568,7 +572,13 @@ public class ExchangesLogic : IExchangesLogic
             await _subsidyCreditService.DeleteSubsidyRestoreItemsForCaseLineAsync(caseLine.Id);
     }
 
-    protected virtual async Task<bool> RegisterApprovedExchangedItemsAsync(ReturnRequest returnRequest, ReturnRequestItem returnRequestItem)
+    /// <summary>
+    /// Puts the replacement of an approved exchange in the customer's cart, all of it or nothing
+    /// </summary>
+    /// <param name="returnRequest">The approved return request</param>
+    /// <param name="returnRequestItem">The approved line</param>
+    /// <returns>Why the replacement could not be added; empty when it is in the cart</returns>
+    protected virtual async Task<IList<string>> RegisterApprovedExchangedItemsAsync(ReturnRequest returnRequest, ReturnRequestItem returnRequestItem)
     {
         var customer = await _customerService.GetCustomerByIdAsync(returnRequest.CustomerId);
         var productItems = await _exchangeService.BuildProductsListForReturnOrderAsync(returnRequest, returnRequestItem);
@@ -594,7 +604,7 @@ public class ExchangesLogic : IExchangesLogic
             {
                 await _logger.ErrorAsync($"Exchange approval: product {template.ProductId} for return request {returnRequest.Id} no longer exists");
                 await RollBackAsync();
-                return false;
+                return [$"Product {template.ProductId} no longer exists"];
             }
 
             //addRequiredProducts: false - a replacement is not a sale, so the products it requires are not added
@@ -609,7 +619,7 @@ public class ExchangesLogic : IExchangesLogic
             {
                 await _logger.ErrorAsync($"Exchange approval: could not add product {product.Id} to the cart for return request {returnRequest.Id}: {string.Join("; ", warnings)}");
                 await RollBackAsync();
-                return false;
+                return warnings;
             }
 
             //AddToCartAsync returns warnings, not the row it wrote, so find it the same way AddToCartAsync
@@ -630,7 +640,7 @@ public class ExchangesLogic : IExchangesLogic
                 //exits. Never trust "no warnings" as proof the row exists.
                 await _logger.ErrorAsync($"Exchange approval: product {product.Id} was not found in the cart after adding it for return request {returnRequest.Id}");
                 await RollBackAsync();
-                return false;
+                return [$"Product {product.Id} was not found in the cart after adding it"];
             }
 
             addedCartItems.Add(cartItem);
@@ -639,7 +649,7 @@ public class ExchangesLogic : IExchangesLogic
             await _exchangeService.AssignCartItemToReturnRequestItemAsync(cartItem, returnRequestItem);
         }
 
-        return true;
+        return [];
 
         async Task RollBackAsync()
         {

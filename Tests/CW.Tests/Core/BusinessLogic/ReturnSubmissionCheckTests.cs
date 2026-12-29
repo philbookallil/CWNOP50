@@ -10,6 +10,7 @@ using Nop.Plugin.CW.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Models.Exchanges;
+using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.CW.Core.Services.PackNames;
@@ -55,6 +56,7 @@ public class ReturnSubmissionCheckTests
     private Dictionary<int, int> _returnable = null!;
     private Mock<IAclService> _aclService = null!;
     private Mock<IProductService> _productService = null!;
+    private Mock<IOrderableCombinationService> _orderable = null!;
     private (PackName? packName, ExchangeType? replacement) _aclScope;
 
     [SetUp]
@@ -83,7 +85,7 @@ public class ReturnSubmissionCheckTests
 
         var orderService = new Mock<IOrderService>();
         orderService.Setup(service => service.GetOrderItemsAsync(Order.Id, null, null, 0))
-            .ReturnsAsync(new List<OrderItem> { new() { Id = OrderItemId, OrderId = Order.Id, ProductId = ReturnedProductId, Quantity = 3 } });
+            .ReturnsAsync(new List<OrderItem> { new() { Id = OrderItemId, OrderId = Order.Id, ProductId = ReturnedProductId, Quantity = 3, AttributesXml = "returned" } });
 
         _productService = new Mock<IProductService>();
         _productService.Setup(service => service.GetProductByIdAsync(ReturnedProductId)).ReturnsAsync(new Product { Id = ReturnedProductId, Published = true, VisibleIndividually = true });
@@ -150,7 +152,16 @@ public class ReturnSubmissionCheckTests
         var localizationService = new Mock<ILocalizationService>();
         localizationService.Setup(service => service.GetResourceAsync(It.IsAny<string>())).ReturnsAsync((string key) => key[(key.LastIndexOf('.') + 1)..]);
 
+        //every choice can be ordered unless a test says so; the options chosen are written as "mapping:value;"
+        _orderable = new Mock<IOrderableCombinationService>();
+        _orderable.Setup(service => service.CanBeOrderedAsync(It.IsAny<Product>(), It.IsAny<string>())).ReturnsAsync(true);
+        var parser = new Mock<IProductAttributeParser>();
+        parser.Setup(p => p.AddProductAttribute(It.IsAny<string>(), It.IsAny<ProductAttributeMapping>(), It.IsAny<string>(), null))
+            .Returns((string xml, ProductAttributeMapping mapping, string value, int? _) => $"{xml}{mapping.Id}:{value};");
+
         _logic = TestObject.Create<ReturnSubmissionLogic>();
+        TestObject.Set(_logic, "_orderableCombinationService", _orderable.Object);
+        TestObject.Set(_logic, "_productAttributeParser", parser.Object);
         TestObject.Set(_logic, "_exchangeService", _exchangeService.Object);
         TestObject.Set(_logic, "_returnRequestService", returnRequestService.Object);
         TestObject.Set(_logic, "_orderService", orderService.Object);
@@ -302,6 +313,27 @@ public class ReturnSubmissionCheckTests
     {
         (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, OptionsProductId, new Dictionary<int, int> { [SizeMappingId] = 902 })))
             .Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task A_replacement_in_options_that_cannot_be_ordered_is_refused()
+    {
+        _orderable.Setup(service => service.CanBeOrderedAsync(It.Is<Product>(product => product.Id == OptionsProductId), $"{SizeMappingId}:902;")).ReturnsAsync(false);
+
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, OptionsProductId, new Dictionary<int, int> { [SizeMappingId] = 902 })))
+            .Should().Equal("ReplacementNotAvailable");
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.DifferentStyle, OptionsProductId, new Dictionary<int, int> { [SizeMappingId] = 901 })))
+            .Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task An_exact_exchange_needs_the_returned_options_to_be_on_sale_still()
+    {
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.Exact))).Should().BeEmpty();
+
+        _orderable.Setup(service => service.CanBeOrderedAsync(It.Is<Product>(product => product.Id == ReturnedProductId), "returned")).ReturnsAsync(false);
+
+        (await CheckAsync(Submission(ExchangeReturnMode.Exchange, 1, ExchangeType.Exact))).Should().Equal("ReplacementNotAvailable");
     }
 
     [Test]

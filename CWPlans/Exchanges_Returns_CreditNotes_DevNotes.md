@@ -442,6 +442,13 @@ the reference doc's Known Issues as unreachable).
 
 Newest first.
 
+**2026-12-28 — A replacement that is no longer sold is refused, and the approval says why.** A variant archived in Odoo can no
+longer be ordered (`Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §15). The exchange form refuses it, an
+exact exchange of it included, and so does an approval whose variant was archived after the request. An approved replacement already
+in the cart stays valid, because the customer cannot remove that line; units added to it are refused. The dev-site run found that the
+approval page showed only the general message, with the reason in nop's log: `RegisterApprovedExchangedItemsAsync` now returns the
+reasons and the page shows them, whatever the cart's reason is. Reference §4, §6.4, §7, §9.4.
+
 **2026-12-01 — An "Add Name" checkbox follows the carried print name.** The Odoo product sync gives an optional print
 name a checkbox priced at Odoo's extra, with the name box shown by it (manager question Q17;
 `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §4.6). Decided (Eduardo, Option A): the

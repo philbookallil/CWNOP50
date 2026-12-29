@@ -21,9 +21,6 @@ public class BulkOrderSkeleton
 
     /// <summary>One entry per combination whose XML parsed to a non-empty signature.</summary>
     public List<BulkOrderSkeletonCombination> Combinations { get; set; } = [];
-
-    /// <summary>Every mapping id appearing in at least one signature.</summary>
-    public List<int> MappingIdsInAnySignature { get; set; } = [];
 }
 
 /// <summary>One mapping's derived data. The mapping ENTITY is re-read; this is what it cost to derive.</summary>

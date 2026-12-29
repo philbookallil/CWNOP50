@@ -2,6 +2,7 @@
 using Nop.Core.Caching;
 using Nop.Core.Domain.Catalog;
 using Nop.Plugin.CW.Core.Domain.BulkOrder;
+using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Services.Catalog;
 using Nop.Services.Localization;
 using System.Collections.Immutable;
@@ -17,6 +18,7 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
     #region Fields
 
     protected readonly ILocalizationService _localizationService;
+    protected readonly IOrderableCombinationService _orderableCombinationService;
     protected readonly IProductAttributeService _productAttributeService;
     protected readonly IStaticCacheManager _staticCacheManager;
     protected readonly IWorkContext _workContext;
@@ -26,11 +28,13 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
     #region Ctor
 
     public BulkOrderGridBuilder(ILocalizationService localizationService,
+        IOrderableCombinationService orderableCombinationService,
         IProductAttributeService productAttributeService,
         IStaticCacheManager staticCacheManager,
         IWorkContext workContext)
     {
         _localizationService = localizationService;
+        _orderableCombinationService = orderableCombinationService;
         _productAttributeService = productAttributeService;
         _staticCacheManager = staticCacheManager;
         _workContext = workContext;
@@ -68,7 +72,8 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
         public ISet<int> MappingIdsInAnySignature { get; } = new HashSet<int>();
 
         /// <summary>
-        /// True when nop would reject a selection with no combination row (ShoppingCartService.cs:496-517).
+        /// True when the cart would reject a selection with no combination in Index: nop's own rule
+        /// (ShoppingCartService.cs:496-517), or a product with a list of the combinations that can be ordered.
         /// Read once here so BuildAsync's budget projection and Compose's cells cannot disagree about it.
         /// </summary>
         public bool RestrictsToExistingCombinations { get; init; }
@@ -216,8 +221,6 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
 
         //the index, parsed once. Stored flat and rebuilt by Hydrate: CombinationKey is a
         //record struct over ImmutableArray and cannot be a serialized dictionary key.
-        var signature = new HashSet<int>();
-
         foreach (var combination in combinations)
         {
             var parsed = ParseCombinationKey(combination.AttributesXml);
@@ -234,12 +237,7 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
                     ValueIds = [.. part.ValueIds]
                 })]
             });
-
-            foreach (var mappingId in parsed.MappingIds)
-                signature.Add(mappingId);
         }
-
-        skeleton.MappingIdsInAnySignature = [.. signature];
 
         return skeleton;
     }
@@ -256,6 +254,9 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
     /// </remarks>
     protected virtual async Task<GridData> HydrateAsync(Product product, BulkOrderSkeleton skeleton)
     {
+        //read on every request, as the product's own flags are: the skeleton does not know when the list changes
+        var orderableIds = await _orderableCombinationService.GetOrderableCombinationIdsAsync(product);
+
         var data = new GridData
         {
             Product = product,
@@ -265,9 +266,11 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
             //ShoppingCartService.cs:496-517 - BOTH conditions, or nop sells the selection regardless of
             //whether a combination row exists. Anything less than both here makes the grid stricter than
             //the store it is a front end for. Read from the PRODUCT, never from the skeleton.
+            //A list of orderable combinations restricts too, when there are options to choose from.
             RestrictsToExistingCombinations =
-                product.ManageInventoryMethod == ManageInventoryMethod.ManageStockByAttributes
-                && product.AllowAddingOnlyExistingAttributeCombinations,
+                (product.ManageInventoryMethod == ManageInventoryMethod.ManageStockByAttributes
+                    && product.AllowAddingOnlyExistingAttributeCombinations)
+                || (orderableIds != null && skeleton.Combinations.Count > 0),
 
             //not from the skeleton: a locale resource costs nothing to derive, and this read is a
             //cache hit either way - LoadAllLocaleRecordsOnStartup makes it a dictionary lookup
@@ -308,6 +311,10 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
             if (!combinationsById.TryGetValue(entry.CombinationId, out var combination))
                 continue;
 
+            //the cart refuses it, so the grid has no cell for it
+            if (orderableIds != null && !orderableIds.Contains(combination.Id))
+                continue;
+
             //FromNormalized, not Create: these parts came OUT of a CombinationKey when BuildSkeletonAsync
             //ran, so they are already merged, distinct and ordered, and Create's LINQ pipeline would sort
             //what is already sorted once per combination on every request. BuildSkeletonAsync is the only
@@ -322,10 +329,10 @@ public class BulkOrderGridBuilder : IBulkOrderGridBuilder
             //returns the FIRST match, so keep the first and ignore the rest rather than throwing.
             if (!data.Index.ContainsKey(key))
                 data.Index[key] = combination;
-        }
 
-        foreach (var mappingId in skeleton.MappingIdsInAnySignature)
-            data.MappingIdsInAnySignature.Add(mappingId);
+            foreach (var part in entry.Parts)
+                data.MappingIdsInAnySignature.Add(part.MappingId);
+        }
 
         return data;
     }

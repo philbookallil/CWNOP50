@@ -76,9 +76,6 @@ public readonly record struct CombinationKey(ImmutableArray<CombinationKeyPart> 
         return true;
     }
 
-    /// <summary>The mapping ids this key covers - the signature.</summary>
-    public IEnumerable<int> MappingIds => Parts.Select(part => part.MappingId);
-
     /// <summary>True when this key's signature is exactly the given set of mapping ids.</summary>
     /// <remarks>
     /// The length test is valid because Create merges parts by mapping id. Written as a loop rather than
