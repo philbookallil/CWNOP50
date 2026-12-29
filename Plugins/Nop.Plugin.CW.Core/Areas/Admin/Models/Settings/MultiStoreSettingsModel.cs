@@ -21,6 +21,7 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
         RegistrationSubsidyIds = new List<int>();
         AvailableRegistrationFieldModes = new List<SelectListItem>();
         AvailableRegistrationSubsidies = new List<SelectListItem>();
+        AvailableSubsidyWordings = new List<SelectListItem>();
     }
 
     #endregion
@@ -181,6 +182,11 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
     [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.Subsidy")]
     public bool SubsidyEnable { get; set; }
     public bool SubsidyEnable_OverrideForStore { get; set; }
+
+    [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.SubsidyWordingId")]
+    public int SubsidyWordingId { get; set; }
+    public bool SubsidyWordingId_OverrideForStore { get; set; }
+    public IList<SelectListItem> AvailableSubsidyWordings { get; set; }
 
     #endregion
 

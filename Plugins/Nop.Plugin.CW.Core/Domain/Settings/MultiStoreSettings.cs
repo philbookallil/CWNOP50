@@ -134,6 +134,12 @@ public class MultiStoreSettings : ISettings
 
     public bool SubsidyEnable { get; set; }
 
+    /// <summary>
+    /// The word the store reads for its subsidies (a SubsidyWording value). In the admin area it is the store of the
+    /// address staff use, whether that store has subsidies on or not
+    /// </summary>
+    public int SubsidyWordingId { get; set; }
+
     #endregion
 
     #region Payment

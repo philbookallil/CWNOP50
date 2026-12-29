@@ -8,6 +8,7 @@ using Nop.Plugin.CW.Core.Domain.Messages;
 using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Subsidies.DTOs;
 using Nop.Plugin.CW.Core.Helpers;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.Subsidies;
 using Nop.Services.Affiliates;
 using Nop.Services.Catalog;
@@ -205,6 +206,8 @@ public class PackNameWorkflowMessageService : WorkflowMessageService, IPackNameW
         var store = await _storeService.GetStoreByIdAsync(storeId) ?? await _storeContext.GetCurrentStoreAsync();
         languageId = await EnsureLanguageIsActiveAsync(languageId, store.Id);
 
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
+
         var messageTemplates = await GetActiveMessageTemplatesAsync(CWMessageTemplateSystemNames.CustomerRegistrationImport, store.Id);
         if (!messageTemplates.Any())
             return new List<int>();
@@ -268,6 +271,8 @@ public class PackNameWorkflowMessageService : WorkflowMessageService, IPackNameW
 
         var store = await _storeService.GetStoreByIdAsync(storeId) ?? await _storeContext.GetCurrentStoreAsync();
         var languageId = await EnsureLanguageIsActiveAsync(customer.LanguageId ?? 0, store.Id);
+
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
 
         var messageTemplates = await GetActiveMessageTemplatesAsync(messageTemplateName, store.Id);
         if (!messageTemplates.Any())

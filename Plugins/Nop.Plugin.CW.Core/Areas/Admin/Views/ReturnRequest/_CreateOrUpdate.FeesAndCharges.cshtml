@@ -144,7 +144,7 @@
                             <div class="form-text-row">
                                 @currency.CurrencyCode
                                 <span class="amount">@Math.Abs(priceDifference).ToString("F2")</span>&nbsp;
-                                <span>(returned to whatever paid for it — subsidy to the employee's entitlement, cash as a Credit Note)</span>
+                                <span>@T("Plugins.CW.Core.Admin.Returns.Fees.GivenBackTo")</span>
                             </div>
                         </td>
                     </tr>
@@ -197,11 +197,7 @@
                     <tr class="credit-note-caveat">
                         <td colspan="4">
                             <div class="form-text-row">
-                                <em>
-                                    Anything on this line paid for by subsidy is given back to the employee's
-                                    entitlement when the return is authorised, not raised as a Credit Note, so
-                                    the figure above is an upper bound until then.
-                                </em>
+                                <em>@T("Plugins.CW.Core.Admin.Returns.Fees.CreditIsUpperBound")</em>
                             </div>
                         </td>
                     </tr>

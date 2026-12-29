@@ -13,6 +13,7 @@ Migrated to nopCommerce 5.00 on 2026-10-31: checked against the 5.00 code; the 4
 > (by season), the top-up saves (one transaction each) and the bar before the checkout (§8.2); the SQL in
 > `CWDatabaseService` is unchanged. How the port went is `CWCore_Port_Reference.md`. The items still open are in
 > `Subsidy_PackName_Open_Items.md`; the 4.9 gap analysis is history (`LegacyVersions/Subsidy_PackName_Gap_Analysis_And_Known_Issues.md`).
+> Added 2026-12-28: the word a store reads, "Subsidy" or "Allowance" (§16).
 > Added 2026-11-10: expiry reminders (§15). Re-checked against the code on 2026-11-17 while writing the functional guide
 > (`CWDocs/Subsidy_Functional_Guide.md`): §2.5, §2.6, §2.10, §2.11, §3, §6, §8.1–§8.3, §8.7, §9, §11, §12, §14 and
 > §15 corrected where they had drifted.
@@ -1568,3 +1569,50 @@ templates are kept while the feature is off.
 The dev-site run (2026-11-09/10, a second store added for the store-scope cases) passed 24 of 28 steps; not run on the
 site: the task-disabled warning, uninstall, a deleted branch, and the welcome e-mail's credit text (same call as the
 reminder's, which passed). The spec and its test plan are `Deprecated/Subsidy_Expiry_Reminders_Spec.md`.
+
+## 16. The Word a Store Reads — "Subsidy" or "Allowance"
+
+Evolution Safety and its customers know the subsidy as the *allowance*. The setting **Word for subsidies**
+(`MultiStoreSettings.SubsidyWordingId`, per store, *Subsidy* by default) is in the *Subsidy* card of *Store Settings* and *Default
+settings*. It works at once, whether subsidies are on or off.
+
+**The texts are stored once, with "subsidy", and the word is changed when a text is read.** `LocalizationOverrideService` replaces
+nop's localization service, through which every language resource passes.
+
+| What is read | Whose word |
+|---|---|
+| A page, in the shop or in the admin area | The store of the address (`IStoreContext`, by *Hosts*) |
+| An e-mail, the invoice, the printed return confirmation, the note for Odoo | The store of the order or customer. The code opens `using var … = SubsidyWordingScope.Begin(storeId)` before it reads any text |
+
+**When you add something:**
+
+- **A text a person reads** is a language resource, written with "subsidy". A text that comes from anywhere else (a name in the
+  database, a system name) goes through `ISubsidyWordingService.ApplyAsync`.
+- **An e-mail or document about an order or a customer** opens the scope first. nop's own order e-mails get it for their order codes in
+  `MessageTokenProviderOverride.AddOrderTokensAsync`.
+- **Do not cache a text with the word** for every store, and do not compare one: read a value, not its text. The packname import
+  compares its headings with `PackNameImportHeaders.AreSame`, which takes either word.
+
+**What is skipped inside a text** (`SubsidyWordingHelper`): codes such as `%Subsidy.DaysLeft%`, HTML tags, web addresses, and names the
+word is only a part of. "A subsidy" becomes "an allowance".
+
+**What keeps "subsidy" in every store:** names typed by staff; the text on the *Languages* and *Message templates* pages, and nop's
+*Send test e-mail*; the page addresses; system names, the system log and nop's raw order export; activity log comments, which keep the
+word of the address they were written at. Only the English word is changed.
+
+An order that subsidy paid for in full keeps the system name "Subsidy" as its payment method. The pages, e-mails and invoice show its
+text through `GetOrderPaymentMethodTextAsync`.
+
+**Hosts must hold each address exactly as people open it**, with and without `www`, and with the port if there is one. nop gives an
+address it does not find to the first store.
+
+Unit tests: `SubsidyWordingHelperTests` (it also reads every text the plugins install), `LocalizationOverrideServiceTests`,
+`SubsidyWordingEmailTests`, `SubsidyWordingPagesTests`, `PackNameImportServiceTests`, `OrderSyncServiceTests`.
+
+### 16.1 The dev-site run of 2026-12-29
+
+T0–T11 passed with store 1 switched between the two words and store 2, opened at its own address, on *Subsidy*: the shop, the admin area,
+order 6086 with its invoice and e-mails, and return 4015 authorised from store 2 (the page said "subsidy", the customer's e-mail
+"allowance"). **Not opened:** the Dashboard, which is not installed on that site; a unit test reads its texts. **Still to check:** the note
+on the Odoo sales order, on the new staging. The welcome, expiry and approval e-mails were not sent in the run; the unit tests build
+each with both words.

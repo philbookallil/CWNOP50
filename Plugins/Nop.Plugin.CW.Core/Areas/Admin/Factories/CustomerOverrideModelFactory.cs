@@ -11,6 +11,7 @@ using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.CreditNotes;
 using Nop.Plugin.CW.Core.Services.Customers;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.MultiStores;
 using Nop.Plugin.CW.Core.Services.PackNames;
 using Nop.Plugin.CW.Core.Services.Settings;
@@ -48,6 +49,7 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
     protected readonly IPackNameModelFactory _packNameModelFactory;
     protected readonly ICWFeatureService _cwFeatureService;
     protected readonly ICreditNotesService _creditNotesService;
+    protected readonly ISubsidyWordingService _subsidyWordingService;
 
     #endregion
 
@@ -99,7 +101,8 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
         IMultiStoreService multiStoreService,
         IPackNameModelFactory packNameModelFactory,
         ICWFeatureService cwFeatureService,
-        ICreditNotesService creditNotesService) : base(addressSettings,
+        ICreditNotesService creditNotesService,
+        ISubsidyWordingService subsidyWordingService) : base(addressSettings,
                                         customerSettings,
                                         dateTimeSettings,
                                         gdprSettings,
@@ -148,6 +151,7 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
         _packNameModelFactory = packNameModelFactory;
         _cwFeatureService = cwFeatureService;
         _creditNotesService = creditNotesService;
+        _subsidyWordingService = subsidyWordingService;
     }
 
     #endregion
@@ -586,6 +590,19 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
             keepId: model.BranchId > 0 ? model.BranchId : null);
 
         model.StoreId = storeId;
+
+        return model;
+    }
+
+    /// <summary>
+    /// nop's activity log of a customer, with the names of the activity types in the store's word
+    /// </summary>
+    public override async Task<CustomerActivityLogListModel> PrepareCustomerActivityLogListModelAsync(CustomerActivityLogSearchModel searchModel, Customer customer)
+    {
+        var model = await base.PrepareCustomerActivityLogListModelAsync(searchModel, customer);
+
+        foreach (var entry in model.Data ?? [])
+            entry.ActivityLogTypeName = await _subsidyWordingService.ApplyAsync(entry.ActivityLogTypeName);
 
         return model;
     }

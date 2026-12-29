@@ -277,13 +277,13 @@ public class ReturnsController : ReturnRequestController
         }
 
         if (workflowResult.SubsidyWasRestored)
-            _notificationService.SuccessNotification($"The subsidy spent on the returned item was given back to the employee's entitlement for the Return Request with ID: {returnRequest.Id}");
+            _notificationService.SuccessNotification(string.Format(await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Returns.SubsidyGivenBack"), returnRequest.Id));
 
         if (workflowResult.CreditNoteWasCreated)
             _notificationService.SuccessNotification($"A Credit Note was created to account for the Return Request with ID: {returnRequest.Id}");
 
         if (workflowResult.FeesNotDeductible)
-            _notificationService.WarningNotification($"The Return Request with ID: {returnRequest.Id} carries fees, but the returned item was paid by subsidy, so there is no Credit Note to deduct them from. Nothing has been charged. Set the Repackaged / Re-Shipped quantities to zero and remove the additional fee BEFORE authorising a return like this one — once it is authorised the case is final and those boxes can no longer be edited.");
+            _notificationService.WarningNotification(string.Format(await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Returns.FeesNotDeductible"), returnRequest.Id));
 
         if (workflowResult.OrderWasPlaced)
             _notificationService.SuccessNotification($"An Order has been created automatically to account for the Return Request with ID: {returnRequest.Id}");

@@ -384,6 +384,16 @@
                         <span asp-validation-for="SubsidyEnable"></span>
                     </div>
                 </div>
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="SubsidyWordingId_OverrideForStore" asp-input="SubsidyWordingId" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="SubsidyWordingId" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="SubsidyWordingId" asp-items="Model.AvailableSubsidyWordings" />
+                        <span asp-validation-for="SubsidyWordingId"></span>
+                    </div>
+                </div>
             </div>
         </nop-card>
         <nop-card asp-name="bulkorder-defaults" asp-icon="fas fa-th" asp-title="@T("Plugins.CW.Core.Admin.MultiStores.Settings.BulkOrderSection")" asp-hide-block-attribute-name="@hideBulkOrderBlockAttributeName" asp-hide="@hideBulkOrderBlock" asp-advanced="false">

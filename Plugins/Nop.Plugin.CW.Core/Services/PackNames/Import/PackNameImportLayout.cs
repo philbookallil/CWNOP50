@@ -316,6 +316,29 @@ public static class PackNameImportHeaders
     ];
 
     /// <summary>
+    /// The header of a subsidy group in any store's word (see SubsidyWording): "Subsidy 1 credit", "Allowance 1 credit"
+    /// </summary>
+    private static readonly Regex _subsidyHeader = new(
+        $@"^({string.Join('|', Enum.GetNames<SubsidyWording>())}) (?<rest>\d+( credit| start| end)?)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Whether two headers name the same column. A subsidy group's is the same in every store's word: the template may
+    /// have been downloaded at another store's address, or before the store changed its word.
+    /// </summary>
+    public static bool AreSame(string header, string other)
+    {
+        if (string.Equals(header, other, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var subsidyHeader = _subsidyHeader.Match(header ?? string.Empty);
+        var otherSubsidyHeader = _subsidyHeader.Match(other ?? string.Empty);
+
+        return subsidyHeader.Success && otherSubsidyHeader.Success
+            && string.Equals(subsidyHeader.Groups["rest"].Value, otherSubsidyHeader.Groups["rest"].Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Whether the header is one some template writes: a fixed header, a subsidy group's or a custom attribute's
     /// </summary>
     public static bool IsKnown(string header)
@@ -326,7 +349,7 @@ public static class PackNameImportHeaders
         var trimmed = header.Trim();
 
         return _optional.Any(known => string.Equals(known, trimmed, StringComparison.OrdinalIgnoreCase))
-            || Regex.IsMatch(trimmed, @"^Subsidy \d+( credit| start| end)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            || _subsidyHeader.IsMatch(trimmed)
             || trimmed.StartsWith(CustomerAttributePrefix, StringComparison.OrdinalIgnoreCase)
             || trimmed.StartsWith(AddressAttributePrefix, StringComparison.OrdinalIgnoreCase);
     }

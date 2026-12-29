@@ -1558,6 +1558,9 @@ public class CWCorePlugin : BasePlugin, IWidgetPlugin
             ["Plugins.CW.Core.Admin.MultiStores.Settings.SubsidySection"] = "Subsidy",
             ["Plugins.CW.Core.Admin.MultiStores.Settings.Subsidy.Hint"] = "Enable the Subsidy functionality for this store.",
             ["Plugins.CW.Core.Admin.MultiStores.Settings.Subsidy"] = "Enable Subsidy",
+            //each text shows the store's word, so the hint cannot name both: the list does
+            ["Plugins.CW.Core.Admin.MultiStores.Settings.SubsidyWordingId.Hint"] = "The word this store reads for its subsidies: in the shop, in its e-mails and invoices, and in the admin area when it is opened at this store's address.",
+            ["Plugins.CW.Core.Admin.MultiStores.Settings.SubsidyWordingId"] = "Word for subsidies",
 
             ["Plugins.CW.Core.Admin.MultiStores.Settings.DefaultPackNameCustomerRoleIds.Hint"] = "Choose one or several customer roles to be added to the packName (other than 'Registered') when registering customers for a store.",
             ["Plugins.CW.Core.Admin.MultiStores.Settings.DefaultPackNameCustomerRoleIds"] = "Default Customer Roles",
@@ -1793,6 +1796,8 @@ public class CWCorePlugin : BasePlugin, IWidgetPlugin
             ["Plugins.CW.Core.PackNameCheckout.ShippingMethod.NotSelected"] = "No shipping method selected",
 
             ["Plugins.CW.Core.Order.PackNameOrderMustUsePackNameCheckout"] = "This order contains PackName items and must be placed through the PackName checkout.",
+            ["Plugins.CW.Core.Order.PaymentMethod.Subsidy"] = "Subsidy",
+            ["Plugins.CW.Core.Order.PaymentMethod.SubsidyAndCreditNote"] = "Subsidy & CreditNote",
             ["Plugins.CW.Core.Order.PackNameCartNotOrderable"] = "None of the packname items in your cart can be ordered right now. Open the checkout to see why.",
             ["Plugins.CW.Core.Order.PackNameCartHasOtherItems"] = "Your cart holds items that cannot be ordered with your packname order. Remove them from the cart, then pay again.",
             ["Plugins.CW.Core.Order.SignInToOrder"] = "Please sign in to place your order.",
@@ -1934,6 +1939,10 @@ public class CWCorePlugin : BasePlugin, IWidgetPlugin
             ["Plugins.CW.Core.Admin.Returns.Fields.Action.NotForReason"] = "The requested action is not offered for this reason. Please choose one from the list.",
             ["Plugins.CW.Core.Admin.Returns.Fields.Action.LoadError"] = "The actions for this reason could not be loaded. Please reload the page.",
             ["Plugins.CW.Core.Admin.Returns.Reopen.UnitsReturnedAgain"] = "This return cannot be re-opened: the customer has returned the same units again in another return. Decide that return instead.",
+            ["Plugins.CW.Core.Admin.Returns.SubsidyGivenBack"] = "The subsidy spent on the returned item was given back to the employee's entitlement for the Return Request with ID: {0}",
+            ["Plugins.CW.Core.Admin.Returns.FeesNotDeductible"] = "The Return Request with ID: {0} carries fees, but the returned item was paid by subsidy, so there is no Credit Note to deduct them from. Nothing has been charged. Set the Repackaged / Re-Shipped quantities to zero and remove the additional fee BEFORE authorising a return like this one \u2014 once it is authorised the case is final and those boxes can no longer be edited.",
+            ["Plugins.CW.Core.Admin.Returns.Fees.GivenBackTo"] = "(returned to whatever paid for it \u2014 subsidy to the employee's entitlement, cash as a Credit Note)",
+            ["Plugins.CW.Core.Admin.Returns.Fees.CreditIsUpperBound"] = "Anything on this line paid for by subsidy is given back to the employee's entitlement when the return is authorised, not raised as a Credit Note, so the figure above is an upper bound until then.",
             ["Plugins.CW.Core.Admin.Returns.Fields.StaffShipQty"] = "Re-Shipped Quantity",
             ["Plugins.CW.Core.Admin.Returns.Fields.StaffRepackQty"] = "Repackaged Quantity",
             ["Plugins.CW.Core.Admin.Returns.Fields.ProductPrice"] = "Price",

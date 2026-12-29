@@ -3,6 +3,7 @@ using Nop.Core.Domain.Messages;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Events;
 using Nop.Plugin.CW.Core.Domain.Messages;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Services.Localization;
 using Nop.Services.Messages;
 using Nop.Services.Orders;
@@ -152,6 +153,8 @@ public class ExchangeMessageService : IExchangeMessageService
         var order = await _orderService.GetOrderByIdAsync(orderItem.OrderId);
         var store = await _storeService.GetStoreByIdAsync(order.StoreId) ?? await _storeContext.GetCurrentStoreAsync();
         var languageId = await EnsureLanguageIsActiveAsync(order.CustomerLanguageId, store.Id);
+
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
 
         var emailAccount = await GetEmailAccountOfMessageTemplateAsync(messageTemplate, languageId);
 

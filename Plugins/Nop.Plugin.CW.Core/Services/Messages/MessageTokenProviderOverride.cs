@@ -17,8 +17,10 @@ using Nop.Core.Events;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Domain.Messages;
 using Nop.Plugin.CW.Core.Domain.Orders;
+using Nop.Plugin.CW.Core.Extensions;
 using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Services.Exchanges;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Services.Attributes;
 using Nop.Services.Blogs;
@@ -496,7 +498,16 @@ public class MessageTokenProviderOverride : MessageTokenProvider, IMessageTokenP
     /// </remarks>
     public override async Task AddOrderTokensAsync(IList<Token> tokens, Order order, int languageId, int vendorId = 0)
     {
+        //an e-mail about an order speaks the word of the order's store, wherever it is sent from
+        using var subsidyWording = SubsidyWordingScope.Begin(order.StoreId);
+
         await base.AddOrderTokensAsync(tokens, order, languageId, vendorId);
+
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (tokens[i].Key == "Order.PaymentMethod")
+                tokens[i] = new Token(tokens[i].Key, await _localizationService.GetOrderPaymentMethodTextAsync(tokens[i].Value as string, languageId));
+        }
 
         //neverHtmlEncoded, because the value is markup — which is why every field inside it is encoded by
         //hand as it is written.

@@ -2963,6 +2963,7 @@ public class MultiStoreController : BaseAdminController
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.ExchangesEnable, model.ExchangesEnable_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.AllowCloseWithoutPrintingReturnNote, model.AllowCloseWithoutPrintingReturnNote_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.SubsidyEnable, model.SubsidyEnable_OverrideForStore, storeId, false);
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.SubsidyWordingId, model.SubsidyWordingId_OverrideForStore, storeId, false);
 
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.BulkOrderEnable, model.BulkOrderEnable_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.BulkOrderAxisAttributeIds, model.BulkOrderAxisAttributeIds_OverrideForStore, storeId, false);
@@ -3252,6 +3253,7 @@ public class MultiStoreController : BaseAdminController
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.ExchangesEnable, model.ExchangesEnable_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.AllowCloseWithoutPrintingReturnNote, model.AllowCloseWithoutPrintingReturnNote_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.SubsidyEnable, model.SubsidyEnable_OverrideForStore, storeId, false);
+            await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.SubsidyWordingId, model.SubsidyWordingId_OverrideForStore, storeId, false);
 
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.BulkOrderEnable, model.BulkOrderEnable_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.BulkOrderAxisAttributeIds, model.BulkOrderAxisAttributeIds_OverrideForStore, storeId, false);

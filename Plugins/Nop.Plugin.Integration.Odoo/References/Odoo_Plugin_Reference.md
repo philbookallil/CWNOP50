@@ -481,7 +481,7 @@ is the scheduled task; `Domain/OdooOrderSend` the table. CW.Core services read: 
 |---|---|
 | `store_id` | `Odoo_StoreMapping` for `Order.StoreId`. None: held |
 | `order_number` | `Order.CustomOrderNumber`. Set the order number mask per site before the first real order (dev site: `NOP-{ID}`), so two sites' numbers cannot collide in one Odoo |
-| `note` | one text, lines joined by new lines: "nop order {n}, placed {date} UTC"; "Placed by {name}, {email}"; "Exchange replacement for order {original}"; subsidy for goods and for shipping and store credit (the settlement row); each destination's shipping charge; the subtotal and order discounts; "Paid in nop ({method})" or "On account ({method})". Nothing in the note is invoiced |
+| `note` | one text, lines joined by new lines: "nop order {n}, placed {date} UTC"; "Placed by {name}, {email}"; "Exchange replacement for order {original}"; subsidy for goods and for shipping (in the word the order's store reads, "Subsidy" or "Allowance": CW.Core's `ISubsidyWordingService`) and store credit (the settlement row); each destination's shipping charge; the subtotal and order discounts; "Paid in nop ({method})" or "On account ({method})". Nothing in the note is invoiced |
 | `lines[].line_id`, `product_id`, `quantity` | `OrderItem.Id`; the Odoo variant (`ResolveVariantIdAsync`: the combination's link, else the product's single variant; none: held); `OrderItem.Quantity` |
 | `lines[].branch_id` | a packname line: its snapshot's branch (`PackNameOrderItem.BranchId`) → `Branch.CardCode`. A plain order: the ordering customer's branch → `CardCode`, not walked up to the head office. No branch, or a card code that is not a number: held |
 | `lines[].destination` | the key of the line's destination (§8.2) |

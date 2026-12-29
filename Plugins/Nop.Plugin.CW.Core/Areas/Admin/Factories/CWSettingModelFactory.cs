@@ -174,6 +174,7 @@ public class CWSettingModelFactory : ICWSettingModelFactory
             model.ExchangesEnable_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.ExchangesEnable, storeId);
             model.AllowCloseWithoutPrintingReturnNote_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.AllowCloseWithoutPrintingReturnNote, storeId);
             model.SubsidyEnable_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.SubsidyEnable, storeId);
+            model.SubsidyWordingId_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.SubsidyWordingId, storeId);
 
             model.BulkOrderEnable_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.BulkOrderEnable, storeId);
             model.BulkOrderAxisAttributeIds_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.BulkOrderAxisAttributeIds, storeId);
@@ -239,6 +240,10 @@ public class CWSettingModelFactory : ICWSettingModelFactory
         });
         foreach (var attribute in await _orderPONumberService.GetUsableAttributesAsync(storeId))
             model.AvailableOrderPONumberAttributes.Add(new SelectListItem { Value = attribute.Id.ToString(), Text = attribute.Name });
+
+        //the words themselves, not language resources: a resource would show the store's word for both
+        foreach (var wording in Enum.GetValues<SubsidyWording>())
+            model.AvailableSubsidyWordings.Add(new SelectListItem { Value = ((int)wording).ToString(), Text = wording.ToString() });
 
         //how the registration form shows the department and the subsidy
         foreach (var mode in Enum.GetValues<RegistrationFieldMode>())

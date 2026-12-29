@@ -13,7 +13,9 @@ using Nop.Plugin.CW.Core.Domain.MultiStores;
 using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Domain.Subsidies;
+using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Services.Branches;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.MultiStores;
 using Nop.Plugin.CW.Core.Services.PackNames;
 using Nop.Plugin.CW.Core.Services.PackNames.Import;
@@ -64,6 +66,7 @@ public class PackNameImportServiceTests
     private List<PackName> _harbourPackNames;
     private List<StateProvince> _states;
     private List<(int Id, string Name, bool Active)> _costCenters;
+    private SubsidyWording _wording;
 
     private PackNameImportService Build()
     {
@@ -110,8 +113,11 @@ public class PackNameImportServiceTests
         var addressParser = new Mock<IAttributeParser<AddressAttribute, AddressAttributeValue>>();
         addressParser.Setup(parser => parser.GetAttributeWarningsAsync(It.IsAny<string>())).ReturnsAsync(new List<string>());
 
+        var wording = new Mock<ISubsidyWordingService>();
+        wording.Setup(service => service.ApplyAsync(It.IsAny<string>())).ReturnsAsync((string text) => SubsidyWordingHelper.Apply(text, _wording));
+
         return new TestablePackNameImportService(_registration.Object, _provisioning.Object, _packNames.Object, _branches.Object, _multiStore.Object,
-            _subsidies.Object, _features.Object, settingService.Object, countries.Object, states.Object, _customers.Object, _activity.Object,
+            _subsidies.Object, wording.Object, _features.Object, settingService.Object, countries.Object, states.Object, _customers.Object, _activity.Object,
             customerAttributes.Object, addressAttributes.Object, customerParser.Object, addressParser.Object, localization.Object,
             _logger.Object, workContext.Object, _customerSettings, _addressSettings, _taxSettings);
     }
@@ -176,6 +182,7 @@ public class PackNameImportServiceTests
         _harbourPackNames = new List<PackName>();
         _states = new List<StateProvince>();
         _costCenters = new List<(int Id, string Name, bool Active)>();
+        _wording = SubsidyWording.Subsidy;
 
         _registration = new Mock<IPackNameRegistrationService>();
         _registration.Setup(service => service.ResolveTargetPackNameListAsync(_manager, _harbour, _settings)).ReturnsAsync(_harbourList);
@@ -708,6 +715,58 @@ public class PackNameImportServiceTests
     }
 
     [Test]
+    public async Task The_subsidy_headers_are_in_the_store_s_word()
+    {
+        _wording = SubsidyWording.Allowance;
+
+        (await Build().BuildLayoutAsync(_manager, 1)).Columns.Select(column => column.Header)
+            .Should().ContainInOrder("Allowance 1", "Allowance 1 credit", "Allowance 1 start", "Allowance 1 end")
+            .And.NotContain(header => header.Contains("Subsidy"));
+    }
+
+    [Test]
+    public async Task A_template_in_the_other_word_is_read_as_well([Values] SubsidyWording storeWord, [Values] SubsidyWording fileWord)
+    {
+        PackNameRegistration? registered = null;
+        _registration.Setup(service => service.RegisterAsync(It.IsAny<PackNameRegistration>()))
+            .Callback((PackNameRegistration registration) => registered = registration)
+            .ReturnsAsync((PackNameRegistration registration) => new PackNameRegistrationResult { PackName = new PackName { Id = 40, Name = registration.Name } });
+        _wording = storeWord;
+
+        var service = Build();
+        var layout = await service.BuildLayoutAsync(_manager, 1);
+
+        var result = await service.ImportAsync(layout, Workbook(["Branch", "Name", "Group", "Gender", $"{fileWord} 1", $"{fileWord} 1 credit"],
+            ["Harbour", "Ann Lee", "No", "Female", "Winter", 75m]), 1);
+
+        result.Success.Should().BeTrue();
+        registered!.Subsidies.Should().ContainSingle().Which.Should().Match<PackNameSubsidyAssignment>(subsidy => subsidy.SubsidyId == 11 && subsidy.Credit == 75m);
+    }
+
+    [Test]
+    public async Task The_same_subsidy_column_in_both_words_is_a_column_given_twice()
+    {
+        var service = Build();
+        var layout = await service.BuildLayoutAsync(_manager, 1);
+
+        var result = await service.ImportAsync(layout, Workbook(["Branch", "Name", "Gender", "Subsidy 1", "Allowance 1"], ["Harbour", "Ann Lee", "Female", "Winter", "Winter"]), 1);
+
+        result.FileErrors.Should().ContainSingle().Which.Should().Contain("DuplicatedColumns");
+    }
+
+    [Test]
+    public async Task A_retired_subsidy_column_refuses_the_file_in_either_word([Values("Subsidy 1", "Allowance 1 credit")] string header)
+    {
+        _settings.AllowSubsidySelection = false;
+        var service = Build();
+        var layout = await service.BuildLayoutAsync(_manager, 1);
+
+        var result = await service.ImportAsync(layout, Workbook(["Branch", "Name", "Gender", header], ["Harbour", "Ann Lee", "Female", "50"]), 1);
+
+        result.FileErrors.Should().ContainSingle().Which.Should().Contain("RetiredColumns");
+    }
+
+    [Test]
     public async Task Account_or_address_columns_without_their_yes_no_column_refuse_the_file()
     {
         _settings.AllowToAddCustomerToPackName = true;
@@ -1146,6 +1205,7 @@ internal class TestablePackNameImportService : PackNameImportService
         IBranchService branchService,
         IMultiStoreService multiStoreService,
         ISubsidyService subsidyService,
+        ISubsidyWordingService subsidyWordingService,
         ICWFeatureService cwFeatureService,
         ISettingService settingService,
         ICountryService countryService,
@@ -1162,7 +1222,7 @@ internal class TestablePackNameImportService : PackNameImportService
         CustomerSettings customerSettings,
         AddressSettings addressSettings,
         TaxSettings taxSettings) : base(packNameRegistrationService, packNameProvisioningService, packNameService,
-            branchService, multiStoreService, subsidyService, cwFeatureService, settingService, countryService, stateProvinceService,
+            branchService, multiStoreService, subsidyService, subsidyWordingService, cwFeatureService, settingService, countryService, stateProvinceService,
             customerService, customerActivityService, customerAttributeService, addressAttributeService, customerAttributeParser,
             addressAttributeParser, localizationService, logger, workContext, customerSettings, addressSettings, taxSettings)
     {

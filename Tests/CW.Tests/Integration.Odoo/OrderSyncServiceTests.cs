@@ -14,9 +14,12 @@ using Nop.Data;
 using Nop.Plugin.CW.Core.Domain.Branches;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Domain.Orders;
+using Nop.Plugin.CW.Core.Domain.Settings;
+using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Exchanges;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.Integration.Odoo;
 using Nop.Plugin.Integration.Odoo.Domain;
@@ -187,10 +190,15 @@ public class OrderSyncServiceTests
                 return true;
             });
 
+        //store 5, the order's, reads allowance; any other store, and no store at all, reads subsidy
+        var wording = new Mock<ISubsidyWordingService>();
+        wording.Setup(service => service.ApplyAsync(It.IsAny<string>()))
+            .ReturnsAsync((string text) => SubsidyWordingHelper.Apply(text, SubsidyWordingScope.CurrentStoreId == 5 ? SubsidyWording.Allowance : SubsidyWording.Subsidy));
+
         _service = new OrderSyncService(addresses.Object, branches.Object, countries.Object, new Mock<ICustomerService>().Object,
             _cwOrders.Object, _exchanges.Object, genericAttributes.Object, _odoo.Object, _protector, _log.Object, _shipments.Object,
             _storeMap.Object, _locker.Object, _approvals.Object, orders.Object, new Mock<IProductAttributeParser>().Object, products.Object,
-            sendRepository.Object, orderRepository.Object, new Mock<IStateProvinceService>().Object, _settings);
+            sendRepository.Object, orderRepository.Object, new Mock<IStateProvinceService>().Object, wording.Object, _settings);
     }
 
     private async Task<OdooOrderSend> SendAsync()
@@ -580,6 +588,22 @@ public class OrderSyncServiceTests
 
         _sent!.Note.Should().Contain("nop order 1042").And.Contain("Shipping charged in nop for D101: 10.00 excl. tax (Standard).")
             .And.Contain("Paid in nop");
+    }
+
+    [TestCase(5, "Allowance")]
+    [TestCase(6, "Subsidy")]
+    public async Task The_note_says_what_subsidy_paid_in_the_word_of_the_order_s_store(int storeId, string word)
+    {
+        _order.StoreId = storeId;
+        _order.PaymentMethodSystemName = "Subsidy";
+        _storeLookup = new Dictionary<int, int> { [2] = storeId };
+        _cwOrders.Setup(service => service.GetOrderSettlementAsync(OrderId))
+            .ReturnsAsync(new OrderSettlement { OrderId = OrderId, SubsidyStockAmount = 120m, SubsidyShippingAmount = 11m });
+
+        await SendAsync();
+
+        _sent!.Note.Should().Contain($"{word} paid 120.00 of the goods (incl. tax).").And.Contain($"{word} paid 11.00 of the shipping (incl. tax).")
+            .And.Contain($"Paid in nop ({word}).");
     }
 
     [Test]

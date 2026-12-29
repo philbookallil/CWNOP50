@@ -711,7 +711,7 @@ public class SubsidyCreditService : ISubsidyCreditService
             });
 
         if (!lockAcquired)
-            throw new NopException($"Could not restore subsidy for order item {request.OrderItemId}: another operation is already restoring it. Please try again.");
+            throw new NopException($"Could not give back what paid for order item {request.OrderItemId}: another operation is already doing it. Please try again.");
 
         return new SubsidyRestoreResult
         {

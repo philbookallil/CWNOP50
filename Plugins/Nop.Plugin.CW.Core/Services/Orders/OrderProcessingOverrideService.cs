@@ -550,7 +550,7 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
             await _orderService.InsertOrderItemAsync(orderItem);
 
             if (!orderItemIdByCartItemId.TryAdd(sc.Id, orderItem.Id))
-                throw new NopException($"Return order {order.Id} has more than one cart item with id {sc.Id}; subsidy settlement cannot tell them apart.");
+                throw new NopException($"Return order {order.Id} has more than one cart item with id {sc.Id}; the settlement cannot tell them apart.");
 
             //gift cards
             await AddGiftCardsAsync(product, sc.AttributesXml, sc.Quantity, orderItem, scUnitPriceExclTax.price);
@@ -1367,7 +1367,7 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         });
 
         if (!lockAcquired)
-            throw new NopException($"Could not place order: another operation is already applying subsidy credit for one of these PackNames ({string.Join(",", packNameIds.Distinct())}). Please try again.");
+            throw new NopException($"Could not place order: another operation is already using the credit of one of these PackNames ({string.Join(",", packNameIds.Distinct())}). Please try again.");
 
         // Delete only the rows that became order items. details.PackNamesCart comes from the
         // PackNameShoppingCartItem VIEW, which inner-joins the packname cart link, the packname, its

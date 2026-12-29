@@ -14,6 +14,7 @@ using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Domain.Subsidies;
 using Nop.Plugin.CW.Core.Services.Branches;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.MultiStores;
 using Nop.Plugin.CW.Core.Services.Settings;
 using Nop.Plugin.CW.Core.Services.Subsidies;
@@ -64,6 +65,7 @@ public class PackNameImportService : IPackNameImportService
     protected readonly IBranchService _branchService;
     protected readonly IMultiStoreService _multiStoreService;
     protected readonly ISubsidyService _subsidyService;
+    protected readonly ISubsidyWordingService _subsidyWordingService;
     protected readonly ICWFeatureService _cwFeatureService;
     protected readonly ISettingService _settingService;
     protected readonly ICountryService _countryService;
@@ -138,6 +140,7 @@ public class PackNameImportService : IPackNameImportService
         IBranchService branchService,
         IMultiStoreService multiStoreService,
         ISubsidyService subsidyService,
+        ISubsidyWordingService subsidyWordingService,
         ICWFeatureService cwFeatureService,
         ISettingService settingService,
         ICountryService countryService,
@@ -161,6 +164,7 @@ public class PackNameImportService : IPackNameImportService
         _branchService = branchService;
         _multiStoreService = multiStoreService;
         _subsidyService = subsidyService;
+        _subsidyWordingService = subsidyWordingService;
         _cwFeatureService = cwFeatureService;
         _settingService = settingService;
         _countryService = countryService;
@@ -558,7 +562,7 @@ public class PackNameImportService : IPackNameImportService
                 continue;
             }
 
-            var layoutColumn = layout.Columns.FirstOrDefault(candidate => string.Equals(candidate.Header, header, StringComparison.OrdinalIgnoreCase));
+            var layoutColumn = layout.Columns.FirstOrDefault(candidate => PackNameImportHeaders.AreSame(candidate.Header, header));
 
             if (layoutColumn == null)
                 continue;
@@ -1404,6 +1408,14 @@ public class PackNameImportService : IPackNameImportService
     #region Utilities - the layout of a file
 
     /// <summary>
+    /// The header of a subsidy group's column, in the word of the store the template is downloaded at
+    /// </summary>
+    private async Task<string> SubsidyHeaderAsync(string format, int group)
+    {
+        return await _subsidyWordingService.ApplyAsync(string.Format(format, group));
+    }
+
+    /// <summary>
     /// The columns of a file and the data its rows are checked against. For a manager: the store's active branches
     /// (under LimitAssignedBranches only those where he owns a list) and the columns the store lets its managers fill
     /// in. With no manager, for an administrator: every active branch of the store, and the account and subsidy
@@ -1576,18 +1588,18 @@ public class PackNameImportService : IPackNameImportService
                     Subsidy = new()
                     {
                         Key = PackNameImportColumns.SubsidyPrefix + i,
-                        Header = string.Format(PackNameImportHeaders.SubsidyFormat, i),
+                        Header = await SubsidyHeaderAsync(PackNameImportHeaders.SubsidyFormat, i),
                         Kind = PackNameImportColumnKind.Dropdown,
                         Options = subsidyOptions
                     },
                     Credit = settings.PackNamesOwnGlobalValue
-                        ? new() { Key = PackNameImportColumns.SubsidyCreditPrefix + i, Header = string.Format(PackNameImportHeaders.SubsidyCreditFormat, i), Kind = PackNameImportColumnKind.Decimal }
+                        ? new() { Key = PackNameImportColumns.SubsidyCreditPrefix + i, Header = await SubsidyHeaderAsync(PackNameImportHeaders.SubsidyCreditFormat, i), Kind = PackNameImportColumnKind.Decimal }
                         : null,
                     DurationStart = settings.PackNamesOwnStartAndFinishDates
-                        ? new() { Key = PackNameImportColumns.SubsidyStartPrefix + i, Header = string.Format(PackNameImportHeaders.SubsidyStartFormat, i), Kind = PackNameImportColumnKind.Date }
+                        ? new() { Key = PackNameImportColumns.SubsidyStartPrefix + i, Header = await SubsidyHeaderAsync(PackNameImportHeaders.SubsidyStartFormat, i), Kind = PackNameImportColumnKind.Date }
                         : null,
                     DurationEnd = settings.PackNamesOwnStartAndFinishDates
-                        ? new() { Key = PackNameImportColumns.SubsidyEndPrefix + i, Header = string.Format(PackNameImportHeaders.SubsidyEndFormat, i), Kind = PackNameImportColumnKind.Date }
+                        ? new() { Key = PackNameImportColumns.SubsidyEndPrefix + i, Header = await SubsidyHeaderAsync(PackNameImportHeaders.SubsidyEndFormat, i), Kind = PackNameImportColumnKind.Date }
                         : null
                 };
 

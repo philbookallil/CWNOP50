@@ -13,6 +13,7 @@ using Nop.Plugin.CW.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.Branches;
 using Nop.Plugin.CW.Core.Services.Exchanges;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
@@ -81,6 +82,7 @@ public class OrderSyncService : IOrderSyncService
     protected readonly IRepository<OdooOrderSend> _sendRepository;
     protected readonly IRepository<Order> _orderRepository;
     protected readonly IStateProvinceService _stateProvinceService;
+    protected readonly ISubsidyWordingService _subsidyWordingService;
     protected readonly OdooSettings _settings;
 
     #endregion
@@ -108,6 +110,7 @@ public class OrderSyncService : IOrderSyncService
         IRepository<OdooOrderSend> sendRepository,
         IRepository<Order> orderRepository,
         IStateProvinceService stateProvinceService,
+        ISubsidyWordingService subsidyWordingService,
         OdooSettings settings)
     {
         _addressService = addressService;
@@ -130,6 +133,7 @@ public class OrderSyncService : IOrderSyncService
         _sendRepository = sendRepository;
         _orderRepository = orderRepository;
         _stateProvinceService = stateProvinceService;
+        _subsidyWordingService = subsidyWordingService;
         _settings = settings;
     }
 
@@ -474,6 +478,9 @@ public class OrderSyncService : IOrderSyncService
     {
         static string Money(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);
 
+        //the word the order's store uses for its subsidies, whether staff or the scheduled task sends the order
+        using var subsidyWording = SubsidyWordingScope.Begin(order.StoreId);
+
         var lines = new List<string>
         {
             $"nop order {order.CustomOrderNumber}, placed {order.CreatedOnUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC."
@@ -493,9 +500,9 @@ public class OrderSyncService : IOrderSyncService
         if (await _cwOrderService.GetOrderSettlementAsync(order.Id) is { } settlement)
         {
             if (settlement.SubsidyStockAmount > 0)
-                lines.Add($"Subsidy paid {Money(settlement.SubsidyStockAmount)} of the goods (incl. tax).");
+                lines.Add(await _subsidyWordingService.ApplyAsync($"Subsidy paid {Money(settlement.SubsidyStockAmount)} of the goods (incl. tax)."));
             if (settlement.SubsidyShippingAmount > 0)
-                lines.Add($"Subsidy paid {Money(settlement.SubsidyShippingAmount)} of the shipping (incl. tax).");
+                lines.Add(await _subsidyWordingService.ApplyAsync($"Subsidy paid {Money(settlement.SubsidyShippingAmount)} of the shipping (incl. tax)."));
             if (settlement.CreditNoteAmount > 0)
                 lines.Add($"Store credit paid {Money(settlement.CreditNoteAmount)} (incl. tax).");
         }
@@ -510,7 +517,7 @@ public class OrderSyncService : IOrderSyncService
         if (order.OrderDiscount > 0)
             lines.Add($"Order discount {Money(order.OrderDiscount)}.");
 
-        var method = string.IsNullOrWhiteSpace(order.PaymentMethodSystemName) ? string.Empty : $" ({order.PaymentMethodSystemName})";
+        var method = string.IsNullOrWhiteSpace(order.PaymentMethodSystemName) ? string.Empty : $" ({await _subsidyWordingService.ApplyAsync(order.PaymentMethodSystemName)})";
         lines.Add(order.PaymentStatus == PaymentStatus.Paid ? $"Paid in nop{method}." : $"On account{method}.");
 
         return string.Join("\n", lines);

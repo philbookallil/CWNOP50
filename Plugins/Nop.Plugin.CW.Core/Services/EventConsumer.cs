@@ -13,6 +13,7 @@ using Nop.Plugin.CW.Core.BusinessLogic;
 using Nop.Plugin.CW.Core.Domain.PackNames;
 using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Domain.Subsidies;
+using Nop.Plugin.CW.Core.Extensions;
 using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.BulkOrder;
 using Nop.Plugin.CW.Core.Services.CreditNotes;
@@ -31,6 +32,7 @@ using Nop.Services.Orders;
 using Nop.Services.Plugins;
 using Nop.Services.Security;
 using Nop.Services.Shipping;
+using Nop.Web.Areas.Admin.Models.Orders;
 using Nop.Web.Framework;
 using Nop.Web.Framework.Events;
 using Nop.Web.Framework.Menu;
@@ -932,6 +934,11 @@ public class EventConsumer : BaseAdminMenuCreatedEventConsumer,
             //itself, and ContentAfter - which renders from _Root.cshtml - is handed no product at all.
             case ProductDetailsModel productDetailsModel:
                 await ResolveBulkOrderProductPageAsync(productDetailsModel);
+                break;
+
+            //the admin order page: two of its cards show the payment method
+            case OrderModel orderModel:
+                orderModel.PaymentMethod = await _localizationService.GetOrderPaymentMethodTextAsync(orderModel.PaymentMethod);
                 break;
         }
     }

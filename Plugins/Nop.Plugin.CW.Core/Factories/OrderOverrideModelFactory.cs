@@ -8,6 +8,7 @@ using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Shipping;
 using Nop.Core.Domain.Tax;
 using Nop.Core.Domain.Vendors;
+using Nop.Plugin.CW.Core.Extensions;
 using Nop.Plugin.CW.Core.Models.Orders;
 using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.Orders;
@@ -192,6 +193,8 @@ public class OrderOverrideModelFactory : OrderModelFactory
         {
             PackNameDetails = await _packNameOrderModelFactory.PreparePackNameOrderDetailsModelAsync(order.Id)
         };
+
+        model.PaymentMethod = await _localizationService.GetOrderPaymentMethodTextAsync(model.PaymentMethod);
 
         //a held order waits, and is not ordered again until it is decided: declined, its lines go back to the cart
         if (await _orderApprovalService.IsOrderHeldAsync(order.Id))

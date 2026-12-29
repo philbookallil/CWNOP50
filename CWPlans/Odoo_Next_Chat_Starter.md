@@ -1,6 +1,6 @@
 # Integration.Odoo: starter for the next chat
 
-2026-12-28. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
+2026-12-29. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
 stands and what comes next. It does not repeat the facts: each one lives in the document named. Update this file when
 a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 
@@ -69,8 +69,9 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 3. Next
 
-**Next (2026-12-28):** "Allowance" instead of "Subsidy", per store (CW.Core, `Subsidy_PackName_Open_Items.md` §2.3.2: it needs its
-own spec). The manager's other request, a tier price for one store, is nop's own, and its popup works on 5.00 (§2.3.1).
+**Next (2026-12-29):** the country and state lists that can fail once after the cache is emptied (CW.Core,
+`Subsidy_PackName_Open_Items.md` item 4.28: it needs its own spec). The manager's two requests are done: "Allowance" instead of "Subsidy" per
+store closed on 2026-12-29 (`subsidy-system.md` §16), and a tier price for one store is nop's own (§2.3.1).
 
 **When the new staging is ready:**
 1. The addon `cityweb_estore` must be 20.0.4.0.0 or later. Type the address, database name and a new API key on
@@ -84,6 +85,8 @@ own spec). The manager's other request, a tier price for one store, is nop's own
    §14.5 and look at a product with two colours.
 6. P36's check: archive one variant in Odoo, sync, check that the shop refuses it, restore it and sync. The first sync with this
    version syncs every product once.
+
+7. The note on a sales order from a store set to "Allowance": it must say "Allowance paid …" (`subsidy-system.md` §16).
 
 P38 needs a decision. P39 is a clean-up.
 

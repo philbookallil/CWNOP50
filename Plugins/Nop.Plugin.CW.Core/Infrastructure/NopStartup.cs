@@ -17,6 +17,7 @@ using Nop.Plugin.CW.Core.Services.CreditNotes;
 using Nop.Plugin.CW.Core.Services.Customers;
 using Nop.Plugin.CW.Core.Services.DataBase;
 using Nop.Plugin.CW.Core.Services.Exchanges;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.Messages;
 using Nop.Plugin.CW.Core.Services.MultiStores;
 using Nop.Plugin.CW.Core.Services.Orders;
@@ -34,6 +35,7 @@ using Nop.Plugin.CW.Core.Services.Subsidies;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
 using Nop.Services.Customers;
+using Nop.Services.Localization;
 using Nop.Services.Messages;
 using Nop.Services.Orders;
 using Nop.Services.Plugins;
@@ -59,6 +61,10 @@ public class NopStartup : INopStartup
     /// <param name="configuration">Configuration of the application</param>
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
+        //every text with the word the store uses for its subsidies
+        services.AddScoped<ILocalizationService, LocalizationOverrideService>();
+        services.AddScoped<ISubsidyWordingService, SubsidyWordingService>();
+
         services.AddScoped<IBranchService, BranchService>();
         services.AddScoped<ICustomerService, CustomerOverrideService>();
         services.AddScoped<ICustomerOverrideService, CustomerOverrideService>();
@@ -182,6 +188,7 @@ public class NopStartup : INopStartup
         //admin factories
         services.AddScoped<ICustomerModelFactory, CustomerOverrideModelFactory>();
         services.AddScoped<ICustomerOverrideModelFactory, CustomerOverrideModelFactory>();
+        services.AddScoped<IActivityLogModelFactory, ActivityLogOverrideModelFactory>();
 
         services.AddScoped<IBranchModelFactory, BranchModelFactory>();
         services.AddScoped<IMultiStoreModelFactory, MultiStoreModelFactory>();

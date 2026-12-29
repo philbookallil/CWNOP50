@@ -5,6 +5,7 @@ using Nop.Core.Domain.Orders;
 using Nop.Core.Events;
 using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Domain.Messages;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Services.Affiliates;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
@@ -89,6 +90,8 @@ public class ExchangeWorkflowMessageService : WorkflowMessageService, IExchangeW
         var store = await _storeService.GetStoreByIdAsync(order.StoreId) ?? await _storeContext.GetCurrentStoreAsync();
         var languageId = await EnsureLanguageIsActiveAsync(order.CustomerLanguageId, store.Id);
 
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
+
         var messageTemplates = await GetActiveMessageTemplatesAsync(templateName, store.Id);
         if (!messageTemplates.Any())
             return new List<int>();
@@ -140,6 +143,8 @@ public class ExchangeWorkflowMessageService : WorkflowMessageService, IExchangeW
         var order = await _orderService.GetOrderByIdAsync(orderItem.OrderId);
         var store = await _storeService.GetStoreByIdAsync(order.StoreId) ?? await _storeContext.GetCurrentStoreAsync();
         languageId = await EnsureLanguageIsActiveAsync(languageId, store.Id);
+
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
 
         var messageTemplates = await GetActiveMessageTemplatesAsync(CWMessageTemplateSystemNames.ReturnReceipt, store.Id);
         if (!messageTemplates.Any())
@@ -194,6 +199,8 @@ public class ExchangeWorkflowMessageService : WorkflowMessageService, IExchangeW
         var store = await _storeService.GetStoreByIdAsync(paidOrder.StoreId) ?? await _storeContext.GetCurrentStoreAsync();
         languageId = await EnsureLanguageIsActiveAsync(languageId, store.Id);
 
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
+
         var messageTemplates = await GetActiveMessageTemplatesAsync(CWMessageTemplateSystemNames.ReturnAuthorisedExceptedCustomer, store.Id);
         if (!messageTemplates.Any())
             return new List<int>();
@@ -247,6 +254,8 @@ public class ExchangeWorkflowMessageService : WorkflowMessageService, IExchangeW
         var store = await _storeService.GetStoreByIdAsync(order.StoreId) ?? await _storeContext.GetCurrentStoreAsync();
         int languageId = order.CustomerLanguageId;
         languageId = await EnsureLanguageIsActiveAsync(languageId, store.Id);
+
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
 
         var messageTemplates = await GetActiveMessageTemplatesAsync(CWMessageTemplateSystemNames.ReturnAuthorisedPaymentCustomer, store.Id);
         if (!messageTemplates.Any())

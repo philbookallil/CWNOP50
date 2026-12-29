@@ -10,9 +10,11 @@ using Nop.Core.Domain.Tax;
 using Nop.Core.Domain.Vendors;
 using Nop.Core.Infrastructure;
 using Nop.Plugin.CW.Core.Domain.Orders.DTOs;
+using Nop.Plugin.CW.Core.Extensions;
 using Nop.Plugin.CW.Core.Helpers;
 using Nop.Plugin.CW.Core.Services.Common.Pdf;
 using Nop.Plugin.CW.Core.Services.Exchanges;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.Orders;
 using Nop.Services.Attributes;
 using Nop.Services.Catalog;
@@ -233,6 +235,17 @@ public class PdfOverrideService : PdfService
         return addresses;
     }
 
+    /// <summary>
+    /// nop's billing block, with a text for the payment method of an order that subsidy paid for in full
+    /// </summary>
+    protected override async Task<AddressItem> GetBillingAddressAsync(Vendor vendor, Language lang, Order order)
+    {
+        var address = await base.GetBillingAddressAsync(vendor, lang, order);
+        address.PaymentMethod = await _localizationService.GetOrderPaymentMethodTextAsync(address.PaymentMethod, lang.Id);
+
+        return address;
+    }
+
     #endregion
 
     #region Methods
@@ -362,6 +375,9 @@ public class PdfOverrideService : PdfService
     public override async Task PrintOrderToPdfAsync(Stream stream, Order order, Language language = null, Store store = null, Vendor vendor = null)
     {
         ArgumentNullException.ThrowIfNull(order);
+
+        //the invoice speaks the word of the order's store, wherever it is printed from
+        using var subsidyWording = SubsidyWordingScope.Begin(order.StoreId);
 
         var destinations = await _cwOrderService.GetOrderShippingDestinationsAsync(order.Id);
 

@@ -7,6 +7,7 @@ using Nop.Core.Events;
 using Nop.Plugin.CW.Core.Domain.Approvals;
 using Nop.Plugin.CW.Core.Domain.Messages;
 using Nop.Plugin.CW.Core.Services.Approvals;
+using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Services.Affiliates;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
@@ -149,6 +150,8 @@ public class OrderApprovalWorkflowMessageService : WorkflowMessageService, IOrde
         var store = await _storeService.GetStoreByIdAsync(order.StoreId) ?? await _storeContext.GetCurrentStoreAsync();
         var languageId = await EnsureLanguageIsActiveAsync(order.CustomerLanguageId, store.Id);
 
+        using var subsidyWording = SubsidyWordingScope.Begin(store.Id);
+
         var tokens = await PrepareCommonTokensAsync(order, approval, languageId);
         tokens.Add(new Token("OrderApproval.ApproverName", request.ApproverName));
         tokens.Add(new Token("OrderApproval.Link", $"{store.Url.TrimEnd('/')}/{OrderApprovalDefaults.ReviewPath}/{token}", true));
@@ -171,6 +174,8 @@ public class OrderApprovalWorkflowMessageService : WorkflowMessageService, IOrde
             return new List<int>();
 
         var languageId = await EnsureLanguageIsActiveAsync(order.CustomerLanguageId, order.StoreId);
+
+        using var subsidyWording = SubsidyWordingScope.Begin(order.StoreId);
 
         var tokens = await PrepareCommonTokensAsync(order, approval, languageId);
         tokens.Add(new Token("OrderApproval.Approvers", approverNames ?? string.Empty));
