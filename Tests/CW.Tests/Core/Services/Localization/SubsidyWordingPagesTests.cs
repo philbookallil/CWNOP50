@@ -43,7 +43,9 @@ public class SubsidyWordingPagesTests
     [OneTimeSetUp]
     public void InitMapper()
     {
-        MapperConfiguration.Init(new IOrderedMapperProfile[] { new AdminMapperConfiguration(), new CWMapperConfigurationProfile() }.OrderBy(profile => profile.Order));
+        //the mapper is one for the whole test run, and refuses new profiles once it has mapped something
+        if (MapperConfiguration.Mapper is null)
+            MapperConfiguration.Init(new IOrderedMapperProfile[] { new AdminMapperConfiguration(), new CWMapperConfigurationProfile() }.OrderBy(profile => profile.Order));
     }
 
     private T Factory<T>() where T : class

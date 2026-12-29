@@ -69,8 +69,9 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 3. Next
 
-**Next (2026-12-29):** the country and state lists that can fail once after the cache is emptied (CW.Core,
-`Subsidy_PackName_Open_Items.md` item 4.28: it needs its own spec). The manager's two requests are done: "Allowance" instead of "Subsidy" per
+**Next (2026-12-29):** nothing is in progress. The Odoo work waits for the new staging and for the answers below; P38 and P39 can
+start without them. The country and state lists that could fail once after the cache is emptied are fixed (CW.Core, closed
+2026-12-29, `CLAUDE.md` §13.4). The manager's two requests are done: "Allowance" instead of "Subsidy" per
 store closed on 2026-12-29 (`subsidy-system.md` §16), and a tier price for one store is nop's own (§2.3.1).
 
 **When the new staging is ready:**

@@ -16,6 +16,7 @@ using Nop.Plugin.CW.Core.Services.Common;
 using Nop.Plugin.CW.Core.Services.CreditNotes;
 using Nop.Plugin.CW.Core.Services.Customers;
 using Nop.Plugin.CW.Core.Services.DataBase;
+using Nop.Plugin.CW.Core.Services.Directory;
 using Nop.Plugin.CW.Core.Services.Exchanges;
 using Nop.Plugin.CW.Core.Services.Localization;
 using Nop.Plugin.CW.Core.Services.Messages;
@@ -35,6 +36,7 @@ using Nop.Plugin.CW.Core.Services.Subsidies;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
 using Nop.Services.Customers;
+using Nop.Services.Directory;
 using Nop.Services.Localization;
 using Nop.Services.Messages;
 using Nop.Services.Orders;
@@ -64,6 +66,10 @@ public class NopStartup : INopStartup
         //every text with the word the store uses for its subsidies
         services.AddScoped<ILocalizationService, LocalizationOverrideService>();
         services.AddScoped<ISubsidyWordingService, SubsidyWordingService>();
+
+        //the country and state lists, which can fail in nop when a name is not in the cache
+        services.AddScoped<ICountryService, CountryOverrideService>();
+        services.AddScoped<IStateProvinceService, StateProvinceOverrideService>();
 
         services.AddScoped<IBranchService, BranchService>();
         services.AddScoped<ICustomerService, CustomerOverrideService>();
