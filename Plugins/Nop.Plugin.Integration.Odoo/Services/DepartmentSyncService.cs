@@ -1,6 +1,7 @@
 using Nop.Plugin.CW.Core.Domain.MultiStores;
 using Nop.Plugin.CW.Core.Services.Customers;
 using Nop.Plugin.CW.Core.Services.MultiStores;
+using Nop.Plugin.Integration.Odoo.Models.Responses;
 
 namespace Nop.Plugin.Integration.Odoo.Services;
 
@@ -11,7 +12,8 @@ namespace Nop.Plugin.Integration.Odoo.Services;
 /// Rules:
 ///   - resolve the parent nop store from <c>store_id</c> via <see cref="IOdooStoreMapService"/>
 ///     (run store sync first); skip store-less departments,
-///   - archived in Odoo → deactivate the matching NOP department (never create one),
+///   - archived in Odoo → deactivate the matching NOP department (never create one), unless another Odoo department
+///     of the same store and name is active: both are the same department in nop, and the active one decides,
 ///   - match an existing department by (StoreId, Name); rename in Odoo creates a new one,
 ///   - reuse CW.Core's <see cref="ICustomerOverrideService.SaveDepartmentCustomerRole"/> +
 ///     <see cref="IMultiStoreService"/> — the DEP_ role naming and cache logic are NOT duplicated,
@@ -77,6 +79,23 @@ public class DepartmentSyncService : IDepartmentSyncService
         return changes;
     }
 
+    /// <summary>
+    /// The name an Odoo department has in nop, trimmed; null when Odoo sends none
+    /// </summary>
+    private static string NameOf(OdooDepartmentResponse odooDept) => (odooDept.Name ?? odooDept.DisplayName)?.Trim();
+
+    /// <summary>
+    /// Finds the active Odoo department that is the same department in nop as an archived one: same store, same name.
+    /// Names are compared as <see cref="MultiStoreServiceExtensions.GetDepartmentByStoreAndNameAsync"/> compares them.
+    /// </summary>
+    /// <param name="odooDepartments">Every department Odoo sent</param>
+    /// <param name="archived">The archived department, with a store</param>
+    /// <returns>The active department; null when there is none</returns>
+    private static OdooDepartmentResponse FindActiveNamesake(IList<OdooDepartmentResponse> odooDepartments, OdooDepartmentResponse archived) =>
+        odooDepartments.FirstOrDefault(other => other.Active
+            && other.Store?.Id == archived.Store.Id
+            && string.Equals(NameOf(other), NameOf(archived), StringComparison.OrdinalIgnoreCase));
+
     #endregion
 
     #region Methods
@@ -119,7 +138,7 @@ public class DepartmentSyncService : IDepartmentSyncService
                     continue;
                 }
 
-                var name = (odooDept.Name ?? odooDept.DisplayName)?.Trim();
+                var name = NameOf(odooDept);
                 if (string.IsNullOrWhiteSpace(name))
                 {
                     await _odooLogService.WarningAsync(
@@ -134,7 +153,14 @@ public class DepartmentSyncService : IDepartmentSyncService
                 // Archived in Odoo: deactivate the matching NOP department; never create one.
                 if (!odooDept.Active)
                 {
-                    if (existing is { Active: true })
+                    var activeNamesake = FindActiveNamesake(odooDepartments, odooDept);
+                    if (activeNamesake != null)
+                    {
+                        await _odooLogService.InformationAsync(
+                            $"Odoo department '{name}' (ID {odooDept.Id}) is archived, but Odoo department {activeNamesake.Id} has the same name and is active, and the NOP department follows that one. Skipped.",
+                            logEventId, entityType: "Department", odooEntityId: odooDept.Id, nopEntityId: existing?.Id);
+                    }
+                    else if (existing is { Active: true })
                     {
                         existing.Active = false;
                         await _multiStoreService.UpdateDepartmentAsync(existing);

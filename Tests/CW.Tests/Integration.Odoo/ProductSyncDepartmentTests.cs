@@ -220,6 +220,19 @@ public class ProductSyncDepartmentTests : ProductSyncRunTestsBase
     }
 
     [Test]
+    public async Task An_archived_department_whose_name_an_active_one_has_gives_the_same_department()
+    {
+        _odooDepartments.Add(new OdooDepartmentResponse { Id = 22, Name = "Staff", Active = false, Store = new Many2One { Id = 2, Name = "Summit" } });
+        _jacket.DepartmentIds = [22];
+
+        await RunAsync();
+
+        Roles.Should().Equal(17);
+        _warnings.Should().BeEmpty();
+        _attributes[MarkerKey].Should().Be(Synced);
+    }
+
+    [Test]
     public async Task An_unknown_and_a_refused_department_are_both_counted()
     {
         _jacket.DepartmentIds = [99, 21];

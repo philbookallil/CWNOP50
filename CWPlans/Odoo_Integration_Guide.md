@@ -217,7 +217,7 @@ is not mapped yet is skipped and logged).
 |---|---|
 | `store_id`, `name` | CW.Core `Department` (store, name) — the natural key; no Odoo id is stored |
 | — | a customer role `DEP_{storeId}_{name}` (a department **is** a role, `CLAUDE.md` §15.2) |
-| `active = false` | department deactivated ("no new assignments") |
+| `active = false` | department deactivated: no new assignments, and its packnames no longer see the products restricted to it. Not when another Odoo department of the same store and name is active |
 
 The same name on two stores gives two nop departments. Each run compares every department and its
 role with Odoo and writes only what differs; the rest count *Skipped* (reference §11.1).

@@ -292,7 +292,8 @@ Checked 2026-10-28 against the client's Odoo 20.0+e test instance and Odoo's 19.
 
 `Tests/CW.Tests/Integration.Odoo/`: the sync queue (claim, refusal, release, release on a failed write), `SyncTally`,
 and the Odoo JSON converters. `OdooRequestedFieldsTests` checks that each read asks Odoo for exactly the fields its response class
-holds (P39). `ProductSyncDepartmentTests` runs the product sync over CW.Core's own access service, and `OdooProductDepartmentReadTests` covers
+holds (P39). `ProductSyncDepartmentTests` runs the product sync over CW.Core's own access service, `DepartmentSyncSameNameTests` the archived and
+the active department of one name (§11.7), and `OdooProductDepartmentReadTests` covers
 the read of archived departments (§17). The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
 §8.3).
 
@@ -424,7 +425,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 |---|---|
 | O1 / O2 | Meaning of `x_studio_external_id`, and first-run matching to stores that already exist in nop (by host, then name). |
 | O4 | `write_date` is the template's: an edit that touches only a variant or an attribute value's `price_extra` is skipped until the template is next written. Except the print-name value's `price_extra`, which is read on every run (§4.6), and a variant added, archived or restored, which syncs the product at the next run (§15.2). |
-| O6 | **Closed (CW.Core design).** CW.Core 5.00 defines an inactive department as "no new assignments": access it already gives stays. So an archived Odoo department keeps the product ACL it had, and `SaveAclDepartmentAsync` adds no new inactive department. Since 2026-12-30 this holds when the product changes in Odoo too, while it has no active department (§17). |
+| O6 | **Closed (CW.Core design).** CW.Core 5.00 defines an inactive department as "no new assignments": a product keeps the access record it has for the department, but **the packnames of the department no longer see the product**, because CW.Core gives a packname no role for an inactive department (`CustomerOverrideService.GetDepartmentRoleIdAsync`; corrected 2026-12-30). So an archived Odoo department keeps the product ACL it had, and `SaveAclDepartmentAsync` adds no new inactive department. Since 2026-12-30 this holds when the product changes in Odoo too, while it has no active department (§17). |
 | O10 | **Closed 2026-12-30: a product with departments in Odoo is never opened to everyone because nop could not give it one** (§17). It ran against a stand-in; the archived department is still to be checked on the new staging. |
 | P1 | **Closed 2026-12-11: the API key is protected** with Data Protection (`OdooSettings.ApiKeyProtected`, §10.1). The update protected the plain key and deleted its row; a key this server cannot read is refused everywhere with one message, and the scheduled task then touches no send. |
 | P2 | **Closed 2026-11-02.** The plugin list showed CW.Core's logo for Odoo. The cause was stale files in `Plugins/Integration.Odoo/` (CW.Core's `Areas/`, `Content/`, DLLs and `logo.png`, left by an earlier build); the current build writes only the plugin's own files plus `refs/Nop.Plugin.CW.Core.dll`, which Razor runtime compilation needs. The plugin now ships its own `logo.png` (CW style, "ODOO"), copied by a `.csproj` entry. A checkout whose output still holds the old files needs that folder emptied and rebuilt. |
@@ -465,7 +466,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 | P37 | **Closed 2026-12-28: the shop shows each colour's own picture** (§14): one gallery picture for each different image, linked to its variants and to the colour. Before, the sync saved the pictures but nop never showed them. It ran against a stand-in; one product sync on the new staging, the query of §14.5 and a look at a product with two colours confirm it. |
 | P38 | **Closed 2026-12-29: a product moved to another category in Odoo leaves the old one** (§16). The sync remembers the category it gave each product and takes only that one away. It ran against a stand-in; on the new staging, move one product and rename one category, and sync after each. |
 | P39 | **Closed 2026-12-30: unused code removed**, about 1,600 lines. The five product response classes keep only the fields the sync uses (`ProductVariantResponse` had 250 properties and keeps 9; `OdooProductResponse` had 194 and keeps 27), and the requests stop asking for eight fields nobody read. Three log methods nobody called went too. *Run Diagnostics* no longer checks the fields the sync stopped asking for. The syncs do the same as before: checked on the dev site against a stand-in that refuses unknown fields; the next syncs on the new staging confirm it. |
-| P40 | **Open.** Two Odoo departments with the same name in one store, one archived and one active, match the same nop department (by store and name). If Odoo lists the archived one last, the department sync switches the nop department off, and the next sync does the same again. An archived department should not switch off a name that an active one also has. Found on 2026-12-30 by reading the code. |
+| P40 | **Closed 2026-12-30: an archived department does not switch off an active one of the same name** (§11.7). It ran against a stand-in. Still to look at on the new staging: whether Odoo lets a store have two departments with one name, and which one it takes when an order names it. |
 
 ## 8. The order send (2026-12-02)
 
@@ -1107,6 +1108,18 @@ delivered-later test run" artifact).
 
 **Not shown:** an order turning *Complete* (the test orders are unpaid), a pickup order (none sent so far), a real
 failure in the step, and a recreated role. The unit tests cover the last three.
+
+### 11.7 Two departments with the same name (2026-12-30)
+
+nop finds a department by its store and name, so an archived Odoo department and an active one with the same name are one department in nop. The active one decides, whatever order Odoo
+lists them in: the archived one is counted *Skipped*, and the log names the active one. Before, the archived one switched the nop department off when Odoo listed it last, and the packnames of the
+department lost its products. An archived department without an active one of the same name is still switched off.
+
+- The new department takes over the packnames and products of the old one. If it is meant for other people, it needs another name in Odoo.
+- Two *active* departments whose names differ only in upper and lower case still rename the nop department at every run. Rename one in Odoo.
+
+The dev-site run passed T0–T5 against the stand-in (tracker: the "Odoo same-name departments test run" artifact): both orders with nothing saved, a department switched off in nop that came back once,
+both archived, and one made active again.
 
 ## 12. GST on synced products (2026-12-23)
 
