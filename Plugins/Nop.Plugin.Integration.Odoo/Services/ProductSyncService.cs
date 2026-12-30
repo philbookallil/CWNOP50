@@ -3,7 +3,6 @@ using Nop.Core.Domain.Catalog;
 using Nop.Core.Domain.Media;
 using Nop.Core.Domain.Seo;
 using Nop.Plugin.Integration.Odoo.Domain;
-using Nop.Plugin.Integration.Odoo.Models;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Plugin.CW.Core.Services.MultiStores;
@@ -29,7 +28,6 @@ public class ProductSyncService : IProductSyncService
     private readonly IProductAttributeService _productAttributeService;
     private readonly ICategoryService _categoryService;
     private readonly IUrlRecordService _urlRecordService;
-    private readonly IStoreService _storeService;
     private readonly IStoreMappingService _storeMappingService;
     private readonly IOdooLogService _odooLog;
     private readonly ISpecificationAttributeService _specificationAttributeService;
@@ -131,7 +129,6 @@ public class ProductSyncService : IProductSyncService
     #region Ctor
     public ProductSyncService(
         IProductService productService,
-        IStoreService storeService,
         IStoreMappingService storeMappingService,
         IOdooLogService odooLogService,
         IProductAttributeService productAttributeService,
@@ -151,7 +148,6 @@ public class ProductSyncService : IProductSyncService
         OdooSettings settings)
     {
         _productService = productService;
-        _storeService = storeService;
         _storeMappingService = storeMappingService;
         _odooLog = odooLogService;
         _productAttributeService = productAttributeService;

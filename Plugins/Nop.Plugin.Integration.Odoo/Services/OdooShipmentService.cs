@@ -1,4 +1,3 @@
-using Nop.Core;
 using Nop.Core.Caching;
 using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Shipping;

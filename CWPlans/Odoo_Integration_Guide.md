@@ -42,7 +42,7 @@ examples it is written `<odoo-host>`. The API key is on nop's *Odoo › Settings
 **In short:** the catalogue syncs, the order send and the status back all worked against the staging instance, which has
 since expired (it lasts one month); the manager is getting a new one. What is left waits mostly on it (P14, P24) and on
 answers from the manager, the accountant and the Odoo side: the open items in the reference's §7 (P14, P17, P19, P22–P24,
-P27, P30, P31, P33 and P39), and `Odoo_Open_Questions_For_Manager.md`.
+P27, P30, P31 and P33), and `Odoo_Open_Questions_For_Manager.md`.
 
 ---
 

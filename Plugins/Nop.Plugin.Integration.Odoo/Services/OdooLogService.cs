@@ -46,45 +46,9 @@ public class OdooLogService : IOdooLogService
         await _odooLogRepository.InsertAsync(log, false);
     }
 
-    public async Task<IPagedList<OdooLog>> GetAllLogsAsync(
-        DateTime? fromUtc = null, DateTime? toUtc = null,
-        string message = null, LogLevel? logLevel = null,
-        int pageIndex = 0, int pageSize = int.MaxValue)
-    {
-        return await _odooLogRepository.GetAllPagedAsync(query =>
-        {
-            if (fromUtc.HasValue)
-                query = query.Where(l => l.CreatedOnUtc >= fromUtc.Value);
-
-            if (toUtc.HasValue)
-                query = query.Where(l => l.CreatedOnUtc <= toUtc.Value);
-
-            if (logLevel.HasValue)
-                query = query.Where(l => l.LogLevelId == (int)logLevel.Value);
-
-            if (!string.IsNullOrEmpty(message))
-                query = query.Where(l => l.ShortMessage.Contains(message) ||
-                                         (l.FullMessage != null && l.FullMessage.Contains(message)));
-
-            query = query.OrderByDescending(l => l.CreatedOnUtc);
-
-            return query;
-        }, pageIndex, pageSize);
-    }
-
     public async Task<OdooLog> GetLogByIdAsync(int logId)
     {
         return await _odooLogRepository.GetByIdAsync(logId);
-    }
-
-    public async Task DeleteLogAsync(OdooLog log)
-    {
-        await _odooLogRepository.DeleteAsync(log, false);
-    }
-
-    public async Task DeleteLogsAsync(IList<OdooLog> logs)
-    {
-        await _odooLogRepository.DeleteAsync(logs, false);
     }
 
     public async Task ClearLogAsync()
@@ -130,9 +94,6 @@ public class OdooLogService : IOdooLogService
 
         await _odooLogEventRepository.InsertAsync(logEvent, false);
 
-        // Set as active event for all subsequent InsertLogAsync calls in this scope
-        //_currentLogEventId = logEvent.Id;
-
         return logEvent;
     }
 
@@ -150,8 +111,6 @@ public class OdooLogService : IOdooLogService
             logEvent.TotalProcessed = totalProcessed;
             await _odooLogEventRepository.UpdateAsync(logEvent, false);
         }
-
-        //_currentLogEventId = null;
     }
 
     public async Task<OdooLogEvent> GetLogEventByIdAsync(int logEventId)

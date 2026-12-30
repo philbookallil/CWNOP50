@@ -9,16 +9,7 @@ public interface IOdooLogService
     Task InsertLogAsync(LogLevel logLevel, int eventId, string shortMessage, string fullMessage = null,
         string entityType = null, int? odooEntityId = null, int? nopEntityId = null);
 
-    Task<IPagedList<OdooLog>> GetAllLogsAsync(
-        DateTime? fromUtc = null, DateTime? toUtc = null,
-        string message = null, LogLevel? logLevel = null,
-        int pageIndex = 0, int pageSize = int.MaxValue);
-
     Task<OdooLog> GetLogByIdAsync(int logId);
-
-    Task DeleteLogAsync(OdooLog log);
-
-    Task DeleteLogsAsync(IList<OdooLog> logs);
 
     Task ClearLogAsync();
 
@@ -35,14 +26,12 @@ public interface IOdooLogService
     // ── Log Event methods ────────────────────────────────────────────────
 
     /// <summary>
-    /// Creates a new log event and sets it as the active event for all subsequent log calls
-    /// within the current scope.
+    /// Creates a new log event; each log call then names it by its id.
     /// </summary>
     Task<OdooLogEvent> CreateLogEventAsync(string name, SyncEventType eventType);
 
     /// <summary>
-    /// Marks the log event as finished, stores summary statistics,
-    /// and clears the active event for the current scope.
+    /// Marks the log event as finished and stores its summary statistics.
     /// </summary>
     Task CompleteLogEventAsync(int logEventId,
         int totalCreated = 0, int totalUpdated = 0,

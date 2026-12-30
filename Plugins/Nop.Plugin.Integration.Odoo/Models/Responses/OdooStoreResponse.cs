@@ -45,12 +45,6 @@ public class OdooStoreResponse
     public string Url { get; set; }
 
     /// <summary>
-    /// Many-to-many ids of this store's departments (estore.department).
-    /// </summary>
-    [JsonPropertyName("department_ids")]
-    public List<int> DepartmentIds { get; set; } = new();
-
-    /// <summary>
     /// Ids of the customers linked directly to this store (res.partner), not the people under them. Branch sync source.
     /// </summary>
     [JsonPropertyName("partner_link_ids")]

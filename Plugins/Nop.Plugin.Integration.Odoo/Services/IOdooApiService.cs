@@ -1,4 +1,3 @@
-using Nop.Plugin.Integration.Odoo.Models;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
 #pragma warning disable CS8632
 

@@ -1,5 +1,4 @@
-﻿using System;
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Nop.Plugin.Integration.Odoo.Models.Responses;
@@ -80,91 +79,5 @@ public class OdooBinaryJsonConverter : JsonConverter<string>
             writer.WriteBooleanValue(false);
         else
             writer.WriteStringValue(value);
-    }
-}
-
-public class IntOrFalseJsonConverter : JsonConverter<int?>
-{
-    public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        // If the value is a string, return it
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            return reader.GetInt32();
-        }
-
-        // If the value is false, return null
-        if (reader.TokenType == JsonTokenType.False)
-        {
-            return null;
-        }
-
-        // Unexpected token type — no message, so the exception carries the JSON path (see above).
-        throw new JsonException();
-    }
-
-    public override void Write(Utf8JsonWriter writer, int? value, JsonSerializerOptions options)
-    {
-        // Write the string value or false if null
-        if (value == null)
-        {
-            writer.WriteBooleanValue(false);
-        }
-        else
-        {
-            writer.WriteNumberValue(value.Value);
-        }
-    }
-}
-
-public class DoubleOrFalseJsonConverter : JsonConverter<double?>
-{
-    public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        // If the value is a string, return it
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-
-            if (reader.TryGetDouble(out double doubleValue))
-            {
-                return doubleValue;
-            }
-
-            if (reader.TryGetInt32(out int intValue))
-            {
-                return intValue;
-            }
-            if (reader.TryGetDecimal(out decimal decimalValue))
-            {
-                return (double)decimalValue;
-            }
-
-            // Handle cases where Odoo returns a float like 0.0 instead of 0
-            return (double)0;
-
-        }
-
-
-        // If the value is false, return null
-        if (reader.TokenType == JsonTokenType.False)
-        {
-            return null;
-        }
-
-        // Unexpected token type — no message, so the exception carries the JSON path (see above).
-        throw new JsonException();
-    }
-
-    public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
-    {
-        // Write the string value or false if null
-        if (value == null)
-        {
-            writer.WriteBooleanValue(false);
-        }
-        else
-        {
-            writer.WriteNumberValue(value.Value);
-        }
     }
 }

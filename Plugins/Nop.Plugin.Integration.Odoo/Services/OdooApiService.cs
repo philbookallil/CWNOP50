@@ -122,15 +122,12 @@ public class OdooApiService : IOdooApiService
     /// <returns>The total number of products if successful; otherwise, null.</returns>
     private async Task<int?> CountProductsAsync(string odooUrl)
     {
-        // Use search_count on product.template to return the total number of products.
-        // Domain [["website_published", "=", true]] restricts to website-visible products.
-        // We intentionally use an empty domain to return all products so the test is more
-        // informative; a future sync will apply website filters.
+        // An empty domain: every product the API user may read, whether or not a sync takes it
         var endpoint = $"{odooUrl}/json/2/product.template/search_count";
 
         var bodyObj = new
         {
-            domain = Array.Empty<object>()   // empty = count all accessible products
+            domain = Array.Empty<object>()
         };
 
         var json = JsonSerializer.Serialize(bodyObj, _jsonOptions);
@@ -367,9 +364,7 @@ public class OdooApiService : IOdooApiService
             var page = await CallAsync<List<ProductVariantResponse>>("product.product", "search_read", new
             {
                 // Only the fields the variant sync reads. Without a list Odoo returns every product.product
-                // field (~175 KB per product, the image at five sizes), and each one must then match the
-                // response class exactly — one Odoo-side type change (e.g. "tracking" = false) failed the
-                // whole product's variants.
+                // field: about 175 KB per product, the image at five sizes.
                 fields = new[] { "id", "display_name", "active", "default_code", "barcode", "lst_price",
                     "qty_available", "product_template_attribute_value_ids", "image_variant_1920" },
                 domain = new object[]
@@ -402,7 +397,7 @@ public class OdooApiService : IOdooApiService
             var bodyObj = new
             {
                 // Only the fields the sync reads (see GetProductVariantsAsync for why).
-                fields = new[] { "id", "display_name", "sequence", "attribute_id" },
+                fields = new[] { "attribute_id" },
                 domain = new object[] { new object[] { "product_tmpl_id", "=", productId } }
             };
 
@@ -527,7 +522,7 @@ public class OdooApiService : IOdooApiService
     #region Partner / Branch endpoints
 
     /// <summary>
-    /// Fetches all Odoo stores (estore.store), including their linked companies and departments.
+    /// Fetches all Odoo stores (estore.store), including the companies linked to them.
     /// </summary>
     public async Task<List<OdooStoreResponse>> FetchStoresAsync()
     {
@@ -537,7 +532,7 @@ public class OdooApiService : IOdooApiService
         {
             "id", "display_name", "name", "active", "sequence",
             "estore_sync_revision", "url",
-            "department_ids", "partner_link_ids", "write_date"
+            "partner_link_ids", "write_date"
         };
 
         var bodyObj = new
@@ -568,8 +563,7 @@ public class OdooApiService : IOdooApiService
 
         var fields = new[]
         {
-            "id", "display_name", "name", "active", "sequence",
-            "estore_sync_revision", "store_id"
+            "id", "display_name", "name", "active", "store_id"
         };
 
         var bodyObj = new
@@ -767,7 +761,7 @@ public class OdooApiService : IOdooApiService
             // ── Step 2: Verify API key by resolving the current user context ──
             var userContext = await CallAsync<OdooUserContext>("res.users", "context_get", body: new { });
 
-            // ── Step 3: Count published products ─────────────────────────────
+            // ── Step 3: Count the products ───────────────────────────────────
             var productCount = await CountProductsAsync(odooUrl);
 
             return new OdooConnectionResult(
@@ -813,9 +807,9 @@ public class OdooApiService : IOdooApiService
     /// </summary>
     internal static readonly string[] CoreProductFields =
     {
-        "id", "name", "display_name", "default_code", "is_published", "active", "sale_ok", "type",
+        "id", "name", "display_name", "default_code", "active", "sale_ok", "type",
         "categ_id", "weight", "barcode", "create_date", "write_date",
-        "description_sale", "description", "description_ecommerce", "website_description", "website_published",
+        "description_sale", "description", "description_ecommerce", "website_description",
         "list_price", "compare_list_price", "taxes_id", "image_1920",
         "attribute_line_ids", "product_variant_count", "product_variant_ids"
     };
@@ -832,9 +826,9 @@ public class OdooApiService : IOdooApiService
     {
         ("res.partner", "res.partner", new[] { "read" }, PartnerFields),
         ("estore.store", "estore.store", new[] { "read" }, new[] { "name", "active", "sequence", "url", "logo", "pricelist_id",
-            "warehouse_ids", "department_ids", "partner_ids", "partner_link_ids", "estore_sync_revision", "write_date" }),
+            "warehouse_ids", "partner_ids", "partner_link_ids", "estore_sync_revision", "write_date" }),
         ("estore.department", "estore.department", new[] { "read" },
-            new[] { "name", "active", "sequence", "store_id", "estore_sync_revision" }),
+            new[] { "name", "active", "store_id" }),
         ("product.template", "product.template", new[] { "read" }, CoreProductFields),
         ("product.template (eStore fields)", "product.template", new[] { "read" },
             new[] { "estore_ids", "estore_department_ids", "estore_sync_revision", "estore_style_code", "estore_print_name" }),
@@ -1003,12 +997,6 @@ public class OdooApiService : IOdooApiService
 
     private sealed class OdooUserContext
     {
-        [JsonPropertyName("lang")]
-        public string Lang { get; set; }
-
-        [JsonPropertyName("tz")]
-        public string Timezone { get; set; }
-
         [JsonPropertyName("uid")]
         public int? Uid { get; set; }
     }
@@ -1037,6 +1025,3 @@ public class OdooApiException : Exception
     /// </summary>
     public int? HttpStatus { get; }
 }
-
-
-

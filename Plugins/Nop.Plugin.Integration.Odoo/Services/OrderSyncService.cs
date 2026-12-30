@@ -8,7 +8,6 @@ using Nop.Core.Domain.Orders;
 using Nop.Core.Domain.Payments;
 using Nop.Data;
 using Nop.Plugin.CW.Core.Domain.Branches;
-using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Domain.Orders;
 using Nop.Plugin.CW.Core.Services.Approvals;
 using Nop.Plugin.CW.Core.Services.Branches;

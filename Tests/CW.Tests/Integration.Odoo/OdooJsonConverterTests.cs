@@ -26,14 +26,6 @@ public class OdooJsonConverterTests
         [JsonConverter(typeof(OdooBinaryJsonConverter))]
         public string? Image { get; set; }
 
-        [JsonPropertyName("count")]
-        [JsonConverter(typeof(IntOrFalseJsonConverter))]
-        public int? Count { get; set; }
-
-        [JsonPropertyName("price")]
-        [JsonConverter(typeof(DoubleOrFalseJsonConverter))]
-        public double? Price { get; set; }
-
         [JsonPropertyName("company")]
         public Many2One? Company { get; set; }
     }
@@ -47,12 +39,10 @@ public class OdooJsonConverterTests
     [Test]
     public void Values_are_read_as_given()
     {
-        var probe = Read("""{ "text": "Polo", "image": "QUJD", "count": 3, "price": 12.5, "company": [7, "Head Office"] }""");
+        var probe = Read("""{ "text": "Polo", "image": "QUJD", "company": [7, "Head Office"] }""");
 
         probe.Text.Should().Be("Polo");
         probe.Image.Should().Be("QUJD");
-        probe.Count.Should().Be(3);
-        probe.Price.Should().Be(12.5);
         probe.Company!.Id.Should().Be(7);
         probe.Company.Name.Should().Be("Head Office");
     }
@@ -60,12 +50,10 @@ public class OdooJsonConverterTests
     [Test]
     public void False_reads_as_null_for_every_type()
     {
-        var probe = Read("""{ "text": false, "image": false, "count": false, "price": false, "company": false }""");
+        var probe = Read("""{ "text": false, "image": false, "company": false }""");
 
         probe.Text.Should().BeNull();
         probe.Image.Should().BeNull();
-        probe.Count.Should().BeNull();
-        probe.Price.Should().BeNull();
         probe.Company.Should().BeNull();
     }
 
@@ -79,12 +67,6 @@ public class OdooJsonConverterTests
     public void A_binary_object_without_content_reads_as_null()
     {
         Read("""{ "image": { "filename": "a.png" } }""").Image.Should().BeNull();
-    }
-
-    [Test]
-    public void A_whole_number_price_reads_as_a_double()
-    {
-        Read("""{ "price": 20 }""").Price.Should().Be(20d);
     }
 
     [Test]

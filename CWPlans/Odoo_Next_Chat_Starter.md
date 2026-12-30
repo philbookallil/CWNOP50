@@ -1,6 +1,6 @@
 # Integration.Odoo: starter for the next chat
 
-2026-12-29. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
+2026-12-30. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
 stands and what comes next. It does not repeat the facts: each one lives in the document named. Update this file when
 a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 
@@ -10,8 +10,8 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
    Changes are handed over as FIND / REPLACE blocks with line numbers, bottom to top. Claude owns `Tests/CW.Tests`,
    `CWPlans/` and `References/`. The user builds, restarts and commits.
 2. `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md`. This is the one current reference.
-   - §7 holds the open items. The live ones are P14 (its checks on the new staging), P17, P19, P22–P24, P27, P30, P31, P33
-     and P39.
+   - §7 holds the open items. The live ones are P14 (its checks on the new staging), P17, P19, P22–P24, P27, P30, P31
+     and P33.
    - §8 is the order send as built: payload, destination kinds, `Odoo_OrderSend` states, the scheduled task,
      settings, traps.
    - §9 is the status shown on nop's order pages and the shipments recorded from Odoo's deliveries.
@@ -72,8 +72,8 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 3. Next
 
-**Next (2026-12-29):** nothing is in progress. The Odoo work waits for the new staging and for the answers below; only P39, a
-clean-up, can start without them. The country and state lists that could fail once after the cache is emptied are fixed (CW.Core, closed
+**Next (2026-12-30):** nothing is in progress. The Odoo work waits for the new staging and for the answers below. P39, the
+unused code, closed on 2026-12-30. The country and state lists that could fail once after the cache is emptied are fixed (CW.Core, closed
 2026-12-29, `CLAUDE.md` §13.4). The manager's two requests are done: "Allowance" instead of "Subsidy" per
 store closed on 2026-12-29 (`subsidy-system.md` §16), and a tier price for one store is nop's own (§2.3.1).
 
@@ -139,7 +139,7 @@ on them.
 | `Odoo_OrderSend` | The *Sent* rows 5046 and 5049–5057 carry `OdooStoreId` 2 (set by hand: they were sent before the column existed) |
 | `Odoo_OrderShipment` and nop shipments | 5054 `WH/OUT/00148` → shipment 4019; 5055 `WH/OUT/00149` → none (an admin's hand shipment 3014 already held its item), `WH/OUT/00150` → 4016, `WH/OUT/00153` → 4017 (recorded again on 2026-12-21; both orders *Delivered*). Leave them as they are: a removed row makes the next read look at that delivery again |
 | Tax | Category 6 "GST (Odoo staging)" at a fixed 15%, chosen on *Odoo › Settings*. *Prices include tax* on. The default tax address (7227) has only a postcode. The eight synced products have their prices with the 15% |
-| Test products of the P34 and P37 runs | Products 1056 "Test Many Variants" (231 variants, four colours with a picture) and 1057 "Test Svg Image", categories 19 "Test workwear" and 20 "Phones", and 21 "Test coats" and 22 "Test phones again" of the P38 run: all unpublished. Both products carry an `Odoo.Category` record of that run (22 and 21), which the next sync puts right. The real Odoo does not know them. Since the P36 run, 1056 also has an option "Fit" and 231 more combinations, and 1057 a tier price of $40.00 for store 1 |
+| Test products of the P34 and P37 runs | Products 1056 "Test Many Variants" (231 variants, four colours with a picture) and 1057 "Test Svg Image", categories 19 "Test workwear" and 20 "Phones", and 21 "Test coats" and 22 "Test phones again" of the P38 run: all unpublished. Their `Odoo.Category` records are 20 (Phones) and 19 (Test workwear) since the P39 run. The real Odoo does not know them. Since the P36 run, 1056 also has an option "Fit" and 231 more combinations, and 1057 a tier price of $40.00 for store 1 |
 | Returns 4013 and 4014 | On order 5057, both rejected (the P36 run). Their units can be returned again |
 | Pictures of the synced products | Acme Club Polo, Acme Cap and Summit Staff Polo have two gallery pictures each, one per colour; the other five have one. The 47 pictures saved before 2026-12-28 are still in the database, unused |
 | Orders 6084 and 6085 | *Refused* by the stand-in, on purpose. They are in store 1, which is not linked to Odoo, so they cannot be sent |

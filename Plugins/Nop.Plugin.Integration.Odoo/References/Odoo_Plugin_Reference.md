@@ -279,17 +279,20 @@ Checked 2026-10-28 against the client's Odoo 20.0+e test instance and Odoo's 19.
 - **Instance prerequisites, either version.** External API access needs a Custom Odoo plan. An API key lasts at most
   three months, so the key in *Odoo › Settings* must be renewed before it expires (an expired key fails every sync and
   Test Connection). Odoo refuses a `search_read` that names a field it does not have, so the instance needs the apps
-  whose fields the plugin reads: **Website / eCommerce** (`is_published`, `description_ecommerce`,
+  whose fields the plugin reads: **Website / eCommerce** (`description_ecommerce`,
   `website_description`, `compare_list_price` on templates) and **Inventory** (`qty_available` on variants, which sets
   each combination's stock quantity).
 - **Client contract.** The Studio models are the client's, not Odoo's: on the test instance `x_studio_companies` is a
-  one2many (via `res.partner.x_studio_estore`). Every requested field is read except the core `product_variant_ids`;
-  the unused `x_studio_external_id` and `x_studio_contract_version` requests were removed on 2026-10-28.
+  one2many (via `res.partner.x_studio_estore`). The unused `x_studio_external_id` and `x_studio_contract_version`
+  requests were removed on 2026-10-28.
+- **Reading one more Odoo field.** Add the property to the response class **and** the field to the request in `OdooApiService`. Odoo sends only
+  the fields a request names, so a property nobody asks for stays empty with no error. `OdooRequestedFieldsTests` fails when the two differ.
 
 ## 6. Tests
 
 `Tests/CW.Tests/Integration.Odoo/`: the sync queue (claim, refusal, release, release on a failed write), `SyncTally`,
-and the Odoo JSON converters. The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
+and the Odoo JSON converters. `OdooRequestedFieldsTests` checks that each read asks Odoo for exactly the fields its response class
+holds (P39). The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
 §8.3).
 
 `PrintNameAndBranchContactTests` pins the `estore_print_name` parse, `IsBranchContact` and the `false`-as-empty reads of
@@ -460,7 +463,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 | P36 | **Closed 2026-12-28: a variant archived in Odoo can no longer be ordered in nop** (§15). Its combination stays, so past orders and returns read correctly. Before, nop kept selling it, and the sync did not notice the archiving. It ran against a stand-in; on the new staging, archive one variant, sync, check that it is refused, restore it and sync. |
 | P37 | **Closed 2026-12-28: the shop shows each colour's own picture** (§14): one gallery picture for each different image, linked to its variants and to the colour. Before, the sync saved the pictures but nop never showed them. It ran against a stand-in; one product sync on the new staging, the query of §14.5 and a look at a product with two colours confirm it. |
 | P38 | **Closed 2026-12-29: a product moved to another category in Odoo leaves the old one** (§16). The sync remembers the category it gave each product and takes only that one away. It ran against a stand-in; on the new staging, move one product and rename one category, and sync after each. |
-| P39 | **Dead code: `ProductVariantResponse`** has 250 properties, and the sync asks Odoo for nine of them; the rest are never filled. A clean-up of its own. (Found 2026-12-23.) |
+| P39 | **Closed 2026-12-30: unused code removed**, about 1,600 lines. The five product response classes keep only the fields the sync uses (`ProductVariantResponse` had 250 properties and keeps 9; `OdooProductResponse` had 194 and keeps 27), and the requests stop asking for eight fields nobody read. Three log methods nobody called went too. *Run Diagnostics* no longer checks the fields the sync stopped asking for. The syncs do the same as before: checked on the dev site against a stand-in that refuses unknown fields; the next syncs on the new staging confirm it. |
 
 ## 8. The order send (2026-12-02)
 

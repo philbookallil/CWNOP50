@@ -152,7 +152,7 @@ public abstract class ProductSyncRunTestsBase
         odoo.Setup(o => o.FetchArchivedProductsAsync(It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(new OdooRecordPage<OdooProductResponse>([], []));
         odoo.Setup(o => o.GetProductTemplateAttributeLinesAsync(42))
-            .ReturnsAsync(() => OptionsThatMakeVariants().Select(o => new ProductTemplateAttributeLineResponse { Id = o.Id - 4, Attribute = o }).ToList());
+            .ReturnsAsync(() => OptionsThatMakeVariants().Select(o => new ProductTemplateAttributeLineResponse { Attribute = o }).ToList());
         odoo.Setup(o => o.GetProductTemplateAttributeValuesAsync(42))
             .ReturnsAsync(() => _options);
         odoo.Setup(o => o.GetProductAttributesAsync(42))
@@ -351,7 +351,7 @@ public abstract class ProductSyncRunTestsBase
         specifications.Setup(s => s.GetSpecificationAttributesByNameAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(new PagedList<SpecificationAttribute>([], 0, 10));
 
-        return new ProductSyncService(products.Object, Mock.Of<IStoreService>(), Mock.Of<IStoreMappingService>(), log.Object, attributes.Object,
+        return new ProductSyncService(products.Object, Mock.Of<IStoreMappingService>(), log.Object, attributes.Object,
             pictures.Object, categories.Object, urls.Object, specifications.Object, odoo.Object,
             storeMap.Object, Mock.Of<IMultiStoreService>(), Mock.Of<IAclOverrideService>(), generic.Object, repository.Object, parser.Object,
             taxes.Object, new OrderableCombinationService(generic.Object, parser.Object, attributes.Object), _settings).SyncOdooProductsAsync(1);

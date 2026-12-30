@@ -1,5 +1,4 @@
 using Nop.Core.Domain.Stores;
-using Nop.Plugin.Integration.Odoo.Models.Responses;
 using Nop.Services.Stores;
 
 namespace Nop.Plugin.Integration.Odoo.Services;
