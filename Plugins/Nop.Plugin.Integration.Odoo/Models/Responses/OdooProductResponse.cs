@@ -91,7 +91,7 @@ public class OdooProductResponse
     [JsonPropertyName("estore_ids")]
     public List<int> StoreIds { get; set; } = new();
 
-    /// <summary>Many-to-many ids of the departments this product belongs to (→ estore.department).</summary>
+    /// <summary>Many-to-many ids of the departments this product belongs to; the archived ones when it has no other (→ estore.department).</summary>
     [JsonPropertyName("estore_department_ids")]
     public List<int> DepartmentIds { get; set; } = new();
 

@@ -344,7 +344,34 @@ public class OdooApiService : IOdooApiService
         if (!response.IsSuccessStatusCode)
             throw new OdooApiException(ParseOdooError(content) ?? $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}");
 
-        return ReadRecordPage<OdooProductResponse>(content);
+        var page = ReadRecordPage<OdooProductResponse>(content);
+        await ReadArchivedDepartmentsAsync(page.Records);
+        return page;
+    }
+
+    /// <summary>
+    /// Gives a product whose departments are all archived those departments. Odoo leaves archived records out of a list of
+    /// ids, so such a product looks like one without departments, which every customer may see. A product that also has an
+    /// active department is left as read: Odoo keeps an archived one on it unseen, and nobody there can take it off.
+    /// </summary>
+    private async Task ReadArchivedDepartmentsAsync(IReadOnlyList<OdooProductResponse> products)
+    {
+        var withoutDepartments = products.Where(product => product.DepartmentIds is not { Count: > 0 }).ToList();
+        if (withoutDepartments.Count == 0)
+            return;
+
+        var rows = await CallAsync<List<OdooProductResponse>>("product.template", "search_read", new
+        {
+            fields = new[] { "id", "estore_department_ids" },
+            domain = new object[] { new object[] { "id", "in", withoutDepartments.Select(product => product.Id).ToArray() } },
+            // Not on the product read itself: it would bring back the archived variants too
+            context = new { active_test = false }
+        });
+
+        var departmentIds = rows.ToDictionary(row => row.Id, row => row.DepartmentIds);
+        foreach (var product in withoutDepartments)
+            if (departmentIds.TryGetValue(product.Id, out var ids))
+                product.DepartmentIds = ids;
     }
 
     /// <inheritdoc/>

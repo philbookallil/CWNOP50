@@ -292,7 +292,8 @@ Checked 2026-10-28 against the client's Odoo 20.0+e test instance and Odoo's 19.
 
 `Tests/CW.Tests/Integration.Odoo/`: the sync queue (claim, refusal, release, release on a failed write), `SyncTally`,
 and the Odoo JSON converters. `OdooRequestedFieldsTests` checks that each read asks Odoo for exactly the fields its response class
-holds (P39). The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
+holds (P39). `ProductSyncDepartmentTests` runs the product sync over CW.Core's own access service, and `OdooProductDepartmentReadTests` covers
+the read of archived departments (§17). The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
 §8.3).
 
 `PrintNameAndBranchContactTests` pins the `estore_print_name` parse, `IsBranchContact` and the `false`-as-empty reads of
@@ -423,8 +424,8 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 |---|---|
 | O1 / O2 | Meaning of `x_studio_external_id`, and first-run matching to stores that already exist in nop (by host, then name). |
 | O4 | `write_date` is the template's: an edit that touches only a variant or an attribute value's `price_extra` is skipped until the template is next written. Except the print-name value's `price_extra`, which is read on every run (§4.6), and a variant added, archived or restored, which syncs the product at the next run (§15.2). |
-| O6 | **Closed (CW.Core design).** CW.Core 5.00 defines an inactive department as "no new assignments": access it already gives stays. So an archived Odoo department keeps the product ACL it had, and `SaveAclDepartmentAsync` adds no new inactive department. |
-| O10 | `SaveAclDepartmentAsync` also drops a department whose store the product is not mapped to, and the sync still marks the product synced without logging it (as in 4.9). |
+| O6 | **Closed (CW.Core design).** CW.Core 5.00 defines an inactive department as "no new assignments": access it already gives stays. So an archived Odoo department keeps the product ACL it had, and `SaveAclDepartmentAsync` adds no new inactive department. Since 2026-12-30 this holds when the product changes in Odoo too, while it has no active department (§17). |
+| O10 | **Closed 2026-12-30: a product with departments in Odoo is never opened to everyone because nop could not give it one** (§17). It ran against a stand-in; the archived department is still to be checked on the new staging. |
 | P1 | **Closed 2026-12-11: the API key is protected** with Data Protection (`OdooSettings.ApiKeyProtected`, §10.1). The update protected the plain key and deleted its row; a key this server cannot read is refused everywhere with one message, and the scheduled task then touches no send. |
 | P2 | **Closed 2026-11-02.** The plugin list showed CW.Core's logo for Odoo. The cause was stale files in `Plugins/Integration.Odoo/` (CW.Core's `Areas/`, `Content/`, DLLs and `logo.png`, left by an earlier build); the current build writes only the plugin's own files plus `refs/Nop.Plugin.CW.Core.dll`, which Razor runtime compilation needs. The plugin now ships its own `logo.png` (CW style, "ODOO"), copied by a `.csproj` entry. A checkout whose output still holds the old files needs that folder emptied and rebuilt. |
 | P3 | **Run 2026-10-28** against the client's Odoo test instance (Odoo 20.0+e; address in `CLAUDE.local.md`): all four syncs, a no-change second run and a change run pass (`CWPlans/Deprecated/Odoo_Port_Spec.md` §5.1). |
@@ -464,6 +465,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 | P37 | **Closed 2026-12-28: the shop shows each colour's own picture** (§14): one gallery picture for each different image, linked to its variants and to the colour. Before, the sync saved the pictures but nop never showed them. It ran against a stand-in; one product sync on the new staging, the query of §14.5 and a look at a product with two colours confirm it. |
 | P38 | **Closed 2026-12-29: a product moved to another category in Odoo leaves the old one** (§16). The sync remembers the category it gave each product and takes only that one away. It ran against a stand-in; on the new staging, move one product and rename one category, and sync after each. |
 | P39 | **Closed 2026-12-30: unused code removed**, about 1,600 lines. The five product response classes keep only the fields the sync uses (`ProductVariantResponse` had 250 properties and keeps 9; `OdooProductResponse` had 194 and keeps 27), and the requests stop asking for eight fields nobody read. Three log methods nobody called went too. *Run Diagnostics* no longer checks the fields the sync stopped asking for. The syncs do the same as before: checked on the dev site against a stand-in that refuses unknown fields; the next syncs on the new staging confirm it. |
+| P40 | **Open.** Two Odoo departments with the same name in one store, one archived and one active, match the same nop department (by store and name). If Odoo lists the archived one last, the department sync switches the nop department off, and the next sync does the same again. An archived department should not switch off a name that an active one also has. Found on 2026-12-30 by reading the code. |
 
 ## 8. The order send (2026-12-02)
 
@@ -1500,3 +1502,50 @@ Against the stand-in for Odoo of §12.6. All nine steps passed (tracker: the "Od
 - **T8:** the eight real products, which have no category in the stand-in, stayed in "Customised Products".
 
 **Not shown:** the same against a real Odoo.
+
+## 17. A product with departments is never open to everyone by mistake (2026-12-30)
+
+Until this version two cases opened a restricted product to every customer of its stores, without a word in the log, and marked it as synced:
+
+- **Its departments were all archived in Odoo.** Odoo leaves archived records out of a list of ids, so the product arrived like one without departments.
+- **CW.Core refused its departments.** `SaveAclDepartmentAsync` leaves out an inactive department (unless the product already had it) and a department of a store
+  the product is not on, and takes the restriction off when nothing is left.
+
+### 17.1 The rule
+
+- `FetchProductsAsync` asks again, with `active_test: false`, for the products that came without departments. This is one more request for each page. A product that also has an
+  active department is left as read: Odoo keeps an archived one on it unseen, and its customers must not get their access back. The product read itself does not use
+  `active_test: false`, because it would bring back the archived variants (§15).
+- After `SaveAclDepartmentAsync`, the sync reads the access records back. A department counts as given only when its customer role has a record.
+- A product that got no department is hidden: `SubjectToAcl` without a record. One that got some is restricted to those. In both cases a warning names the refused
+  departments, and the product is tried again at every sync.
+- A product with departments in Odoo that is open to everyone in nop is never skipped as unchanged.
+
+### 17.2 Limits
+
+- **A product cannot be opened to everyone while an archived department is still on it.** Odoo does not show it, and clearing the field does not remove it. Make the
+  department active in Odoo, take it off the product, and archive it again.
+- A product with a refused department is synced in full at every run, with its warning, until Odoo or nop is put right.
+- A product whose tax cannot be worked out (§12), or whose sync fails at an earlier step, does not reach the departments. If it was open, it stays open until then.
+- CW.Core takes the restriction off for a moment before the sync puts it back.
+- An admin who saves a hidden product in nop opens it until the next sync.
+- nop filters its lists only when at least one product of the site has an access record. Without one, hidden products still show in lists, but cannot be opened or bought.
+- With nop's *Ignore ACL rules* on (*Catalog settings*), nothing is hidden from anybody.
+- If the second request fails, the product run stops, as when the product read fails.
+
+### 17.3 The dev-site run of 2026-12-30
+
+Against the stand-in for Odoo of §12.6, which now leaves archived departments out as Odoo does. All ten steps passed on the access data (tracker: the "Odoo refused departments test run"
+artifact).
+
+- **T0:** no product changed its access.
+- **T1–T2:** a department of another store: hidden, with the warning, and tried again.
+- **T3–T4:** an archived department: hidden; made active again: given at the next sync, although the product had not changed.
+- **T5–T6:** the department archived after it was given: kept; an active one added: only the active one stays.
+- **T7:** one department given and one refused: "1 of 2".
+- **T8:** the department taken off on nop's product page: the next sync restricted the product again.
+- **T9:** no departments left: open to everyone.
+
+**The visitor:** the dev site has *Ignore ACL rules* on, so this was checked apart, with the setting off for a few minutes and the hidden state (`SubjectToAcl` without a record, as T1 leaves it) set by hand on the test product. The hidden product answered 404 and was not in the search; an open product still showed.
+
+**Not shown:** an archived department on a real Odoo.

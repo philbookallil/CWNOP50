@@ -64,6 +64,13 @@ public abstract class ProductSyncRunTestsBase
     protected int _failingCombinationId;
     protected bool _mainPictureFails;
     protected bool _valuePicturesFail;
+    protected List<OdooDepartmentResponse> _odooDepartments = null!;
+    protected Dictionary<int, int> _nopStoreIds = null!;
+    protected IMultiStoreService _multiStores = null!;
+    protected IStoreMappingService _storeMappings = null!;
+    protected IAclOverrideService _acl = null!;
+    protected bool _savedSubjectToAcl;
+    protected bool _hidingFails;
 
     /// <summary>What nop makes of an image it has checked, such as a smaller copy</summary>
     protected static readonly byte[] CheckedImage = [9, 9];
@@ -107,6 +114,13 @@ public abstract class ProductSyncRunTestsBase
         _failingCombinationId = 0;
         _mainPictureFails = false;
         _valuePicturesFail = false;
+        _odooDepartments = new();
+        _nopStoreIds = new() { [2] = 5 };
+        _multiStores = Mock.Of<IMultiStoreService>();
+        _storeMappings = Mock.Of<IStoreMappingService>();
+        _acl = Mock.Of<IAclOverrideService>();
+        _savedSubjectToAcl = false;
+        _hidingFails = false;
         _options =
         [
             new ProductTemplateAttributeValueResponse { Id = 92, Name = "XXL", PriceExtra = 5, PtavActive = true, Attribute = new Many2One { Id = 9, Name = "Size" } },
@@ -145,7 +159,7 @@ public abstract class ProductSyncRunTestsBase
     protected Task<ProductSyncResult> RunAsync()
     {
         var odoo = new Mock<IOdooApiService>();
-        odoo.Setup(o => o.FetchDepartmentsAsync()).ReturnsAsync([]);
+        odoo.Setup(o => o.FetchDepartmentsAsync()).ReturnsAsync(() => _odooDepartments);
         odoo.Setup(o => o.FetchStoresAsync()).ReturnsAsync([new OdooStoreResponse { Id = 2, Active = true }]);
         odoo.Setup(o => o.FetchProductsAsync(It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(new OdooRecordPage<OdooProductResponse>([_jacket], []));
@@ -169,7 +183,15 @@ public abstract class ProductSyncRunTestsBase
         var products = new Mock<IProductService>();
         products.Setup(p => p.GetProductByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => _products.FirstOrDefault(p => p.Id == id));
         products.Setup(p => p.InsertProductAsync(It.IsAny<Product>())).Callback<Product>(p => { p.Id = 1052; _products.Add(p); });
-        products.Setup(p => p.UpdateProductAsync(It.IsAny<Product>())).Callback(() => _productUpdates++);
+        products.Setup(p => p.UpdateProductAsync(It.IsAny<Product>())).Returns((Product product) =>
+        {
+            if (_hidingFails && product.SubjectToAcl)
+                return Task.FromException(new InvalidOperationException("deadlock"));
+
+            _productUpdates++;
+            _savedSubjectToAcl = product.SubjectToAcl;
+            return Task.CompletedTask;
+        });
 
         products.Setup(p => p.GetProductPicturesByProductIdAsync(1052)).ReturnsAsync(() => _pictures.ToList());
         products.Setup(p => p.InsertProductPictureAsync(It.IsAny<ProductPicture>())).Returns((ProductPicture picture) =>
@@ -320,7 +342,7 @@ public abstract class ProductSyncRunTestsBase
             });
 
         var storeMap = new Mock<IOdooStoreMapService>();
-        storeMap.Setup(s => s.GetNopStoreIdLookupAsync()).ReturnsAsync(new Dictionary<int, int> { [2] = 5 });
+        storeMap.Setup(s => s.GetNopStoreIdLookupAsync()).ReturnsAsync(() => _nopStoreIds);
 
         var log = new Mock<IOdooLogService>();
         log.Setup(l => l.ErrorAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<int?>()))
@@ -336,7 +358,7 @@ public abstract class ProductSyncRunTestsBase
         repository.Setup(r => r.Table).Returns(() => _products.AsQueryable());
 
         var taxes = new Mock<IOdooProductTaxService>();
-        taxes.Setup(t => t.LoadRulesAsync(new[] { 5 })).ReturnsAsync(() => new OdooProductTaxRules(
+        taxes.Setup(t => t.LoadRulesAsync(It.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(_nopStoreIds.Values)))).ReturnsAsync(() => new OdooProductTaxRules(
             [new OdooTaxResponse { Id = 1, Name = "10% GST", Amount = 10, AmountType = "percent" }], _nopPricesIncludeTax,
             new TaxCategory { Id = 6, Name = "GST" }, [_nopRate]));
 
@@ -351,9 +373,9 @@ public abstract class ProductSyncRunTestsBase
         specifications.Setup(s => s.GetSpecificationAttributesByNameAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(new PagedList<SpecificationAttribute>([], 0, 10));
 
-        return new ProductSyncService(products.Object, Mock.Of<IStoreMappingService>(), log.Object, attributes.Object,
+        return new ProductSyncService(products.Object, _storeMappings, log.Object, attributes.Object,
             pictures.Object, categories.Object, urls.Object, specifications.Object, odoo.Object,
-            storeMap.Object, Mock.Of<IMultiStoreService>(), Mock.Of<IAclOverrideService>(), generic.Object, repository.Object, parser.Object,
+            storeMap.Object, _multiStores, _acl, generic.Object, repository.Object, parser.Object,
             taxes.Object, new OrderableCombinationService(generic.Object, parser.Object, attributes.Object), _settings).SyncOdooProductsAsync(1);
     }
 

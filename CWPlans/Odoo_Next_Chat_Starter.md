@@ -10,8 +10,8 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
    Changes are handed over as FIND / REPLACE blocks with line numbers, bottom to top. Claude owns `Tests/CW.Tests`,
    `CWPlans/` and `References/`. The user builds, restarts and commits.
 2. `Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md`. This is the one current reference.
-   - §7 holds the open items. The live ones are P14 (its checks on the new staging), P17, P19, P22–P24, P27, P30, P31
-     and P33.
+   - §7 holds the open items. The live ones are P14 (its checks on the new staging), P17, P19, P22–P24, P27, P30, P31,
+     P33 and P40.
    - §8 is the order send as built: payload, destination kinds, `Odoo_OrderSend` states, the scheduled task,
      settings, traps.
    - §9 is the status shown on nop's order pages and the shipments recorded from Odoo's deliveries.
@@ -50,6 +50,8 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
   was not tested, because no subsidy has a synced product (reference §15.5).
 - P38 closed on 2026-12-29 (reference §16): a product moved to another category in Odoo leaves the old one, and the categories an
   admin added stay. T0–T8 passed against the stand-in (reference §16.5).
+- O10 closed on 2026-12-30 (reference §17): a product with departments in Odoo is hidden, never opened to everyone, when nop cannot give it any.
+  T0–T9 passed against the stand-in (reference §17.3).
 - P20 closed on 2026-12-03: a synced product is shipped unless Odoo's `type` is `service`.
 - P21 closed on 2026-12-04 (reference §9): an Odoo card on the admin and customer order pages, a badge on the admin
   order lists, the courier tracking table, and one nop shipment per delivery Odoo has done (option A). The dev-site run
@@ -73,7 +75,7 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 ## 3. Next
 
 **Next (2026-12-30):** nothing is in progress. The Odoo work waits for the new staging and for the answers below. P39, the
-unused code, closed on 2026-12-30. The country and state lists that could fail once after the cache is emptied are fixed (CW.Core, closed
+unused code, and O10, the refused departments, closed on 2026-12-30. The country and state lists that could fail once after the cache is emptied are fixed (CW.Core, closed
 2026-12-29, `CLAUDE.md` §13.4). The manager's two requests are done: "Allowance" instead of "Subsidy" per
 store closed on 2026-12-29 (`subsidy-system.md` §16), and a tier price for one store is nop's own (§2.3.1).
 
@@ -90,7 +92,9 @@ store closed on 2026-12-29 (`subsidy-system.md` §16), and a tier price for one 
 6. P36's check: archive one variant in Odoo, sync, check that the shop refuses it, restore it and sync. The first sync with this
    version syncs every product once.
 7. P38's check: move one product to another category, rename one category, and sync after each (reference §16).
-8. The note on a sales order from a store set to "Allowance": it must say "Allowance paid …" (`subsidy-system.md` §16).
+8. O10's check: archive the only department of a test product, change the product, sync, and check that it keeps its department and gets no warning
+   (reference §17).
+9. The note on a sales order from a store set to "Allowance": it must say "Allowance paid …" (`subsidy-system.md` §16).
 
 P18 closed on 2026-12-22: in a store linked to Odoo, an order without a packname goes only to the customer's branch
 (`PackName_Order_Shipments.md` §9.0b), and the hold of kind E stays as a safety net. The manager answered most
@@ -123,7 +127,7 @@ The rest waits mostly on answers:
 - Ask the manager for each store's exact addresses, with and without `www`, for *Hosts* (`subsidy-system.md` §16).
 - Ask the Odoo team whether an order from a customer of a child branch is accepted (P32), and the 11 questions about cancels and returns.
 
-**Can be done without waiting, not decided:** put the results of `Odoo_Cancel_And_Returns_Research.md` into P22, P27 and P31; list the
+**Can be done without waiting, not decided:** P40, two departments with the same name, one archived (a small spec); put the results of `Odoo_Cancel_And_Returns_Research.md` into P22, P27 and P31; list the
 customers of the linked stores who have no branch or no packname (read-only query).
 
 When an answer turns into work:
@@ -150,6 +154,7 @@ on them.
 | `Odoo_OrderShipment` and nop shipments | 5054 `WH/OUT/00148` → shipment 4019; 5055 `WH/OUT/00149` → none (an admin's hand shipment 3014 already held its item), `WH/OUT/00150` → 4016, `WH/OUT/00153` → 4017 (recorded again on 2026-12-21; both orders *Delivered*). Leave them as they are: a removed row makes the next read look at that delivery again |
 | Tax | Category 6 "GST (Odoo staging)" at a fixed 15%, chosen on *Odoo › Settings*. *Prices include tax* on. The default tax address (7227) has only a postcode. The eight synced products have their prices with the 15% |
 | Test products of the P34 and P37 runs | Products 1056 "Test Many Variants" (231 variants, four colours with a picture) and 1057 "Test Svg Image", categories 19 "Test workwear" and 20 "Phones", and 21 "Test coats" and 22 "Test phones again" of the P38 run: all unpublished. Their `Odoo.Category` records are 20 (Phones) and 19 (Test workwear) since the P39 run. The real Odoo does not know them. Since the P36 run, 1056 also has an option "Fit" and 231 more combinations, and 1057 a tier price of $40.00 for store 1 |
+| *Ignore ACL rules* (*Catalog settings*) | **On**, so the shop hides no restricted product from anybody. Switch it off to see what a customer sees |
 | Returns 4013 and 4014 | On order 5057, both rejected (the P36 run). Their units can be returned again |
 | Pictures of the synced products | Acme Club Polo, Acme Cap and Summit Staff Polo have two gallery pictures each, one per colour; the other five have one. The 47 pictures saved before 2026-12-28 are still in the database, unused |
 | Orders 6084 and 6085 | *Refused* by the stand-in, on purpose. They are in store 1, which is not linked to Odoo, so they cannot be sent |
@@ -170,7 +175,7 @@ on them.
   - `/Admin/OdooAdmin/Orders`;
   - `/Admin/OdooAdmin/Diagnostics`, which returns JSON.
 - **The stand-in for Odoo**, while there is no staging: `CWPlans/TestData/OdooStandIn/`, only on Eduardo's machine (gitignored). `server.ps1` answers on
-  `http://localhost:5098`, sends only the fields asked for and refuses unknown ones. `change.pl` changes a product, variant or store. A POST to
+  `http://localhost:5098`, sends only the fields asked for and refuses unknown ones. It leaves archived departments out of a product's list, as Odoo does. `change.pl` changes a product, variant, store or department (`d19 active=false`). A POST to
   `/quit` stops it. During a run, switch off the task *Odoo: send orders and read their status*, and put the Odoo address back at the end.
 - Orders become sendable five minutes after placement (reference §8.5).
 - The staging URL and API key are on *Odoo › Settings*. Never write them into a file: the repository is public.

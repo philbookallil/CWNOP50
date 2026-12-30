@@ -4,6 +4,7 @@ using Nop.Core.Domain.Media;
 using Nop.Core.Domain.Seo;
 using Nop.Plugin.Integration.Odoo.Domain;
 using Nop.Plugin.Integration.Odoo.Models.Responses;
+using Nop.Plugin.CW.Core.Domain.MultiStores;
 using Nop.Plugin.CW.Core.Services.Catalog;
 using Nop.Plugin.CW.Core.Services.MultiStores;
 using Nop.Plugin.CW.Core.Services.Security;
@@ -100,8 +101,8 @@ public class ProductSyncService : IProductSyncService
     /// </summary>
     private readonly HashSet<int> _printNameSpecificationAttributeIds = new();
 
-    /// <summary>Per-run cache: Odoo department id → resolved nop department id (null = unresolved).</summary>
-    private readonly Dictionary<int, int?> _nopDeptIdCache = new();
+    /// <summary>Per-run cache: Odoo department id → resolved nop department (null = unresolved).</summary>
+    private readonly Dictionary<int, Department> _nopDepartmentCache = new();
 
     /// <summary>
     /// Generic-attribute key storing the product's last synced Odoo change marker
@@ -407,7 +408,9 @@ public class ProductSyncService : IProductSyncService
                 // Incremental: skip only when the revision, the write_date, the tax and the variants all match the last sync.
                 var storedMarker = await _genericAttributeService.GetAttributeAsync<string>(existingProduct, OdooProductSyncMarkerAttribute);
                 var currentMarker = GetSyncMarker(odooProduct, tax);
-                if (!string.IsNullOrEmpty(storedMarker) && string.Equals(storedMarker, currentMarker, StringComparison.Ordinal))
+                // A product Odoo gives to departments and nop shows to everyone is never unchanged, whatever its marker says
+                var openToEveryone = odooProduct.DepartmentIds is { Count: > 0 } && !existingProduct.SubjectToAcl;
+                if (!openToEveryone && !string.IsNullOrEmpty(storedMarker) && string.Equals(storedMarker, currentMarker, StringComparison.Ordinal))
                 {
                     // A product synced before the variant id was recorded gets it without a full resync.
                     await SaveSingleVariantIdAsync(existingProduct, odooProduct);
@@ -613,49 +616,63 @@ public class ProductSyncService : IProductSyncService
     /// inserts new department ACL records, and removes stale ones. An empty Odoo list clears the
     /// department ACL (product not department-restricted).
     ///
-    /// Fails closed: when some Odoo departments do not resolve, the product is restricted to the ones
-    /// that did — to nobody if none did — and is never opened up by the failure.
+    /// Fails closed: when some Odoo departments do not resolve, or CW.Core refuses them, the product is restricted to
+    /// the ones it got — to nobody if it got none — and is never opened up by the failure.
     /// </summary>
-    /// <returns>True when every Odoo department resolved; false otherwise, and then the product must not
+    /// <returns>True when the product got every Odoo department; false otherwise, and then the product must not
     /// be recorded as synced so it is retried on the next run.</returns>
     private async Task<bool> SyncProductDepartmentsAsync(int logEventId, Product nopProduct, OdooProductResponse odooProduct)
     {
         try
         {
             var odooDeptIds = odooProduct.DepartmentIds ?? new List<int>();
-            var nopDeptIds = new List<int>();
+            var departments = new List<Department>();
 
             foreach (var odooDeptId in odooDeptIds)
             {
                 // Logs its own warning when the department cannot be resolved.
-                var nopDeptId = await ResolveNopDepartmentIdAsync(logEventId, odooDeptId, odooProduct.Id);
-                if (nopDeptId.HasValue)
-                    nopDeptIds.Add(nopDeptId.Value);
+                var department = await ResolveNopDepartmentAsync(logEventId, odooDeptId, odooProduct.Id);
+                if (department != null)
+                    departments.Add(department);
             }
 
-            await _aclService.SaveAclDepartmentAsync(nopProduct, nopDeptIds);
+            await _aclService.SaveAclDepartmentAsync(nopProduct, departments.Select(department => department.Id).ToList());
 
-            // SaveAclDepartmentAsync clears SubjectToAcl for an empty list (unless other roles remain).
+            // SaveAclDepartmentAsync leaves out, without saying so, a department that is inactive (unless the product had it
+            // already) or of a store the product is not on. The access records say which ones the product really got.
+            var records = odooDeptIds.Count > 0 ? await _aclService.GetAclRecordsAsync(nopProduct) : [];
+            var roleIds = records.Select(record => record.CustomerRoleId).ToHashSet();
+            var given = departments.Where(department => department.CustomerRoleId is int roleId && roleIds.Contains(roleId)).ToList();
+            var refused = departments.Where(department => !given.Contains(department)).ToList();
+
+            // SaveAclDepartmentAsync clears SubjectToAcl when no department is left (unless other roles remain).
             // That is right when Odoo lists no departments, and shows the product to every customer when
-            // Odoo lists departments none of which resolved — so keep it subject to ACL with no dept roles.
-            if (odooDeptIds.Count > 0 && nopDeptIds.Count == 0 && !nopProduct.SubjectToAcl)
+            // Odoo lists departments and it got none of them — so keep it subject to ACL with no dept roles.
+            if (odooDeptIds.Count > 0 && given.Count == 0 && !nopProduct.SubjectToAcl)
             {
                 nopProduct.SubjectToAcl = true;
                 await _productService.UpdateProductAsync(nopProduct);
             }
 
-            var unresolved = odooDeptIds.Count - nopDeptIds.Count;
-            if (unresolved > 0)
+            var givenIds = string.Join(", ", given.Select(department => department.Id));
+            var missing = odooDeptIds.Count - given.Count;
+            if (missing > 0)
+            {
+                var refusedNames = string.Join(", ", refused.Select(department =>
+                    $"'{department.Name}' (ID: {department.Id}, store {department.StoreId}, {(department.Active ? "active" : "inactive")})"));
+
                 await _odooLog.WarningAsync(
-                    $"_____{unresolved} of {odooDeptIds.Count} Odoo department(s) for product '{nopProduct.Name}' (ID: {nopProduct.Id}) did not resolve — restricted to " +
-                    (nopDeptIds.Any() ? $"department(s) {string.Join(", ", nopDeptIds)}" : "no department (hidden)") + " until they do; retried next sync.",
+                    $"_____{missing} of {odooDeptIds.Count} Odoo department(s) for product '{nopProduct.Name}' (ID: {nopProduct.Id}) could not be given to it — restricted to " +
+                    (given.Any() ? $"department(s) {givenIds}" : records.Any() ? "its other customer roles" : "no department (hidden)") + " until they can; retried next sync." +
+                    (refused.Any() ? $" Refused, because it is inactive, belongs to a store the product is not on, or has no customer role: {refusedNames}." : string.Empty),
                     logEventId, entityType: "Department", odooEntityId: odooProduct.Id, nopEntityId: nopProduct.Id);
-            else if (nopDeptIds.Any())
+            }
+            else if (given.Any())
                 await _odooLog.InformationAsync(
-                    $"_____Department ACL applied for product '{nopProduct.Name}' (ID: {nopProduct.Id}): department(s) {string.Join(", ", nopDeptIds)}",
+                    $"_____Department ACL applied for product '{nopProduct.Name}' (ID: {nopProduct.Id}): department(s) {givenIds}",
                     logEventId, entityType: "Department", odooEntityId: odooProduct.Id, nopEntityId: nopProduct.Id);
 
-            return unresolved == 0;
+            return missing == 0;
         }
         catch (Exception ex)
         {
@@ -667,16 +684,16 @@ public class ProductSyncService : IProductSyncService
     }
 
     /// <summary>
-    /// Resolves an Odoo department id to a nop department id: look up the Odoo department (id → store,
+    /// Resolves an Odoo department id to a nop department: look up the Odoo department (id → store,
     /// name), resolve its nop store via the store mapping, then find the CW.Core department by
     /// (StoreId, Name). Cached per sync run. Returns null if it cannot be resolved.
     /// </summary>
-    private async Task<int?> ResolveNopDepartmentIdAsync(int logEventId, int odooDeptId, int odooProductId)
+    private async Task<Department> ResolveNopDepartmentAsync(int logEventId, int odooDeptId, int odooProductId)
     {
-        if (_nopDeptIdCache.TryGetValue(odooDeptId, out var cached))
+        if (_nopDepartmentCache.TryGetValue(odooDeptId, out var cached))
             return cached;
 
-        int? resolved = null;
+        Department resolved = null;
 
         if (_odooDeptById.TryGetValue(odooDeptId, out var odooDept) && odooDept.Store != null)
         {
@@ -684,10 +701,7 @@ public class ProductSyncService : IProductSyncService
 
             if (_nopStoreIdByOdooStoreId.TryGetValue(odooDept.Store.Id, out var nopStoreId)
                 && !string.IsNullOrWhiteSpace(name))
-            {
-                var dept = await _multiStoreService.GetDepartmentByStoreAndNameAsync(nopStoreId, name);
-                resolved = dept?.Id;
-            }
+                resolved = await _multiStoreService.GetDepartmentByStoreAndNameAsync(nopStoreId, name);
         }
 
         if (resolved == null)
@@ -695,7 +709,7 @@ public class ProductSyncService : IProductSyncService
                 $"_____Odoo department {odooDeptId} for product {odooProductId} could not be resolved to a nop department (run department sync first) — skipped",
                 logEventId, entityType: "Department", odooEntityId: odooDeptId);
 
-        _nopDeptIdCache[odooDeptId] = resolved;
+        _nopDepartmentCache[odooDeptId] = resolved;
         return resolved;
     }
 
@@ -2576,7 +2590,7 @@ public class ProductSyncService : IProductSyncService
     {
         // Reset per-run caches and preload the lookups used for every product: Odoo departments
         // (for department ACL) and the Odoo→nop store mapping (for store visibility).
-        _nopDeptIdCache.Clear();
+        _nopDepartmentCache.Clear();
         var odooDepartments = await _odooApiService.FetchDepartmentsAsync();
         _odooDeptById = odooDepartments.ToDictionary(d => d.Id);
         _nopStoreIdByOdooStoreId = await _storeMapService.GetNopStoreIdLookupAsync();
