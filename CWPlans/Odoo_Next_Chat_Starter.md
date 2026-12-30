@@ -116,6 +116,16 @@ The rest waits mostly on answers:
 
   The manager's answers may close some of them.
 
+**Waiting for Eduardo:**
+- T9 of the API key run (type the key on Configure) and T14 of the status run (a user with *Orders › View* only).
+- `CWPlans/TestData/OdooStatus/` can be deleted: the tests have their own copy in `Tests/CW.Tests/Integration.Odoo/Fixtures/OdooStatus/`.
+- Review lessons #37–#40 of `tasks/lessons.md` for promotion to `CLAUDE.md`.
+- Ask the manager for each store's exact addresses, with and without `www`, for *Hosts* (`subsidy-system.md` §16).
+- Ask the Odoo team whether an order from a customer of a child branch is accepted (P32), and the 11 questions about cancels and returns.
+
+**Can be done without waiting, not decided:** put the results of `Odoo_Cancel_And_Returns_Research.md` into P22, P27 and P31; list the
+customers of the linked stores who have no branch or no packname (read-only query).
+
 When an answer turns into work:
 1. If the work touches the status, read real `estore_order_status` answers on staging first (read-only).
 2. Write the spec (Tier 2), with its test plan inside it.
@@ -159,6 +169,9 @@ on them.
   - `/Admin/OdooAdmin/SyncLogs`;
   - `/Admin/OdooAdmin/Orders`;
   - `/Admin/OdooAdmin/Diagnostics`, which returns JSON.
+- **The stand-in for Odoo**, while there is no staging: `CWPlans/TestData/OdooStandIn/`, only on Eduardo's machine (gitignored). `server.ps1` answers on
+  `http://localhost:5098`, sends only the fields asked for and refuses unknown ones. `change.pl` changes a product, variant or store. A POST to
+  `/quit` stops it. During a run, switch off the task *Odoo: send orders and read their status*, and put the Odoo address back at the end.
 - Orders become sendable five minutes after placement (reference §8.5).
 - The staging URL and API key are on *Odoo › Settings*. Never write them into a file: the repository is public.
 - Each test run gets its own tracker artifact. Undo every piece of test setup afterwards and check it is undone.
