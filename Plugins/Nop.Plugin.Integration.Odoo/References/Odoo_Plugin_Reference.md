@@ -29,7 +29,7 @@ a record whose parent is not mapped yet is logged and skipped. The Sync Log page
 |---|---|
 | D3 | A store with no URL in Odoo is still created, with empty Url / Hosts. |
 | D4 | Only active stores and departments are created. nop stores are never deleted. |
-| D5 | Incremental: a store or product is skipped only when **both** `x_studio_sync_revision` and `write_date` are unchanged. Stores keep them on the mapping row, products in the `Odoo.ProductSyncMarker` generic attribute (`revision|write_date|tax|variants`; the tax part since 2026-12-23, §12.2, the variants since 2026-12-28, §15.2). Departments and branches are compared on every run and saved only when something differs (§10.2, §11.1). |
+| D5 | Incremental: a store or product is skipped only when **both** `x_studio_sync_revision` and `write_date` are unchanged. Stores keep them on the mapping row, products in the `Odoo.ProductSyncMarker` generic attribute (`revision|write_date|tax|variants`; the tax part since 2026-12-23, §12.2, the variants since 2026-12-28, §15.2). The category of an unchanged product is compared too (§16). Departments and branches are compared on every run and saved only when something differs (§10.2, §11.1). |
 | D6 / O8 | Identity. Stores: `Odoo_StoreMapping` (one-to-one, unique on both columns). Departments: CW.Core's natural key (store, name). Products: `ManufacturerPartNumber = ODOO_{template id}` first, then SKU, never a product linked to another template. Combinations: `ODOO_{product.product id}`, then the 4.9 composite link, then the variant code. Branches: `CardCode` = Odoo partner id. |
 | D8 | A department **is** a role: created through CW.Core (`IMultiStoreService`, `ICustomerOverrideService.SaveDepartmentCustomerRole`), never reimplemented here. |
 | D10 | Products with no store or department still sync. |
@@ -411,6 +411,8 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
   renamed in Odoo; an option nop has and Odoo does not; which combination a variant takes. The refusal itself is CW.Core's:
   `OrderableCombinationServiceTests`, `OrderableOptionsCartTests`, `BulkOrderGridOrderableTests`, `ReturnSubmissionCheckTests` and
   `ExchangeApprovalReasonTests`.
+- `ProductSyncCategoryTests` (§16): a product moved, a category renamed, taken away or deleted in Odoo; categories an admin added; a step that
+  fails; a record that cannot be read; two nop categories with the same name.
 
 ## 7. Open items
 
@@ -457,7 +459,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 | P35 | **Closed 2026-12-24: a category, main image or web address that could not be saved is tried again** at the next sync (§13.2). Before, the error was logged but the product still counted as synced. |
 | P36 | **Closed 2026-12-28: a variant archived in Odoo can no longer be ordered in nop** (§15). Its combination stays, so past orders and returns read correctly. Before, nop kept selling it, and the sync did not notice the archiving. It ran against a stand-in; on the new staging, archive one variant, sync, check that it is refused, restore it and sync. |
 | P37 | **Closed 2026-12-28: the shop shows each colour's own picture** (§14): one gallery picture for each different image, linked to its variants and to the colour. Before, the sync saved the pictures but nop never showed them. It ran against a stand-in; one product sync on the new staging, the query of §14.5 and a look at a product with two colours confirm it. |
-| P38 | **A product moved to another category in Odoo stays in the old one too.** The sync adds the new category and never removes one. To decide: an admin may have added categories by hand, and the sync cannot tell which are its own. (Found 2026-12-23, seen in the run of 2026-12-24.) |
+| P38 | **Closed 2026-12-29: a product moved to another category in Odoo leaves the old one** (§16). The sync remembers the category it gave each product and takes only that one away. It ran against a stand-in; on the new staging, move one product and rename one category, and sync after each. |
 | P39 | **Dead code: `ProductVariantResponse`** has 250 properties, and the sync asks Odoo for nine of them; the rest are never filled. A clean-up of its own. (Found 2026-12-23.) |
 
 ## 8. The order send (2026-12-02)
@@ -1221,7 +1223,7 @@ the others, except that the variants' pictures wait for the main image (§14.3).
 |---|---|
 | The main image, the category or a web address could not be saved | Logged "tried again at the next sync", and it is |
 | nop cannot read the image (an SVG) | One warning. It counts as synced: trying again would not change it |
-| It has no image or no category in Odoo | Counts as synced |
+| It has no image or no category in Odoo | Counts as synced. A category the sync gave it before goes (§16.1) |
 | A variant's own picture could not be saved | Logged "tried again at the next sync", and it is (§14.3) |
 
 `EnsureUrlAsync` gives a web address to a product or category that has none, and never touches one that is there.
@@ -1231,13 +1233,13 @@ the others, except that the variants' pictures wait for the main image (§14.3).
 nop's search answers every category whose name *contains* the text, and the sync took the first: Odoo's "Phones" went into
 nop's "Cell phones". Now it takes the category with the same name (capital letters ignored), and creates it when there is none.
 So a synced category **keeps its Odoo name in nop**: rename it, and the next full sync of one of its products creates the old
-name again.
+name again, and that product leaves the renamed one (§16). When Odoo renames a category, rename it in nop too, before the next sync (§16.2).
 
 ### 13.4 Products synced before this change
 
 They are repaired at their next full sync, not by the update. A site last synced before version 2.6 does that by itself, at the
 first run. On a site already on 2.6, save the product in Odoo once. A product in a wrong category gets the right one and keeps
-the other (P38).
+the other, unless the sync has recorded that it gave it (§16.3).
 
 ### 13.5 The dev-site run of 2026-12-24
 
@@ -1419,5 +1421,79 @@ part.
   the page (return 4014), and a new exchange is refused.
 - **T6–T8:** restored, created again, and an option added and then removed.
 - **T9:** an administrator could not add the archived choice to an order.
+
+**Not shown:** the same against a real Odoo.
+
+## 16. A product follows its category in Odoo (2026-12-29)
+
+Version still `2026_12_23_DATA_2.6`: nothing to install. Spec, with every change:
+`CWPlans/Deprecated/Odoo_Product_Category_Move_Spec.md`.
+
+Before this, a product moved to another category in Odoo joined the new nop category and stayed in the old one too (P38). nop does
+not say who put a product in a category, so the sync could not tell which one to take away.
+
+### 16.1 The rule
+
+The sync remembers the nop category it gave each product, in the generic attribute `Odoo.Category`: `{nop category id}|{name in Odoo}`.
+When Odoo names another, the product joins that one and leaves the remembered one. **Every other category it is in stays.**
+
+| In Odoo | In nop, at the next sync |
+|---|---|
+| The product moves to another category | It joins the new one and leaves the old one |
+| Its category, or one above it, is renamed | The same, for all its products (§16.2) |
+| Its category is taken away or deleted | It leaves the one the sync gave it, and may end in none. Customers still find it by searching |
+| It moves to a category an admin had already added | That one counts as Odoo's from then on, and goes if Odoo moves the product again |
+
+- The new category is added first and the record is saved last. A step that fails is logged and done again at the next sync; until then
+  the product can be in both.
+- An unchanged product runs the step only when the recorded name is not Odoo's. It counts as *Updated* if a category was added
+  or taken away, else as *Skipped*.
+- Of two nop categories with the same name, the product keeps the one it was given.
+
+### 16.2 When Odoo renames a category
+
+Odoo does not mark the products of a renamed category as changed, so the name is compared for unchanged products too. Odoo sends the whole
+path ("Outdoor / Jackets"), so a renamed parent renames every category below it.
+
+The sync creates a category for the new name. It is published, visible in every store and to every customer role, with no parent, picture,
+text or discount. **To keep the nop category, rename it in nop to Odoo's new full name before the next sync:** nothing moves then.
+
+### 16.3 Products synced before this version
+
+The first sync writes their record, without a full sync, for every product that has a category in Odoo. A product that was moved before that
+keeps its old category, and so does one with no category in Odoo at that moment. An admin takes it off by hand. This lists the
+synced products in more than one category:
+
+```sql
+SELECT p.Id, p.Name, STRING_AGG(c.Name, ' + ') AS Categories
+FROM Product p
+JOIN Product_Category_Mapping m ON m.ProductId = p.Id
+JOIN Category c ON c.Id = m.CategoryId
+WHERE p.Deleted = 0 AND c.Deleted = 0 AND p.ManufacturerPartNumber LIKE 'ODOO[_]%'
+GROUP BY p.Id, p.Name
+HAVING COUNT(*) > 1;
+```
+
+If an admin had taken the Odoo category off by hand, the first sync puts it back once.
+
+### 16.4 Limits
+
+- The old category stays in nop, even when it is empty. An admin unpublishes it.
+- A product that is not synced because of its tax (§12) does not move until its tax is right.
+- *Is featured product* and *Display order*, set on the product in the old category, go with it.
+- nop uses a product's first category for the path above it, and the dashboard for *Spend by category*, past orders included. The sync gives
+  its category display order 0 and nop's admin pages give 1 or more, so Odoo's is first, unless an admin set another to 0.
+- Odoo sends category names in the language of the integration user. Change that language, and every product whose category is translated moves.
+
+### 16.5 The dev-site run of 2026-12-29
+
+Against the stand-in for Odoo of §12.6. All nine steps passed (tracker: the "Odoo category moves test run" artifact).
+
+- **T0:** the first sync wrote the records of the two test products; the second skipped all ten.
+- **T1–T2:** a product moved, and then moved again with a category added by hand, which stayed.
+- **T3–T4:** a category renamed, and one taken away, without touching the product's date: both noticed at the next sync, and settled.
+- **T5–T6:** a hand-added category that Odoo then named, and a category renamed in nop first, which was kept.
+- **T7:** a database trigger refused the removal: logged, the product in both, and finished by the next sync.
+- **T8:** the eight real products, which have no category in the stand-in, stayed in "Customised Products".
 
 **Not shown:** the same against a real Odoo.

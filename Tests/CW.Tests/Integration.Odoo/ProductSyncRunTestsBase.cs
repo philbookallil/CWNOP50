@@ -50,6 +50,7 @@ public abstract class ProductSyncRunTestsBase
     protected bool _picturesFail;
     protected bool _imageUnreadable;
     protected bool _categoriesFail;
+    protected bool _categoryRemovalsFail;
     protected bool _productPicturesFail;
     protected bool _urlsFail;
     protected bool _variantsFail;
@@ -93,6 +94,7 @@ public abstract class ProductSyncRunTestsBase
         _picturesFail = false;
         _imageUnreadable = false;
         _categoriesFail = false;
+        _categoryRemovalsFail = false;
         _productPicturesFail = false;
         _urlsFail = false;
         _variantsFail = false;
@@ -211,6 +213,16 @@ public abstract class ProductSyncRunTestsBase
                 _productCategories.Add(mapping);
                 return Task.CompletedTask;
             });
+        categories.Setup(c => c.DeleteProductCategoryAsync(It.IsAny<ProductCategory>()))
+            .Returns((ProductCategory mapping) =>
+            {
+                if (_categoryRemovalsFail)
+                    return Task.FromException(new InvalidOperationException("deadlock"));
+
+                _productCategories.Remove(mapping);
+                return Task.CompletedTask;
+            });
+        categories.Setup(c => c.GetCategoryByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => _categories.FirstOrDefault(c => c.Id == id)!);
 
         var urls = new Mock<IUrlRecordService>();
         SetUpUrls<Product>(urls);

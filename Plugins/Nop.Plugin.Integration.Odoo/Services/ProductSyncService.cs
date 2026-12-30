@@ -121,6 +121,11 @@ public class ProductSyncService : IProductSyncService
     /// </summary>
     private const string OdooMainImageAttribute = "Odoo.MainImageFingerprint";
 
+    /// <summary>
+    /// Generic-attribute key storing which nop category the sync gave a product, see <see cref="CategoryRecord"/>.
+    /// </summary>
+    private const string OdooCategoryAttribute = "Odoo.Category";
+
     #endregion
 
     #region Ctor
@@ -415,6 +420,11 @@ public class ProductSyncService : IProductSyncService
                     // does not. This path runs it on every sync, so a failure (logged) is simply tried again.
                     var printName = await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct, tax);
 
+                    // A category renamed in Odoo does not touch its products there. A failure (logged) is tried again on every run
+                    var category = await IsCategoryUpToDateAsync(existingProduct, odooProduct)
+                        ? (Succeeded: true, Changed: false)
+                        : await SyncProductCategoryAsync(logEventId, existingProduct, odooProduct);
+
                     // Odoo decides what is published, what is shipped (its product type) and what is taxed, so a product
                     // changed in NOP follows Odoo again without a full resync.
                     var shipped = IsShipped(odooProduct.Type);
@@ -437,10 +447,18 @@ public class ProductSyncService : IProductSyncService
                         return SyncOutcome.Updated;
                     }
 
-                    if (printName.Changed)
+                    if (printName.Changed || category.Changed)
                     {
-                        await _odooLog.InformationAsync($"Product SKU {odooSku} unchanged ({currentMarker}), its print name attribute brought up to date.",
-                            logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: existingProduct.Id);
+                        // A category step that stopped halfway has logged its own error
+                        var broughtUpToDate = new List<string>();
+                        if (printName.Changed)
+                            broughtUpToDate.Add("print name attribute");
+                        if (category is { Succeeded: true, Changed: true })
+                            broughtUpToDate.Add("category");
+
+                        if (broughtUpToDate.Count > 0)
+                            await _odooLog.InformationAsync($"Product SKU {odooSku} unchanged ({currentMarker}), its {string.Join(" and ", broughtUpToDate)} brought up to date.",
+                                logEventId, entityType: "Product", odooEntityId: odooProduct.Id, nopEntityId: existingProduct.Id);
                         return SyncOutcome.Updated;
                     }
 
@@ -463,7 +481,7 @@ public class ProductSyncService : IProductSyncService
                 var mainImage = await CheckMainImageOnUpdateAsync(logEventId, existingProduct, odooProduct);
                 var attributesSynced = await SyncAttributesAndVariants(logEventId, existingProduct, odooProduct, tax, mainImage);
                 var printNameSynced = (await SyncPrintNameAttributeAsync(logEventId, existingProduct, odooProduct, tax)).Succeeded;
-                var categorySynced = await SyncProductCategoryAsync(logEventId, existingProduct, odooProduct);
+                var categorySynced = (await SyncProductCategoryAsync(logEventId, existingProduct, odooProduct)).Succeeded;
                 await SyncVisibilityAndMarkSyncedAsync(logEventId, existingProduct, odooProduct, tax,
                     urlSynced && mainImage != null && attributesSynced && printNameSynced && categorySynced);
 
@@ -490,7 +508,7 @@ public class ProductSyncService : IProductSyncService
             var printNameCreated = (await SyncPrintNameAttributeAsync(logEventId, product, odooProduct, tax)).Succeeded;
 
             // Sync category
-            var categoryCreated = await SyncProductCategoryAsync(logEventId, product, odooProduct);
+            var categoryCreated = (await SyncProductCategoryAsync(logEventId, product, odooProduct)).Succeeded;
 
             // Sync store mapping (estore_ids) and department ACL (estore_department_ids)
             await SyncVisibilityAndMarkSyncedAsync(logEventId, product, odooProduct, tax,
@@ -727,65 +745,120 @@ public class ProductSyncService : IProductSyncService
     #region Product Category Sync
 
     /// <summary>
-    /// Syncs the Odoo product category to nopCommerce.
-    /// Odoo's <c>categ_id</c> is a Many2One field containing [id, "Category Name"].
-    /// This method finds or creates the matching nopCommerce <see cref="Category"/>
-    /// and ensures a <see cref="ProductCategory"/> mapping exists for the product.
+    /// Which nop category the sync gave a product, stored with the product. An admin can put the product in more categories, and
+    /// nop does not say who added which, so this tells the one to take away when Odoo moves the product.
     /// </summary>
-    /// <returns>False when the step failed (logged): the product must then not be recorded as synced, so that the next run
-    /// tries again. A product without a category in Odoo does not count: trying again would not change that.</returns>
-    private async Task<bool> SyncProductCategoryAsync(int logEventId, Product nopProduct, OdooProductResponse odooProduct)
+    /// <param name="NopCategoryId">The nop category; 0 when the product has none in Odoo</param>
+    /// <param name="OdooName">The name of the category in Odoo; empty when it has none, or when a step has to be tried again</param>
+    private sealed record CategoryRecord(int NopCategoryId, string OdooName)
     {
-        if (odooProduct.CategId == null)
+        /// <summary>Reads the stored text; an empty record when nothing is stored, or nothing that can be read</summary>
+        public static CategoryRecord Parse(string stored)
         {
-            await _odooLog.InformationAsync(
-                $"_____No category assigned for Odoo product {odooProduct.Id}",
-                logEventId, entityType: "Category", odooEntityId: odooProduct.Id);
-            return true;
+            // The name comes last because it can hold any character
+            var parts = (stored ?? string.Empty).Split('|', 2);
+
+            return parts.Length == 2 && int.TryParse(parts[0], out var categoryId)
+                ? new CategoryRecord(categoryId, parts[1])
+                : new CategoryRecord(0, string.Empty);
         }
+
+        /// <summary>The text to store</summary>
+        public override string ToString() => $"{NopCategoryId}|{OdooName}";
+    }
+
+    /// <summary>
+    /// Reads which nop category the sync gave a product.
+    /// </summary>
+    private async Task<CategoryRecord> GetCategoryRecordAsync(Product product) =>
+        CategoryRecord.Parse(await _genericAttributeService.GetAttributeAsync<string>(product, OdooCategoryAttribute));
+
+    /// <summary>
+    /// Whether the sync already gave the product the category it has in Odoo, by the category's name, or already knows that it
+    /// has none. False also for a product with a category in Odoo that was synced before the category was recorded.
+    /// </summary>
+    private async Task<bool> IsCategoryUpToDateAsync(Product product, OdooProductResponse odooProduct)
+    {
+        var record = await GetCategoryRecordAsync(product);
+        var odooName = odooProduct.CategId?.Name?.Trim() ?? string.Empty;
+
+        // A record of a category without its name is one to try again, also when the product now has no category in Odoo
+        return string.Equals(record.OdooName, odooName, StringComparison.Ordinal) && (record.NopCategoryId > 0) == (odooName.Length > 0);
+    }
+
+    /// <summary>
+    /// Puts the product in the nop category with the name of its Odoo category (<c>categ_id</c>), created when there is none, and
+    /// takes it out of the one the sync gave it before. Categories an admin added stay. The new category is added before the
+    /// old one is taken away, so a failure never leaves the product without either.
+    /// </summary>
+    /// <returns>Whether the step completed (false: the error is logged, and the product must not be recorded as synced, so that
+    /// the next run tries again), and whether it changed the product's categories. A category without a name in Odoo counts as
+    /// completed: trying again would not change that.</returns>
+    private async Task<(bool Succeeded, bool Changed)> SyncProductCategoryAsync(int logEventId, Product nopProduct, OdooProductResponse odooProduct)
+    {
+        var changed = false;
 
         try
         {
+            var record = await GetCategoryRecordAsync(nopProduct);
+
+            if (odooProduct.CategId == null)
+            {
+                await _odooLog.InformationAsync(
+                    $"_____No category assigned for Odoo product {odooProduct.Id}",
+                    logEventId, entityType: "Category", odooEntityId: odooProduct.Id);
+
+                if (record.NopCategoryId > 0)
+                {
+                    changed = await RemoveFromCategoryAsync(logEventId, nopProduct, record.NopCategoryId, odooProduct.Id);
+                    await SaveCategoryRecordAsync(nopProduct, new CategoryRecord(0, string.Empty));
+                }
+
+                return (true, changed);
+            }
+
             var odooCategoryName = odooProduct.CategId.Name?.Trim();
             if (string.IsNullOrWhiteSpace(odooCategoryName))
             {
                 await _odooLog.WarningAsync(
                     $"_____Odoo category ID {odooProduct.CategId.Id} has no name — skipping category sync for product {odooProduct.Id}",
                     logEventId, entityType: "Category", odooEntityId: odooProduct.CategId.Id);
-                return true;
+                return (true, false);
             }
 
-            // Step 1: Find or create the nopCommerce Category by name
-            var nopCategory = await FindOrCreateCategoryAsync(logEventId, odooProduct.CategId);
+            var nopCategory = await FindOrCreateCategoryAsync(logEventId, odooProduct.CategId, record.NopCategoryId);
             var urlSaved = await EnsureUrlAsync(logEventId, nopCategory, nopCategory.Name);
 
-            // Step 2: Check if the product-category mapping already exists
             var existingMappings = await _categoryService.GetProductCategoriesByProductIdAsync(nopProduct.Id, showHidden: true);
-            var alreadyMapped = existingMappings.Any(pc => pc.CategoryId == nopCategory.Id);
-
-            if (alreadyMapped)
+            if (existingMappings.Any(pc => pc.CategoryId == nopCategory.Id))
             {
                 await _odooLog.InformationAsync(
                     $"_____Product {nopProduct.Id} is already mapped to category '{nopCategory.Name}' (ID: {nopCategory.Id})",
                     logEventId, entityType: "Category", odooEntityId: odooProduct.CategId.Id, nopEntityId: nopCategory.Id);
-                return urlSaved;
+            }
+            else
+            {
+                await _categoryService.InsertProductCategoryAsync(new ProductCategory
+                {
+                    ProductId = nopProduct.Id,
+                    CategoryId = nopCategory.Id,
+                    IsFeaturedProduct = false,
+                    DisplayOrder = 0
+                });
+                changed = true;
+
+                await _odooLog.InformationAsync(
+                    $"_____Mapped product {nopProduct.Name} (ID: {nopProduct.Id}) to category '{nopCategory.Name}' (ID: {nopCategory.Id})",
+                    logEventId, entityType: "Category", odooEntityId: odooProduct.CategId.Id, nopEntityId: nopCategory.Id);
             }
 
-            // Step 3: Create the product-category mapping
-            var productCategory = new ProductCategory
-            {
-                ProductId = nopProduct.Id,
-                CategoryId = nopCategory.Id,
-                IsFeaturedProduct = false,
-                DisplayOrder = 0
-            };
-            await _categoryService.InsertProductCategoryAsync(productCategory);
+            if (record.NopCategoryId > 0 && record.NopCategoryId != nopCategory.Id)
+                changed |= await RemoveFromCategoryAsync(logEventId, nopProduct, record.NopCategoryId, odooProduct.Id);
 
-            await _odooLog.InformationAsync(
-                $"_____Mapped product {nopProduct.Name} (ID: {nopProduct.Id}) to category '{nopCategory.Name}' (ID: {nopCategory.Id})",
-                logEventId, entityType: "Category", odooEntityId: odooProduct.CategId.Id, nopEntityId: nopCategory.Id);
+            // Without the name the record is never up to date, so an unchanged product tries the web address again too
+            await SaveCategoryRecordAsync(nopProduct, new CategoryRecord(nopCategory.Id, urlSaved ? odooCategoryName : string.Empty));
 
-            return urlSaved;
+            return (urlSaved, changed);
         }
         catch (Exception ex)
         {
@@ -793,8 +866,41 @@ public class ProductSyncService : IProductSyncService
                 $"_____Error syncing category for product {odooProduct.Id}, tried again at the next sync: {ex.Message}",
                 logEventId, fullMessage: ex.ToString(), entityType: "Category", odooEntityId: odooProduct.CategId?.Id);
 
-            return false;
+            return (false, changed);
         }
+    }
+
+    /// <summary>
+    /// Takes a product out of a category the sync gave it. The category itself stays, even when it has no product left.
+    /// </summary>
+    /// <returns>Whether the product was in it: an admin can have taken it out already.</returns>
+    private async Task<bool> RemoveFromCategoryAsync(int logEventId, Product product, int categoryId, int odooProductId)
+    {
+        var mappings = (await _categoryService.GetProductCategoriesByProductIdAsync(product.Id, showHidden: true))
+            .Where(pc => pc.CategoryId == categoryId)
+            .ToList();
+
+        foreach (var mapping in mappings)
+            await _categoryService.DeleteProductCategoryAsync(mapping);
+
+        if (mappings.Count == 0)
+            return false;
+
+        var category = await _categoryService.GetCategoryByIdAsync(categoryId);
+        await _odooLog.InformationAsync(
+            $"_____Removed product {product.Name} (ID: {product.Id}) from category '{category?.Name}' (ID: {categoryId}): it is no longer its category in Odoo",
+            logEventId, entityType: "Category", odooEntityId: odooProductId, nopEntityId: categoryId);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Records which nop category the sync gave a product. Written only when it changed.
+    /// </summary>
+    private async Task SaveCategoryRecordAsync(Product product, CategoryRecord record)
+    {
+        if (await GetCategoryRecordAsync(product) != record)
+            await _genericAttributeService.SaveAttributeAsync(product, OdooCategoryAttribute, record.ToString());
     }
 
     /// <summary>
@@ -824,15 +930,18 @@ public class ProductSyncService : IProductSyncService
     }
 
     /// <summary>
-    /// Finds an existing nopCommerce <see cref="Category"/> by name, or creates a new one.
+    /// Finds an existing nopCommerce <see cref="Category"/> by name, or creates a new one. Of several with the same name it takes
+    /// the one the sync gave the product before (<paramref name="recordedCategoryId"/>), else the first nop lists.
     /// </summary>
-    private async Task<Category> FindOrCreateCategoryAsync(int logEventId, Many2One odooCategory)
+    private async Task<Category> FindOrCreateCategoryAsync(int logEventId, Many2One odooCategory, int recordedCategoryId)
     {
         var categoryName = odooCategory.Name.Trim();
 
         // nop answers every category whose name contains the text ("Cell phones" for "Phones"): take the one that is the same
         var existingCategory = (await _categoryService.GetAllCategoriesAsync(categoryName: categoryName, showHidden: true))
-            .FirstOrDefault(category => string.Equals(category.Name?.Trim(), categoryName, StringComparison.OrdinalIgnoreCase));
+            .Where(category => string.Equals(category.Name?.Trim(), categoryName, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(category => category.Id == recordedCategoryId)
+            .FirstOrDefault();
 
         if (existingCategory != null)
             return existingCategory;
