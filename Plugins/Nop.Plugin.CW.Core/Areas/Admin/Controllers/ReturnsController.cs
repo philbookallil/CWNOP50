@@ -312,6 +312,28 @@ public class ReturnsController : ReturnRequestController
     }
 
     /// <summary>
+    /// Whether this save approves the return or puts more of its units back in stock
+    /// </summary>
+    /// <param name="returnRequest">The return request, as it was before this save</param>
+    /// <param name="model">The posted form</param>
+    protected static bool GivesSomethingBack(ReturnRequest returnRequest, CWReturnRequestModel model) =>
+        model.ReturnRequestStatusId == (int)ReturnRequestStatus.ReturnAuthorized
+            || model.ReturnedQuantity > returnRequest.ReturnedQuantity;
+
+    /// <summary>
+    /// Whether the returned order is cancelled or deleted: that gave the order back whole, the units of this return
+    /// included, so the return has nothing more to give
+    /// </summary>
+    /// <param name="returnRequest">The return request</param>
+    protected async Task<bool> IsOrderCancelledOrDeletedAsync(ReturnRequest returnRequest)
+    {
+        var orderItem = await _orderService.GetOrderItemByIdAsync(returnRequest.OrderItemId);
+        var order = orderItem == null ? null : await _orderService.GetOrderByIdAsync(orderItem.OrderId);
+
+        return order != null && (order.Deleted || order.OrderStatus == OrderStatus.Cancelled);
+    }
+
+    /// <summary>
     /// Sends the customer the rejection e-mail when this save rejected or cancelled the return. Moving between
     /// Rejected and Cancelled, or re-saving either, sends nothing.
     /// </summary>
@@ -558,6 +580,13 @@ public class ReturnsController : ReturnRequestController
             && !await AreReturnedUnitsStillFreeAsync(returnRequest))
         {
             _notificationService.ErrorNotification(await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Returns.Reopen.UnitsReturnedAgain"));
+
+            return RedirectToReturn(returnRequest.Id);
+        }
+
+        if (GivesSomethingBack(returnRequest, model) && await IsOrderCancelledOrDeletedAsync(returnRequest))
+        {
+            _notificationService.ErrorNotification(await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Returns.OrderCancelled"));
 
             return RedirectToReturn(returnRequest.Id);
         }

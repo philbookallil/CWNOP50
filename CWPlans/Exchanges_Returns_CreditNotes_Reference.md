@@ -168,8 +168,9 @@ current setting). Concretely:
   `IsEnabledForOrderAsync(CWFeature.CreditNotes, order)` is true **or the customer still holds a balance**
   (`CustomerHasCreditNotesBalanceAsync`): switching the feature off stops new notes, not the spending of a note the
   store already owes.
-- Order cancellation needs no code and so no gate: the balance views exclude cancelled orders (§6.1, §9.6), so an
-  old order's money comes back regardless of today's setting.
+- Order cancellation reads no switch: the balance views exclude cancelled orders (§6.1, §9.6), so an old order's money
+  comes back regardless of today's setting, and the stock and the staff notes of §9.6 follow the returns that exist.
+- The exchange fee rows of the cart (`ExchangesWidgetsViewComponent`) — **not** gated: they show what the cart charges.
 - `ExchangesLogic.ExecuteExchangeWorkflowAsync`'s credit-notes-balance check — **not** gated (completing an in-flight exchange).
 - The wizard's *credit note* mode — `ExchangeService.DetermineEnabledReturnModesAsync` offers `CreditNote` only while
   `CWFeature.CreditNotes` is on for the store (both the wizard's buttons and `CheckSubmissionAsync` read it). A return
@@ -194,8 +195,8 @@ current setting). Concretely:
 
 `CreditNote.Remain` and `CreditNoteHistory.Remain` are not stored columns — both are `[NotColumn]`
 properties computed live from `vw_CORE_EX_CreditNoteRemain` / `vw_CORE_EX_CreditNoteHistoryRemain`
-(Amount minus every history row belonging to a non-cancelled order), the same live-view pattern Subsidy
-uses for its own balances (§5.4).
+(Amount minus every history row belonging to a non-cancelled order; 0 for the note of a return whose own order is
+cancelled, §9.6), the same live-view pattern Subsidy uses for its own balances (§5.4).
 
 Credit Notes are a **FIFO stack**: `CalculateAppliedCreditNotesAsync` always consumes the oldest note
 (`OrderBy(c => c.CreatedOnUtc)`) first, spilling into the next when one is exhausted.
@@ -540,8 +541,8 @@ above what CW's return page offers. From there:
   The admin Customer edit page's *Credit notes* card (manual issuance form, balance summary, grids) is not a widget:
   `Areas/Admin/Views/Customer/_CreateOrUpdate.CreditNotes.cshtml` calls the admin `CreditNotesController` directly
   (§8.3).
-- `ExchangesWidgetsViewComponent` → `WIDGET_EXCHANGES_FEES_FOR_CART` (public cart): live fee preview for
-  any exchange items sitting in the cart. `_FOR_ORDER` / `_FOR_ORDER_ADMIN`: fees actually charged on a
+- `ExchangesWidgetsViewComponent` → `WIDGET_EXCHANGES_FEES_FOR_CART` (public cart): the fees the cart
+  charges for the exchange items in it, also while *Exchanges* is off. `_FOR_ORDER` / `_FOR_ORDER_ADMIN`: fees actually charged on a
   placed order, customer- and admin-facing.
 
 ### 7.2 Text options carried to the replacement (a print name)
@@ -622,7 +623,10 @@ subclassed — not a parallel controller) overrides/adds:
   Pending/Received → **Pending** (a rejected line set back is re-opened: any resolution voided, decision note
   cleared), Refunded/Repaired → untouched. Re-opening a Rejected or Cancelled return is refused
   (`AreReturnedUnitsStillFreeAsync`, resource `Plugins.CW.Core.Admin.Returns.Reopen.UnitsReturnedAgain`) when its units
-  are no longer free — the customer returned them again — so the same units can never be approved twice. A save that
+  are no longer free — the customer returned them again — so the same units can never be approved twice.
+  On a return whose **order is cancelled or deleted**, approving it or putting units back in stock is refused before
+  anything is saved (`Plugins.CW.Core.Admin.Returns.OrderCancelled`, §9.6); rejecting, cancelling and staff notes still
+  save. A refusal discards what was typed. A save that
   moves the status **to** Rejected/Cancelled from any other status sends the rejection e-mail
   (`NotifyCustomerIfRejectedAsync`, after the status is saved; a failure is logged, never fails the save).
   Labels come from resources (`Plugins.CW.Core.Admin.Returns.Fields.*`). The extra buttons below are posts to the same action name
@@ -756,7 +760,8 @@ exchanges or credit-notes switches.
   `CreditNotesPermissionConfigManager.ALLOW_MANUAL_CREDITNOTES` **in addition to**
   `ADMIN_ACCESS_CREDITNOTES`), `DeleteCreditNote` (refused while the note has consumption history —
   `CreditNoteHasHistoryAsync`, resource `Plugins.CW.Core.Admin.CreditNotes.Delete.Spent`; the grid draws *Delete* only
-  while *Remaining* equals *Amount*).
+  while *Remaining* equals *Amount*). The grid's *Status* column says "Order cancelled, withdrawn" for the note of a
+  return whose order is cancelled (§9.6); such a note has 0 remaining, so it draws no *Delete*.
 - **Store-level reporting** (`#region Liability report`): `MainReport` page, `StoreLiabilityList` (per
   store: notes issued, notes fully consumed, issued value, remaining liability value, % used),
   `StoreCustomerCreditNotesList` (per store: which customers are holding a balance). The outstanding and
@@ -872,6 +877,23 @@ the `OrderStatusId != 40` filters in `Services/DataBase/CWDatabaseService.cs`), 
 (`OrderStatusId` → `Cancelled`) frees up both a customer's credit note balance and a PackName's subsidy the instant
 the status changes, with zero explicit code needed.
 
+**An order cancelled after a return of it was approved:**
+
+- **Stock.** nop puts back what each line ordered; `OrderProcessingOverrideService.ReturnOrderStockAsync` puts back that
+  less the units returns of the line already put back (`ReturnRequest.ReturnedQuantity`). An order deleted without being
+  cancelled follows the same rule. *Change status* moves no stock, as in nop.
+- **Store credit.** `vw_CORE_EX_CreditNoteRemain` gives 0 for a note that names a return (`ReturnRequestId`) and whose
+  order is cancelled. Nothing is deleted: the balance returns if the status changes back. A manual note is never touched.
+- **What was already given.** `CancelledOrderReturnsEventConsumer` (on `OrderStatusChangedEvent`) leaves a staff-only
+  order note for each authorised return whose store credit another live order spent, whose replacement order is not
+  cancelled, or whose replacement is still in the cart (undo the approval to take it out). Those are not reversed.
+- **Afterwards** no return of the order can be approved or put units back (§8.1).
+
+Limits: a deleted order that was not cancelled keeps its store credit, and deleting a return loses the count of units
+it put back (`Subsidy_PackName_Open_Items.md` 2.1.17, 2.1.18). With several warehouses the available quantity is right,
+but units shipped, returned and then cancelled can show twice in a warehouse's stock and once as reserved. The return
+page still shows the credit the return raised. The liability report counts a withdrawn note as consumed.
+
 **Return/exchange is different from cancellation.** The original order in a return/exchange is **not** cancelled —
 it stays in whatever completed/paid status it was in, so its consumption keeps counting. The compensating action is
 the restore row: `RestoreSubsidyForReturnedItemAsync` writes `CORE_SUB_SubsidyRestoreItem` rows (positive amounts,
@@ -933,9 +955,7 @@ rejected line can be re-opened (its case line goes back to Pending), refused onc
 
 ### 10.6 Business-logic layer — known issues
 
-- **The cart hides the exchange fees when *Exchanges* is off, but still charges them.** For an exchange approved before
-  the switch went off, the cart's fee rows close (`ExchangesWidgetsViewComponent.ExchangesFeesForCartComponentAsync`)
-  while the total keeps the fees, so the lines do not add up to the total (`Subsidy_PackName_Open_Items.md` 5.8).
+None open.
 
 ### 10.7 Replacement options and the wizard — known gaps
 

@@ -157,7 +157,7 @@ The feature was **branch-only and Purchase-Order-only**.
 **A side finding, outside this feature's scope:** the credit-note views (`CWDatabaseService.cs:1056` and `:1083`) do
 not filter `o.Deleted = 0`, while the subsidy views do. A deleted order that was never cancelled therefore still uses
 the customer's store credit. `subsidy-system.md` says release happens on "cancelled or deleted". Approval would not
-make this worse, because decline cancels. It is noted here so it gets its own fix.
+make this worse, because decline cancels. It is `Subsidy_PackName_Open_Items.md` 2.1.17.
 
 ---
 

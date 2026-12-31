@@ -910,7 +910,7 @@ current and future caller in one place.
 | `Areas/Admin/Components/BulkOrderProductPageAdminViewComponent.cs` | `BulkOrder`, any store (`IsEnabledForAnyStoreAsync`) | Product edit page; a product has no single store |
 | `Components/SubsidyBarViewComponent.cs` | `Subsidy` | Public |
 | `Components/CreditNotesWidgetsViewComponent.cs` | **No feature check.** Its three zones (`WIDGET_CREDITNOTES_FOR_CART`, `_ORDER_CUSTOMER`, `_ORDER_ADMIN`) all display amounts and keep their own `NeedToShow` logic; the cart amount follows the settlement, which is gated (§4.3). The write zone (`CreditNoteAddFormAsync`) named here before no longer exists | Admin + public |
-| `Components/ExchangesWidgetsViewComponent.cs` | `Exchanges`, only on the **cart** zone (`ExchangesFeesForCartComponentAsync`) — the order zones (public + admin) render fees already charged and are correctly left open | |
+| `Components/ExchangesWidgetsViewComponent.cs` | **No feature check.** The cart shows the fees it charges, and the order zones (public + admin) the fees already charged, whatever *Exchanges* says now | |
 | `Components/PackNameInfoViewComponent.cs` | `Subsidy`, for the subsidy button only (`HasSubsidies`) | Its PackName fallback is §4.6 |
 | `Components/BulkOrderLinkViewComponent.cs` | `BulkOrder`, through `IBulkOrderEntryService.CanUseBulkOrderingAsync` | Public, header link |
 | `Areas/Admin/Components/SubsidyExpiryRemindersViewComponent.cs` | `Subsidy`, for the store scope; at the all-stores scope `IsEnabledForAnyStoreAsync` | The subsidy expiry card on Promotions › Reminders (`subsidy-system.md` §15). Its save is guarded by `SubsidyRemindersSaveFilter` (§4.5) |

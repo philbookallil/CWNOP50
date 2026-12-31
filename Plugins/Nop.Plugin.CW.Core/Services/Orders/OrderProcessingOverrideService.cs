@@ -1989,6 +1989,33 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         return (await _exchangeService.GetReturnableQuantitiesAsync(order)).Any();
     }
 
+    /// <summary>
+    /// Returns the stock by specified order, without the units a return of it has already put back
+    /// </summary>
+    /// <remarks>
+    /// nop calls this when an order is cancelled or deleted, and puts back every unit ordered. A return keeps the units
+    /// it put back in <see cref="ReturnRequest.ReturnedQuantity"/>, whatever its status is now. No feature switch: the
+    /// units are in stock whatever the switch says.
+    /// </remarks>
+    /// <param name="order">Order</param>
+    /// <param name="message">Message for the stock quantity history</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    protected override async Task ReturnOrderStockAsync(Order order, string message)
+    {
+        foreach (var orderItem in await _orderService.GetOrderItemsAsync(order.Id))
+        {
+            var product = await _productService.GetProductByIdAsync(orderItem.ProductId);
+            if (product is null)
+                continue;
+
+            var returnRequests = await _returnRequestService.SearchReturnRequestsAsync(orderItemId: orderItem.Id);
+            var quantity = orderItem.Quantity - returnRequests.Sum(returnRequest => returnRequest.ReturnedQuantity);
+
+            if (quantity > 0)
+                await _productService.AdjustInventoryAsync(product, quantity, orderItem.AttributesXml, message);
+        }
+    }
+
     #endregion
 
     #region Methods

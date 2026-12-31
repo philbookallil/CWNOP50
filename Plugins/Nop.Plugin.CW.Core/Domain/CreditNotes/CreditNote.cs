@@ -41,7 +41,8 @@ public class CreditNote : BaseEntity
     /// <summary>
     /// Gets or sets the remaining balance of this credit note.
     /// NOT a stored column — computed live by <c>vw_CORE_EX_CreditNoteRemain</c> as Amount minus
-    /// every CreditNoteHistory row belonging to a non-cancelled order. <see cref="Services.CreditNotes.CreditNotesService"/>
+    /// every CreditNoteHistory row belonging to a non-cancelled order, and zero when a return raised the note and the
+    /// returned order is cancelled. <see cref="Services.CreditNotes.CreditNotesService"/>
     /// populates it after querying that view. Never gets written back via IRepository&lt;CreditNote&gt;.
     /// </summary>
     [NotColumn]

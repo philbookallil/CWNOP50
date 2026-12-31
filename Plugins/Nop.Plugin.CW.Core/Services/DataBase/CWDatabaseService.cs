@@ -1042,7 +1042,9 @@ public class CWDatabaseService : ICWDatabaseService
                     FROM {OrderItemTableName} oi
                     INNER JOIN {PackNameOrderItemTableName} pnoi ON oi.Id = pnoi.OrderItemId";
 
-    //View for supporting live-computed Credit Note balances (Amount minus non-cancelled-order consumption)
+    //View for supporting live-computed Credit Note balances (Amount minus non-cancelled-order consumption).
+    //A note a return raised has nothing left once the order that was returned is cancelled: the cancellation gives
+    //that order back whole, the returned units included. A note added by hand does not depend on its order.
     private static readonly string CreateViewCreditNoteRemainSql =
         $@"CREATE OR ALTER VIEW {ViewCreditNoteRemain}
 			AS
@@ -1054,7 +1056,8 @@ public class CWDatabaseService : ICWDatabaseService
 					cn.[Reference],
 					cn.[Name],
 					cn.[Amount],
-					cn.[Amount] - ISNULL(SUM(CASE WHEN o.OrderStatusId != 40 THEN h.[Amount] ELSE 0 END), 0) as [Remain],
+					CASE WHEN cn.[ReturnRequestId] > 0 AND src.[OrderStatusId] = 40 THEN 0
+						ELSE cn.[Amount] - ISNULL(SUM(CASE WHEN o.OrderStatusId != 40 THEN h.[Amount] ELSE 0 END), 0) END as [Remain],
 					cn.[ReturnReason],
 					cn.[StoreId],
 					cn.[ReturnRequestId],
@@ -1062,9 +1065,11 @@ public class CWDatabaseService : ICWDatabaseService
 				FROM {CreditNoteTableName} cn
 				LEFT JOIN {CreditNoteHistoryTableName} h ON h.CreditNoteId = cn.Id
 				LEFT JOIN {OrderTableName} o ON o.Id = h.OrderId
+				LEFT JOIN {OrderTableName} src ON src.Id = cn.OrderId
 				GROUP BY
 					cn.[Id], cn.[CustomerId], cn.[OrderId], cn.[CreatedOnUtc], cn.[Reference], cn.[Name],
-					cn.[Amount], cn.[ReturnReason], cn.[StoreId], cn.[ReturnRequestId], cn.[CreatedByCustomerId]";
+					cn.[Amount], cn.[ReturnReason], cn.[StoreId], cn.[ReturnRequestId], cn.[CreatedByCustomerId],
+					src.[OrderStatusId]";
 
     //View for supporting live-computed, per-event running Credit Note history balances.
     //The running total skips any history row whose order is cancelled (OrderStatusId = 40), the

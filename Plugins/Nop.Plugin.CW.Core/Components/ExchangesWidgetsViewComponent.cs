@@ -2,11 +2,9 @@
 using Nop.Core;
 using Nop.Core.Domain.Directory;
 using Nop.Plugin.CW.Core.Constants;
-using Nop.Plugin.CW.Core.Domain.Settings;
 using Nop.Plugin.CW.Core.Factories;
 using Nop.Plugin.CW.Core.Models.Exchanges;
 using Nop.Plugin.CW.Core.Services.Exchanges;
-using Nop.Plugin.CW.Core.Services.Settings;
 using Nop.Services.Catalog;
 using Nop.Services.Directory;
 using Nop.Services.Orders;
@@ -23,7 +21,6 @@ namespace Nop.Plugin.CW.Core.Components
         protected readonly IOrderService _orderService;
         protected readonly IStoreContext _storeContext;
         protected readonly IExchangesModelFactory _exchangesModelFactory;
-        protected readonly ICWFeatureService _cwFeatureService;
         protected readonly IExchangesDisplayService _exchangesDisplayService;
         protected readonly ICurrencyService _currencyService;
         protected readonly IPriceFormatter _priceFormatter;
@@ -37,7 +34,6 @@ namespace Nop.Plugin.CW.Core.Components
             IStoreContext storeContext,
             IExchangesModelFactory exchangesModelFactory,
             IOrderService orderService,
-            ICWFeatureService cwFeatureService,
             IExchangesDisplayService exchangesDisplayService,
             ICurrencyService currencyService,
             IPriceFormatter priceFormatter,
@@ -47,7 +43,6 @@ namespace Nop.Plugin.CW.Core.Components
             _orderService = orderService;
             _storeContext = storeContext;
             _exchangesModelFactory = exchangesModelFactory;
-            _cwFeatureService = cwFeatureService;
             _exchangesDisplayService = exchangesDisplayService;
             _currencyService = currencyService;
             _priceFormatter = priceFormatter;
@@ -74,10 +69,7 @@ namespace Nop.Plugin.CW.Core.Components
 
         private async Task<IViewComponentResult> ExchangesFeesForCartComponentAsync()
         {
-            //exchange fees on a live cart are a consumption path — block when the feature is off
-            if (!await _cwFeatureService.IsEnabledAsync(CWFeature.Exchanges))
-                return Content(string.Empty);
-
+            //no feature switch: the cart's total charges these fees whatever the switch says now
             var model = await _exchangesModelFactory.PrepareExchangesFeesModelFromCartAsync(await _workContext.GetCurrentCustomerAsync(),
                 await _storeContext.GetCurrentStoreAsync());
 

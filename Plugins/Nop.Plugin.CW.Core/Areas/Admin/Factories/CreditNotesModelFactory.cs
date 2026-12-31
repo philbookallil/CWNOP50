@@ -101,6 +101,10 @@ public class CreditNotesModelFactory : ICreditNotesModelFactory
         var creditNotes = await _creditNotesService.SearchCreditNotesByCustomerIdAsync(
             searchModel.CustomerId, searchModel.Page - 1, searchModel.PageSize);
 
+        //a return's credit ends when the returned order is cancelled: say why the note has nothing left
+        var givenBackOrderIds = await _creditNotesService.GetGivenBackOrderIdsAsync(creditNotes.Select(creditNote => creditNote.OrderId).Distinct().ToArray());
+        var withdrawnText = await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.CreditNotes.OrderCancelled");
+
         var model = await new CreditNoteListModel().PrepareToGridAsync(searchModel, creditNotes, () =>
         {
             return creditNotes.SelectAwait(async creditNote => new CreditNoteModel
@@ -114,6 +118,7 @@ public class CreditNotesModelFactory : ICreditNotesModelFactory
                 ReturnRequestId = creditNote.ReturnRequestId,
                 AmountFormated = await _priceFormatter.FormatPriceAsync(creditNote.Amount, true, false),
                 RemainFormated = await _priceFormatter.FormatPriceAsync(creditNote.Remain, true, false),
+                Status = creditNote.ReturnRequestId > 0 && givenBackOrderIds.Contains(creditNote.OrderId) ? withdrawnText : string.Empty,
                 CreatedOn = (await _dateTimeHelper.ConvertToUserTimeAsync(creditNote.CreatedOnUtc, DateTimeKind.Utc)).ToString("g"),
                 CreatedOnUtc = creditNote.CreatedOnUtc
             });

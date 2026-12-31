@@ -443,6 +443,12 @@ the reference doc's Known Issues as unreachable).
 
 Newest first.
 
+**2026-12-31 — An order cancelled after a return of it was approved.** nop put the whole order back in stock, so returned units were
+counted twice, and the return's store credit stayed. The credit is withdrawn by the balance view, not by deleting the note, so a status
+changed back restores it. What was already spent or replaced is only reported to staff: reversing another live order is their decision.
+Approving a return of a cancelled order is refused. In the same change the cart shows the exchange fees it charges whatever the
+*Exchanges* switch says. Reference §4, §5.1, §7.1, §8.1, §8.3, §9.6.
+
 **2026-12-28 — A replacement that is no longer sold is refused, and the approval says why.** A variant archived in Odoo can no
 longer be ordered (`Plugins/Nop.Plugin.Integration.Odoo/References/Odoo_Plugin_Reference.md` §15). The exchange form refuses it, an
 exact exchange of it included, and so does an approval whose variant was archived after the request. An approved replacement already

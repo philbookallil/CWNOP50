@@ -79,6 +79,22 @@ public class CreditNotesModelFactoryTests
         model.Data.Select(row => row.Status).Should().Equal("GivenBack", string.Empty, "Pending");
     }
 
+    [Test]
+    public async Task A_note_a_return_raised_says_when_its_order_is_cancelled()
+    {
+        _creditNotesService.Setup(service => service.SearchCreditNotesByCustomerIdAsync(4, 0, 10)).ReturnsAsync(new PagedList<CreditNote>(
+        [
+            new CreditNote { Id = 1, OrderId = 20, ReturnRequestId = 5, Amount = 25 },
+            new CreditNote { Id = 2, OrderId = 20, Amount = 30, Remain = 30 },
+            new CreditNote { Id = 3, OrderId = 21, ReturnRequestId = 6, Amount = 40, Remain = 40 }
+        ], 0, 10));
+        _creditNotesService.Setup(service => service.GetGivenBackOrderIdsAsync(It.IsAny<int[]>())).ReturnsAsync(new List<int> { 20 });
+
+        var model = await _factory.PrepareCreditNoteListModelAsync(new CreditNoteSearchModel { CustomerId = 4, Start = 0, Length = 10 });
+
+        model.Data.Select(row => row.Status).Should().Equal("OrderCancelled", string.Empty, string.Empty);
+    }
+
     private static CreditNote Note(int customerId, decimal amount, decimal remain) =>
         new() { CustomerId = customerId, Amount = amount, Remain = remain };
 
