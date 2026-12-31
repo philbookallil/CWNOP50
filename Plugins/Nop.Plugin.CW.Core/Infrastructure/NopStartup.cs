@@ -259,6 +259,7 @@ public class NopStartup : INopStartup
             options.Filters.Add<PackNameOrderAdminGuardFilter>(1);
             options.Filters.Add<ReturnRequestSubmitFilter>(1);
             options.Filters.Add<ReturnReasonActionDeleteGuardFilter>(1);
+            options.Filters.Add<ReturnRequestDeleteGuardFilter>(1);
             options.Filters.Add<SubsidyRemindersSaveFilter>(1);
             options.Filters.Add<OrderApprovalAdminGuardFilter>(1);
             options.Filters.Add<SelfRegistrationFilter>(1);

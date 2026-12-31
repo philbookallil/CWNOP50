@@ -106,7 +106,7 @@ public class NopStartupTests
             .Where(type => type.Assembly == typeof(NopStartup).Assembly)
             .ToList();
 
-        filterTypes.Should().Contain([typeof(ReturnRequestAdminFilter), typeof(PackNameCheckoutRedirectFilter), typeof(AddShipmentDestinationFilter), typeof(PackNameOrderAdminGuardFilter), typeof(ReturnRequestSubmitFilter), typeof(ReturnReasonActionDeleteGuardFilter), typeof(SubsidyRemindersSaveFilter), typeof(SelfRegistrationFilter), typeof(ImpersonationFinishedFilter), typeof(BranchDeliveryCheckoutFilter)]);
+        filterTypes.Should().Contain([typeof(ReturnRequestAdminFilter), typeof(PackNameCheckoutRedirectFilter), typeof(AddShipmentDestinationFilter), typeof(PackNameOrderAdminGuardFilter), typeof(ReturnRequestSubmitFilter), typeof(ReturnReasonActionDeleteGuardFilter), typeof(ReturnRequestDeleteGuardFilter), typeof(SubsidyRemindersSaveFilter), typeof(SelfRegistrationFilter), typeof(ImpersonationFinishedFilter), typeof(BranchDeliveryCheckoutFilter)]);
         MissingDependencies(filterTypes).Should().BeEmpty();
     }
 

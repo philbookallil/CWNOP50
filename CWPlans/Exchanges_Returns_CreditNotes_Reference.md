@@ -294,9 +294,9 @@ inserted.
 | `CustomerHasCreditNotesAsync` / `CustomerHasCreditNotesBalanceAsync` | "Has ever had a note" (cached persistently via `IStaticCacheManager`) vs "has positive balance right now" — the former still shows the My Account tab even at zero balance |
 
 **Order cancellation needs no explicit step here.** `vw_CORE_EX_CreditNoteRemain` excludes any
-`CreditNoteHistory` row belonging to a cancelled order from its running sum, so a cancelled order's
-consumption stops counting the instant `OrderStatusId` becomes Cancelled — no code runs, no history rows
-are deleted. Both histories therefore still list it, labelled "Order cancelled, returned"
+`CreditNoteHistory` row belonging to a cancelled or deleted order from its running sum, so such an order's
+consumption stops counting the instant it is cancelled or deleted — no code runs, no history rows
+are deleted. Both histories therefore still list it, labelled "Order cancelled or deleted, returned"
 (`GetGivenBackOrderIdsAsync`); a use by an order waiting for approval is labelled too (`Order_Approval_Analysis.md` §13.4).
 
 **Payment-method labelling** (in `OrderProcessingOverrideService.ApplySettlementPaymentMethodAsync`, not the
@@ -626,7 +626,8 @@ subclassed — not a parallel controller) overrides/adds:
   are no longer free — the customer returned them again — so the same units can never be approved twice.
   On a return whose **order is cancelled or deleted**, approving it or putting units back in stock is refused before
   anything is saved (`Plugins.CW.Core.Admin.Returns.OrderCancelled`, §9.6); rejecting, cancelling and staff notes still
-  save. A refusal discards what was typed. A save that
+  save. The rule that the fees stay under the credit is not checked when the return is rejected or cancelled, so a return
+  of a $0 item can be closed too. A refusal discards what was typed. A save that
   moves the status **to** Rejected/Cancelled from any other status sends the rejection e-mail
   (`NotifyCustomerIfRejectedAsync`, after the status is saved; a failure is logged, never fails the save).
   Labels come from resources (`Plugins.CW.Core.Admin.Returns.Fields.*`). The extra buttons below are posts to the same action name
@@ -676,6 +677,13 @@ reason.
 `ReturnRequestActionDelete`, also reached through `ReturnsController`) refuses it while any return line or case, of any
 status, records it, and sends staff back to its page with a message (rename it instead). When the delete goes ahead,
 `ReturnReasonActionDeletedEventConsumer` deletes its per-store rules and its reason-action links.
+
+**Deleting a return:** nop removes its own row and nothing else. `ReturnRequestDeleteGuardFilter` (global MVC filter, on
+nop's `Delete`, also reached through `ReturnsController`, no feature check) refuses it unless the return is Rejected or
+Cancelled and put no units back in stock (`Plugins.CW.Core.Admin.Returns.Delete.NotAllowed`), and sends staff back to
+the return. Otherwise its units could be returned a second time while the first credit stays, the count of units put
+back would be lost, and an undecided line would leave its case open for good. So an approved return cannot be deleted;
+the exception is an exchange still waiting for its checkout, after *Undo Approval* and a rejection.
 
 The admin **Edit Return** view (`Areas/Admin/Views/ReturnRequest/Edit.cshtml`) is the CW-extended version
 of nop's stock page (Figure 11/12 in the docx): *Basic Data* shows store, branch, packname, exchange mode, and for an
@@ -760,8 +768,8 @@ exchanges or credit-notes switches.
   `CreditNotesPermissionConfigManager.ALLOW_MANUAL_CREDITNOTES` **in addition to**
   `ADMIN_ACCESS_CREDITNOTES`), `DeleteCreditNote` (refused while the note has consumption history —
   `CreditNoteHasHistoryAsync`, resource `Plugins.CW.Core.Admin.CreditNotes.Delete.Spent`; the grid draws *Delete* only
-  while *Remaining* equals *Amount*). The grid's *Status* column says "Order cancelled, withdrawn" for the note of a
-  return whose order is cancelled (§9.6); such a note has 0 remaining, so it draws no *Delete*.
+  while *Remaining* equals *Amount*). The grid's *Status* column says "Order cancelled or deleted, withdrawn" for
+  the note of a return whose order is cancelled or deleted (§9.6); such a note has 0 remaining, so it draws no *Delete*.
 - **Store-level reporting** (`#region Liability report`): `MainReport` page, `StoreLiabilityList` (per
   store: notes issued, notes fully consumed, issued value, remaining liability value, % used),
   `StoreCustomerCreditNotesList` (per store: which customers are holding a balance). The outstanding and
@@ -881,16 +889,17 @@ the status changes, with zero explicit code needed.
 
 - **Stock.** nop puts back what each line ordered; `OrderProcessingOverrideService.ReturnOrderStockAsync` puts back that
   less the units returns of the line already put back (`ReturnRequest.ReturnedQuantity`). An order deleted without being
-  cancelled follows the same rule. *Change status* moves no stock, as in nop.
+  cancelled follows the same rule, for its stock and for its store credit. *Change status* moves no stock, as in nop.
 - **Store credit.** `vw_CORE_EX_CreditNoteRemain` gives 0 for a note that names a return (`ReturnRequestId`) and whose
-  order is cancelled. Nothing is deleted: the balance returns if the status changes back. A manual note is never touched.
+  order is cancelled or deleted. Nothing is deleted: the balance returns if the status changes back. A manual note is never touched.
 - **What was already given.** `CancelledOrderReturnsEventConsumer` (on `OrderStatusChangedEvent`) leaves a staff-only
   order note for each authorised return whose store credit another live order spent, whose replacement order is not
   cancelled, or whose replacement is still in the cart (undo the approval to take it out). Those are not reversed.
 - **Afterwards** no return of the order can be approved or put units back (§8.1).
 
-Limits: a deleted order that was not cancelled keeps its store credit, and deleting a return loses the count of units
-it put back (`Subsidy_PackName_Open_Items.md` 2.1.17, 2.1.18). With several warehouses the available quantity is right,
+Limits: deleting an order leaves no staff note about what its returns gave, because nop does not open a deleted order:
+cancel it first. Deleting one line of an order puts back the whole line, the returned units included
+(`Subsidy_PackName_Open_Items.md` 2.1.19). With several warehouses the available quantity is right,
 but units shipped, returned and then cancelled can show twice in a warehouse's stock and once as reserved. The return
 page still shows the credit the return raised. The liability report counts a withdrawn note as consumed.
 

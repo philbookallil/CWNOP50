@@ -443,6 +443,14 @@ the reference doc's Known Issues as unreachable).
 
 Newest first.
 
+**2026-12-31 — Deleting an order, and deleting a return.** The credit-note views left out cancelled orders but not deleted ones, so an
+order deleted without being cancelled kept its store credit, in both directions; they now leave out both, as the subsidy views do.
+nop's delete of a return removed its row only: `ReturnRequestDeleteGuardFilter` refuses it unless the return is rejected or cancelled
+and put nothing back in stock. The first idea was to refuse only when units were put back; the wider rule was chosen because a deleted
+approved return let the same units be returned twice, and a deleted undecided one left its case open. The review found that a $0 return
+could then be neither rejected nor deleted, because the fee check ran on every save; it no longer runs on a rejection. Reference §8.1,
+§8.3 and §9.6.
+
 **2026-12-31 — An order cancelled after a return of it was approved.** nop put the whole order back in stock, so returned units were
 counted twice, and the return's store credit stayed. The credit is withdrawn by the balance view, not by deleting the note, so a status
 changed back restores it. What was already spent or replaced is only reported to staff: reversing another live order is their decision.

@@ -154,10 +154,10 @@ The feature was **branch-only and Purchase-Order-only**.
 | **Nothing sends orders to an ERP yet** (Odoo syncs master data only) | "Not sent to accounts" is a **rule for the future push**: whatever exports orders must skip a held one. Today the held state matters for fulfilment (shipments), admin status changes and returns |
 | Packname orders can be **placed by a payment method's own pages** (`OwnPlacementPaymentMethods`, PayPal) | The hold must be applied wherever the order is created, not in the checkout controller |
 
-**A side finding, outside this feature's scope:** the credit-note views (`CWDatabaseService.cs:1056` and `:1083`) do
+**A side finding, outside this feature's scope (fixed 2026-12-31, `2026_12_31_DATA_0.17`):** the credit-note views (`CWDatabaseService.cs:1056` and `:1083`) do
 not filter `o.Deleted = 0`, while the subsidy views do. A deleted order that was never cancelled therefore still uses
 the customer's store credit. `subsidy-system.md` says release happens on "cancelled or deleted". Approval would not
-make this worse, because decline cancels. It is `Subsidy_PackName_Open_Items.md` 2.1.17.
+make this worse, because decline cancels. The views now leave out deleted orders too.
 
 ---
 
@@ -771,7 +771,7 @@ gated on the switch, because a held order still has to be decided.
 - **My Subsidies:** "Waiting for approval" on each use by a held order, and under the figures what the season's held orders hold (money of every
   kind, and units) — not a part of *Used*, which counts only the subsidy's global credit (`CustomerSubsidyHelper.WaitingForApproval`).
 - **Admin packname subsidy history:** "(waiting for approval)" after the reason.
-- **My Store Credit and the admin credit note history:** "Waiting for approval", and "Order cancelled, returned" on the uses of a cancelled order
+- **My Store Credit and the admin credit note history:** "Waiting for approval", and "Order cancelled or deleted, returned" on the uses of a cancelled or deleted order
   (`ICreditNotesService.GetGivenBackOrderIdsAsync`, the orders the balance views leave out). Before, a declined order's credit still read as applied.
 - The balances, the views and the history procedure are unchanged; the labels read `GetHeldOrderIdsAsync`.
 

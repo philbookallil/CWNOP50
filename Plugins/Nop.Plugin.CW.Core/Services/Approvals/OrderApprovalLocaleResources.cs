@@ -50,7 +50,7 @@ public static class OrderApprovalLocaleResources
 
         //subsidy and store credit histories
         ["Plugins.CW.Core.CustomerSubsidies.WaitingNote"] = "comes back if it is not approved",
-        ["Plugins.CW.Core.StoreCredit.GivenBack"] = "Order cancelled, returned",
+        ["Plugins.CW.Core.StoreCredit.GivenBack"] = "Order cancelled or deleted, returned",
         ["Plugins.CW.Core.Admin.CreditNotes.Fields.HistoryStatus"] = "Status",
         ["Plugins.CW.Core.Admin.PackName.Subsidies.Subsidy.History.Field.Reason.Waiting"] = "{0} (waiting for approval)",
 

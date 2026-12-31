@@ -173,7 +173,7 @@ public class CreditNotesService : ICreditNotesService
             return new List<int>();
 
         var countedIds = await _orderRepository.Table
-            .Where(order => orderIds.Contains(order.Id) && order.OrderStatusId != (int)OrderStatus.Cancelled)
+            .Where(order => orderIds.Contains(order.Id) && order.OrderStatusId != (int)OrderStatus.Cancelled && !order.Deleted)
             .Select(order => order.Id)
             .ToListAsync();
 

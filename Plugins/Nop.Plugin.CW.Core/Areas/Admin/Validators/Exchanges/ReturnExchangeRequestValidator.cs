@@ -122,9 +122,11 @@ public class ReturnExchangeRequestValidator : BaseNopValidator<CWReturnRequestMo
             .WithMessage(model => string.Format("Cannot transition from status {0} to {1}", (ReturnRequestStatus)model.OriginalRequestStatusId, (ReturnRequestStatus)model.ReturnRequestStatusId));
         RuleFor(m => m.AdditionalFeeName).NotEmpty().When(model => model.EnableAdditionalFee).WithMessage("Please enter a name for the Additional Fee");
         RuleFor(m => m.AdditionalFeeAmount).GreaterThan(0).When(model => model.EnableAdditionalFee).WithMessage("The Additional Fee amount must be greater than zero (0)");
+        //a rejected or cancelled return raises no credit note and charges no fee
         RuleFor(m => m.AdditionalFeeAmount)
             .MustAsync((model, id, _) => ValidFeesAmountAsync(model, returnRequestService, exchangeService, exchangesLogic))
-            .When(model => model.ExchangeReturnMode == ExchangeReturnMode.CreditNote)
+            .When(model => model.ExchangeReturnMode == ExchangeReturnMode.CreditNote
+                && !ExchangesHelper.IsRejectedReturnRequestStatus((ReturnRequestStatus)model.ReturnRequestStatusId))
             .WithMessage("The total amount in fees is equal or greater than the Credit Notes allocation, please reduce the fees amounts so " +
                             "the fees total is less than the Credit Notes amount");
     }

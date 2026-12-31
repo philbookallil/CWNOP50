@@ -101,7 +101,7 @@ public class CreditNotesModelFactory : ICreditNotesModelFactory
         var creditNotes = await _creditNotesService.SearchCreditNotesByCustomerIdAsync(
             searchModel.CustomerId, searchModel.Page - 1, searchModel.PageSize);
 
-        //a return's credit ends when the returned order is cancelled: say why the note has nothing left
+        //a return's credit ends when the returned order is cancelled or deleted: say why the note has nothing left
         var givenBackOrderIds = await _creditNotesService.GetGivenBackOrderIdsAsync(creditNotes.Select(creditNote => creditNote.OrderId).Distinct().ToArray());
         var withdrawnText = await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.CreditNotes.OrderCancelled");
 

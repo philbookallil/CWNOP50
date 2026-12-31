@@ -218,7 +218,8 @@ hide add/edit/delete buttons and any write-affordance widgets.
 
 | Site | Why |
 |---|---|
-| Cancelling an order: the credit-note and subsidy views (`Services/DataBase/CWDatabaseService.cs`) leave out orders with `OrderStatusId = 40` (cancelled), so the credit and the subsidy come back with no event and no write | Cancelling an old order must return its credit / subsidy regardless of the store's current setting. *(The former `OrderStatusChangedEvent` handler and its `UndoCreditNotesForOrderAsync` / `UndoSubsidyForOrderAsync` no longer exist.)* |
+| Cancelling an order: the credit-note and subsidy views (`Services/DataBase/CWDatabaseService.cs`) leave out cancelled (`OrderStatusId = 40`) and deleted orders, so the credit and the subsidy come back with no event and no write | Cancelling an old order must return its credit / subsidy regardless of the store's current setting. *(The former `OrderStatusChangedEvent` handler and its `UndoCreditNotesForOrderAsync` / `UndoSubsidyForOrderAsync` no longer exist.)* |
+| `ReturnRequestDeleteGuardFilter` (deleting a return in the admin area) | The stock, the credit and the units of a return exist whatever the switch says now |
 | `ICreditNotesService.GetCreditNoteHistoriesByOrderIdAsync` / `SearchCreditNotesByCustomerIdAsync` / `GetOpenCreditNotesByCustomerIdAsync` / balance checks | Balance and history display |
 | `CreditNote.Remain` display anywhere | A customer with a live balance must be able to see it |
 | `CORE_PN_OrderSettlement` (`ICWOrderService.GetOrderSettlementAsync`), `SubsidyOrderItem`, `SubsidyOrderShipping` reads on order detail (admin + public), the order e-mail, the invoice PDF and the profit report | Subsidy and store-credit breakdown of past orders — verified with subsidies switched off (phase 6 T13, 2026-10-02) |

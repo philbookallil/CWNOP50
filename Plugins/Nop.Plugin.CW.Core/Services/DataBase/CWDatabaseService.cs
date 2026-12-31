@@ -1042,9 +1042,9 @@ public class CWDatabaseService : ICWDatabaseService
                     FROM {OrderItemTableName} oi
                     INNER JOIN {PackNameOrderItemTableName} pnoi ON oi.Id = pnoi.OrderItemId";
 
-    //View for supporting live-computed Credit Note balances (Amount minus non-cancelled-order consumption).
-    //A note a return raised has nothing left once the order that was returned is cancelled: the cancellation gives
-    //that order back whole, the returned units included. A note added by hand does not depend on its order.
+    //View for supporting live-computed Credit Note balances (Amount minus the consumption of orders neither cancelled
+    //nor deleted). A note a return raised has nothing left once the order that was returned is cancelled or deleted: that
+    //gives the order back whole, the returned units included. A note added by hand does not depend on its order.
     private static readonly string CreateViewCreditNoteRemainSql =
         $@"CREATE OR ALTER VIEW {ViewCreditNoteRemain}
 			AS
@@ -1056,8 +1056,8 @@ public class CWDatabaseService : ICWDatabaseService
 					cn.[Reference],
 					cn.[Name],
 					cn.[Amount],
-					CASE WHEN cn.[ReturnRequestId] > 0 AND src.[OrderStatusId] = 40 THEN 0
-						ELSE cn.[Amount] - ISNULL(SUM(CASE WHEN o.OrderStatusId != 40 THEN h.[Amount] ELSE 0 END), 0) END as [Remain],
+					CASE WHEN cn.[ReturnRequestId] > 0 AND (src.[OrderStatusId] = 40 OR src.[Deleted] = 1) THEN 0
+						ELSE cn.[Amount] - ISNULL(SUM(CASE WHEN o.OrderStatusId != 40 AND o.[Deleted] = 0 THEN h.[Amount] ELSE 0 END), 0) END as [Remain],
 					cn.[ReturnReason],
 					cn.[StoreId],
 					cn.[ReturnRequestId],
@@ -1069,12 +1069,12 @@ public class CWDatabaseService : ICWDatabaseService
 				GROUP BY
 					cn.[Id], cn.[CustomerId], cn.[OrderId], cn.[CreatedOnUtc], cn.[Reference], cn.[Name],
 					cn.[Amount], cn.[ReturnReason], cn.[StoreId], cn.[ReturnRequestId], cn.[CreatedByCustomerId],
-					src.[OrderStatusId]";
+					src.[OrderStatusId], src.[Deleted]";
 
     //View for supporting live-computed, per-event running Credit Note history balances.
-    //The running total skips any history row whose order is cancelled (OrderStatusId = 40), the
-    //same exclusion CreateViewCreditNoteRemainSql applies to the header balance — otherwise a
-    //cancelled order's consumption would still show as "spent" in every later row's running Remain,
+    //The running total skips any history row whose order is cancelled (OrderStatusId = 40) or deleted,
+    //the same exclusion CreateViewCreditNoteRemainSql applies to the header balance — otherwise such an
+    //order's consumption would still show as "spent" in every later row's running Remain,
     //even though the header balance has already excluded it.
     private static readonly string CreateViewCreditNoteHistoryRemainSql =
         $@"CREATE OR ALTER VIEW {ViewCreditNoteHistoryRemain}
@@ -1086,7 +1086,7 @@ public class CWDatabaseService : ICWDatabaseService
 					h.[OrderId],
 					h.[CreatedOnUtc],
 					h.[Amount],
-					cn.[Amount] - SUM(CASE WHEN o.OrderStatusId != 40 THEN h.[Amount] ELSE 0 END) OVER (PARTITION BY h.[CreditNoteId] ORDER BY h.[CreatedOnUtc], h.[Id] ROWS UNBOUNDED PRECEDING) as [Remain]
+					cn.[Amount] - SUM(CASE WHEN o.OrderStatusId != 40 AND o.[Deleted] = 0 THEN h.[Amount] ELSE 0 END) OVER (PARTITION BY h.[CreditNoteId] ORDER BY h.[CreatedOnUtc], h.[Id] ROWS UNBOUNDED PRECEDING) as [Remain]
 				FROM {CreditNoteHistoryTableName} h
 				INNER JOIN {CreditNoteTableName} cn ON cn.Id = h.CreditNoteId
 				LEFT JOIN {OrderTableName} o ON o.Id = h.OrderId";

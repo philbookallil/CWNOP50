@@ -14,7 +14,7 @@ namespace CW.Tests.Core.Services.CreditNotes;
 public class GivenBackCreditTests
 {
     [Test]
-    public async Task A_cancelled_order_and_one_that_is_gone_gave_the_credit_back_and_a_deleted_one_did_not()
+    public async Task A_cancelled_a_deleted_and_a_missing_order_gave_the_credit_back()
     {
         var orders = new Mock<IRepository<Order>>();
         orders.Setup(mock => mock.Table).Returns(new List<Order>
@@ -27,7 +27,7 @@ public class GivenBackCreditTests
         var service = TestObject.Create<CreditNotesService>();
         TestObject.Set(service, "_orderRepository", orders.Object);
 
-        (await service.GetGivenBackOrderIdsAsync([1, 2, 3, 4])).Should().Equal(2, 4);
+        (await service.GetGivenBackOrderIdsAsync([1, 2, 3, 4])).Should().Equal(2, 3, 4);
         (await service.GetGivenBackOrderIdsAsync([])).Should().BeEmpty();
     }
 }

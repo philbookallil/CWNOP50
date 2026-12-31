@@ -805,14 +805,17 @@ and fees, and the *Payable balance*.
 - An item from an **earlier subsidy period** gives its entitlement back to that earlier period; a lapsed unit comes
   back lapsed.
 - Whether the order was invoiced makes no difference.
-- **Cancelling an order** gives back everything it used — subsidy and store credit — automatically.
+- **Cancelling an order** gives back everything it used — subsidy and store credit — automatically. **Deleting** an order
+  does the same.
 - **Cancelling an order after a return of it was approved** puts back in stock only the units that are not back yet, and
-  the store credit the return gave drops to $0 ("Order cancelled, withdrawn" on the customer page). If that credit was
+  the store credit the return gave drops to $0 ("Order cancelled or deleted, withdrawn" on the customer page). If that credit was
   already spent, or there is a replacement, a staff-only note on the order says so: staff decide whether to cancel the
   other order too, or undo the approval when the replacement is still in the cart. Use the *Cancel order* button:
-  *Change status* does not move the stock.
+  *Change status* does not move the stock. Cancel such an order before deleting it: a deleted order has no note.
 - **Once an order is cancelled or deleted**, a return of it can still be rejected or cancelled, but not approved, and it
   cannot put units back in stock.
+- **Only a rejected or cancelled return can be deleted**, and only when none of its units went back in stock. An approved
+  return stays, because its credit, its replacement and its units already count.
 - Fees are fixed once **every item of the same submission** has been decided (accepted or rejected). Until then
   they follow the current fee settings; after that, changing the fee settings does not change them.
 

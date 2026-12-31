@@ -37,8 +37,8 @@ public interface ICreditNotesService
     Task<IList<CreditNoteHistory>> GetCreditNoteHistoriesByCreditNoteAsync(int creditNoteId);
 
     /// <summary>
-    /// Of some orders, those whose store credit counts as given back: the cancelled ones, and any that no longer exist.
-    /// The same orders the balance views leave out.
+    /// Of some orders, those whose store credit counts as given back: the cancelled and the deleted ones, and any that
+    /// no longer exist. The same orders the balance views leave out.
     /// </summary>
     /// <param name="orderIds">Order identifiers</param>
     /// <returns>

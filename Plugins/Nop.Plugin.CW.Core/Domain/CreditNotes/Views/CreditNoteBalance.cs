@@ -3,8 +3,8 @@
 namespace Nop.Plugin.CW.Core.Domain.CreditNotes.Views;
 
 /// <summary>
-/// Read-only view over CreditNote with a live-computed Remain balance (Amount minus every
-/// CreditNoteHistory row belonging to a non-cancelled order). Backed by
+/// Read-only view over CreditNote with a live-computed Remain balance (Amount minus every CreditNoteHistory row
+/// belonging to an order neither cancelled nor deleted; see <see cref="CreditNote.Remain"/>). Backed by
 /// vw_CORE_EX_CreditNoteRemain — see CWDatabaseService. Query-only: never insert/update against
 /// this entity, write through IRepository&lt;CreditNote&gt; instead.
 /// </summary>
