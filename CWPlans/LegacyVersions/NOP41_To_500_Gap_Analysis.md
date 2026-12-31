@@ -55,7 +55,7 @@ Line numbers are those of 2026-11-04 and are a pointer only. Items marked **[unv
 - **67 items are missing, partial or need a manager decision** (§4, groups A–J; K is a note for CW.Freight's owner).
   The ones I would look at first:
   - ~~the approval e-mails of a return are never sent (D1, High, OI 2.1.1)~~ — done 2026-11-09;
-  - cross-store completion of an exchange is a stub (D2, OI 2.1.2);
+  - ~~cross-store completion of an exchange is a stub (D2, OI 2.1.2)~~ — done 2026-12-31;
   - ~~returns on part-shipped orders (D3, OI 2.1.3)~~ — done 2026-12-30;
   - ~~order authorisation by a branch leader (C3, OI 2.2.1)~~ — done 2026-11-24;
   - the store settings page (A1);
@@ -251,7 +251,7 @@ Columns: **#** · **4.1 ability** · **Evidence** (4.1) · **5.00 status** · **
 | # | 4.1 ability | Evidence | 5.00 status | Pri | Notes / decision |
 |---|---|---|---|---|---|
 | D1 | **Approval e-mails** `ReturnAuthorisedPayment` / `ReturnAuthorisedExcepted` | `TIG.Exchanges/TIGExchangesPlugin.cs:232-260` | **Done** 2026-11-09 — `CWCorePlugin` installs both templates (install and update); an undone approval withdraws its unsent e-mail | **H** | OI 2.1.1 (closed). `Deprecated/R1A_Return_Emails_Invoice_Spec.md` |
-| D2 | **Complete an exchange for a customer of another store** (cross-store impersonation by token) + daily expired-token cleanup | `41/Controllers/ImpersonationAPIController.cs`; `41/RouteConfig.cs:76-92`; `TIG.Exchanges/Tasks/ClearExpiredImpersonationTokensTask.cs` | **Missing** — a stub that redirects to a route nobody serves | H (if multi-store support is real) | OI 2.1.2 — **decided 2026-12-30: build it** |
+| D2 | **Complete an exchange for a customer of another store** (cross-store impersonation by token) + daily expired-token cleanup | `41/Controllers/ImpersonationAPIController.cs`; `41/RouteConfig.cs:76-92`; `TIG.Exchanges/Tasks/ClearExpiredImpersonationTokensTask.cs` | **Missing** — a stub that redirects to a route nobody serves | H (if multi-store support is real) | **Done 2026-12-31**, without a clean-up task (`Exchanges_Returns_CreditNotes_Reference.md` §8.1) |
 | D3 | **Return allowed on a Processing order with shipped items; window counted from the last shipment** | `41/Services/Overrides/Orders/OrderProcessingServiceOverride.cs:1407-1454` | **Partial** — nop 5.00's `ReturnRequestSettings.ReturnRequestsForCompletedOrdersOnly` (off) lets any order status return, but without the shipped-items check, and the window still counts from `CreatedOnUtc` (`Libraries/Nop.Services/Orders/OrderProcessingService.cs:3166-3172`) | **H** | **Done 2026-12-30**: the 4.1 rule (`Exchanges_Returns_CreditNotes_Reference.md` §7) |
 | D4 | **Admin return list: first / last name filters and a Customer column** | `41/Controllers/Admin/AdminReturnRequestController.cs:43` | **Done** 2026-11-09 (decided: dead code removed, name filters not ported) — the list is nop's own (Customer column, number / status / date filters); CW's list override, `CWReturnRequestService` and `CWReturnRequestSearchModel` are deleted | M | OI 2.1.5 (closed). `Deprecated/R1B_Admin_Returns_Picker_Spec.md` |
 | D5 | **Return-edit Action dropdown filtered by the chosen reason** | `TIG.Exchanges/Controllers/ReturnsAdminController.cs:374` | **Done** 2026-11-09 — the Requested action dropdown lists what the store offers for the chosen reason and reloads when it changes; the save refuses an action the reason does not offer (the saved pair always allowed) | L | OI 2.2.6 (closed). `Deprecated/R1B_Admin_Returns_Picker_Spec.md` |

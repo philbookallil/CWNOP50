@@ -61,7 +61,8 @@ reference doc's Known Issues section has the current statement; the first no lon
   `Helpers/ProductsHelper.cs`. This view has never compiled with those two lines live.
 - `CustomersLogic.ImpersonateCustomer`'s `[CheckPermission(...)]` attribute is likely inert — that
   attribute only works via the ASP.NET Core MVC filter pipeline on a controller action, not on a plain
-  business-logic method.
+  business-logic method. **Fixed 2026-12-31**: the method is gone, and `ImpersonateForReturnAsync` checks the permission
+  itself (reference §8.1).
 
 A third issue found at the same time — `CWPdfService._exchangesHelper` declared but never assigned, always
 `null` — **was fixed in passing**: the class now takes `IExchangesLogic exchangesHelper` as a constructor

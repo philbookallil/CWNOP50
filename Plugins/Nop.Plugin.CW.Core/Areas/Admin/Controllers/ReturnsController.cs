@@ -14,7 +14,6 @@ using Nop.Services.Logging;
 using Nop.Services.Messages;
 using Nop.Services.Orders;
 using Nop.Services.Security;
-using Nop.Services.Stores;
 using Nop.Web.Areas.Admin.Controllers;
 using Nop.Web.Areas.Admin.Factories;
 using Nop.Web.Areas.Admin.Infrastructure.Mapper.Extensions;
@@ -33,8 +32,6 @@ public class ReturnsController : ReturnRequestController
     protected readonly IExchangesLogic _exchangesLogic;
     protected readonly IReturnRequestExchangeModelFactory _modelFactory;
     protected readonly ICustomersLogic _customersLogic;
-    protected readonly IStoreService _storeService;
-    protected readonly IStoreContext _storeContext;
     protected readonly ILogger _logger;
     protected readonly IReturnCaseService _returnCaseService;
     protected readonly IReturnResolutionLogic _returnResolutionLogic;
@@ -58,8 +55,6 @@ public class ReturnsController : ReturnRequestController
         IExchangesLogic exchangesLogic,
         IReturnRequestExchangeModelFactory modelFactory,
         ICustomersLogic customersLogic,
-        IStoreService storeService,
-        IStoreContext storeContext,
         ILogger logger,
         IReturnCaseService returnCaseService,
         IReturnResolutionLogic returnResolutionLogic) : base(customerActivityService,
@@ -78,8 +73,6 @@ public class ReturnsController : ReturnRequestController
         _exchangesLogic = exchangesLogic;
         _modelFactory = modelFactory;
         _customersLogic = customersLogic;
-        _storeService = storeService;
-        _storeContext = storeContext;
         _logger = logger;
         _returnCaseService = returnCaseService;
         _returnResolutionLogic = returnResolutionLogic;
@@ -674,69 +667,24 @@ public class ReturnsController : ReturnRequestController
     [CheckPermission(StandardPermission.Orders.RETURN_REQUESTS_CREATE_EDIT_DELETE)]
     public async Task<IActionResult> ImpersonateForCompletion(CWReturnRequestModel model)
     {
+        var returnRequest = await _returnRequestService.GetReturnRequestByIdAsync(model.Id);
+        if (returnRequest == null)
+            return RedirectAfterLeavingReturn();
+
         try
         {
-            var returnRequest = await _returnRequestService.GetReturnRequestByIdAsync(model.Id);
-            if (returnRequest == null)
-            {
-                _notificationService.ErrorNotification("Cannot find Return Request with ID: " + model.Id);
-                //No return request found with the specified id
-                return RedirectAfterLeavingReturn();
-            }
+            //a return of another store is finished there: the link signs the administrator in on it
+            var otherStoreUrl = await _customersLogic.ImpersonateForReturnAsync(returnRequest);
 
-            var currentStore = await _storeContext.GetCurrentStoreAsync();
-            if (currentStore != null)
-            {
-                // If the Return Request belongs to a different Store we need to Impersonate using the Token approach
-                if (currentStore.Id != returnRequest.StoreId)
-                {
-                    var otherStore = await _storeService.GetStoreByIdAsync(returnRequest.StoreId);
-                    if (otherStore != null)
-                    {
-                        var currentUser = await _workContext.GetCurrentCustomerAsync();
-                        try
-                        {
-                            // We need to ask the other Store for an impersonation session to be able to login there
-                            var redirectUrl = await _customersLogic.RequestImpersonation(otherStore, currentUser, returnRequest.CustomerId, "/cart");
-                            return Redirect(redirectUrl);
-                        }
-                        catch (Exception ex)
-                        {
-                            await _notificationService.ErrorNotificationAsync(ex);
-                            _notificationService.ErrorNotification("Impersonation failed due to internal error");
-
-                            // Log the error
-                            await _logger.ErrorAsync("Impersonation failed for Return Request", ex);
-                            //Go back to the Returns Requests List as the Impersonation failed
-                            return RedirectAfterLeavingReturn();
-                        }
-                    }
-                    else
-                    {
-                        _notificationService.ErrorNotification("The store assigned to the Return Request does not exist. Cannot complete impersonation");
-                        //No return request found with the specified id
-                        return RedirectAfterLeavingReturn();
-                    }
-                }
-                else // Impersonate with the default method given we are on the same Store
-                {
-                    // Perform customer impersonation
-                    await _customersLogic.ImpersonateCustomer(returnRequest.CustomerId);
-                    // Redirect to shopping cart to allow finishing the checkout in customer's behalf
-                    return RedirectToAction("Cart", "ShoppingCart", new { area = "" });
-                }
-            }
-            else
-            {
-                _notificationService.ErrorNotification("Cannot determine current Store");
-                return RedirectAfterLeavingReturn();
-            }
-
+            return otherStoreUrl != null
+                ? Redirect(otherStoreUrl)
+                : RedirectToAction("Cart", "ShoppingCart", new { area = "" });
         }
         catch (NopException ex)
         {
-            await _notificationService.ErrorNotificationAsync(ex);
-            return RedirectAfterLeavingReturn();
+            _notificationService.ErrorNotification(ex.Message);
+
+            return RedirectToReturn(returnRequest.Id);
         }
     }
 

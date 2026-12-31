@@ -101,6 +101,12 @@ public class RouteProvider : IRouteProvider
             pattern: "packname/checkout/completed/{orderId:int?}",
             defaults: new { controller = "PackNameCheckout", action = "Completed" });
 
+        // The link that lets staff act as a customer of another store
+        endpointRouteBuilder.MapControllerRoute(
+            name: CWCoreDefaults.ImpersonationRouteName,
+            pattern: $"{CWCoreDefaults.ImpersonationPath}/{{token}}",
+            defaults: new { controller = "Impersonation", action = "Start" });
+
         endpointRouteBuilder.MapControllerRoute(
             name: CWCoreDefaults.BULKORDER_INDEX,
             pattern: "bulkordering",

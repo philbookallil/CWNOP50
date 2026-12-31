@@ -214,7 +214,7 @@ All of these extend nop's built-in `ReturnRequest` / `ReturnRequestReason` / `Re
 | `ReturnStatusRule` | `CORE_EX_ReturnStatusRule` | Per store, per nop Return Status: `PerformStoreCredit`, `PerformExchange`, `BackInStock`, `Authorised` |
 | `ReasonActionRelationship` | `CORE_EX_ReasonActionRelationship` | Many-to-many: which Return Actions are offered for a given Return Reason, per store |
 | `FeeRule` | `CORE_EX_FeeRule` | Per store, per `FeeType` (`ReShippingFee`/`RepackagingFee`; `AdditionalFee` is staff ad-hoc, has no rule row): `Amount`, `Operator` (`FixedPrice` / `PerUnitsQuantity`), `UnitsQuantity` |
-| `ImpersonationToken` | `CORE_EX_ImpersonationToken` | One-time token letting admin "impersonate" a customer on a *different store* to finish an exchange checkout on their behalf (cross-store return). The table exists; nothing writes it (cross-store impersonation is a stub, §8.1) |
+| `ImpersonationToken` | `CORE_EX_ImpersonationToken` | The link that lets staff act as a customer on that customer's own store, to finish an exchange checkout for them, and the session it opened: `TokenHash` (SHA-256; the token itself is never stored), `OwnerId` (the member of staff), `CustomerId`, `StoreId` (the store the link opens), `OriginStoreId` and `ReturnRequestId` (where they go back to), `CreatedOnUtc`, `UsedOnUtc`. One per member of staff: a new link deletes their earlier ones and finishing the session deletes it, so there is no clean-up task (§8.1) |
 
 All rule tables follow the same pattern: **the rule row is optional**. If no row exists for a given
 reason/action/status + store, the DTO projection (`ReturnReasonRuleDTO`, `ReturnActionRuleDTO`) defaults
@@ -628,11 +628,24 @@ subclassed — not a parallel controller) overrides/adds:
   Labels come from resources (`Plugins.CW.Core.Admin.Returns.Fields.*`). The extra buttons below are posts to the same action name
   (`[HttpPost, ActionName("EditExchangeRequest")]` with `FormValueRequired`), and each checks
   `StandardPermission.Orders.RETURN_REQUESTS_CREATE_EDIT_DELETE`.
-- **`ImpersonateForCompletion`** — "impersonate" button for Pathway B returns: logs the admin in as the
-  customer (same-store). For a return belonging to **another store** it calls `ICustomersLogic.RequestImpersonation`,
-  which is a **stub**: the token is fabricated locally (the 4.1 API client is commented out), nothing writes the
-  `ImpersonationToken` table, and the redirect to `{otherStore}/impersonate/useToken` lands on a route no CW.Core
-  controller serves. Cross-store impersonation therefore does not work (`Subsidy_PackName_Open_Items.md`).
+- **`ImpersonateForCompletion`** — the *Impersonate* button for Pathway B returns
+  (`ICustomersLogic.ImpersonateForReturnAsync`). For a return of the **same store** the customer's cart opens at once.
+  For **another store** the browser follows a link to it, `{Store URL}/impersonation/{token}`
+  (`ImpersonationController.Start` → `ImpersonateByTokenAsync`): it signs the member of staff in there for the browser
+  session, starts nop's impersonation and opens the cart. The link is random, works once, for 5 minutes and only on its
+  own store; anything else shows "This link is no longer valid" on the home page.
+  - **Finishing.** nop's *Finish session* (`/logout`) ends the impersonation; `ImpersonationFinishedFilter` then signs
+    staff out of the store the link opened, also when they were signed in there before, and sends them to the return on the
+    store they came from. Finished on the **first** store, the return opens but the other store keeps the sign-in until
+    the browser closes or the next session there is finished. A same-store session ends as nop's does, on the customer page.
+  - **Refused, on the return and with the reason:** no `Customers.CUSTOMERS_IMPERSONATION` permission (the button is
+    hidden too), a missing or inactive customer, a non-administrator acting as an administrator, staff already acting as
+    somebody else, a store closed to the customer (its page has no *Finish session* link), a store with no *Store URL*. The link checks
+    the permission, the customer and the closed store again when it is used.
+  - **Limits.** Both stores need a correct *Store URL* and *Host values*. nop keeps the impersonation on the customer
+    record, so until they finish, staff are the customer on every store. The other store's own sign-in rules (second
+    factor, SSO only) are not asked. nop's *Impersonate* on the customer page still opens the current store.
+  - It does not read the *Exchanges* switch: an exchange approved before the switch went off can still be finished.
 - **`NotifyCustomer`** (override) — nop's "resend status e-mail".
 - **`NotifyCompletionRequired`** (the *Checkout Notification* button, pathway B returns not yet completed) — calls
   `IExchangesLogic.SendCompletionRequiredNotificationAsync`: under the approval lock it withdraws the earlier unsent
@@ -920,13 +933,9 @@ rejected line can be re-opened (its case line goes back to Pending), refused onc
 
 ### 10.6 Business-logic layer — known issues
 
-- **`CustomersLogic.ImpersonateCustomer`'s `[CheckPermission(...)]` attribute is inert.**
-  `[CheckPermission(StandardPermission.Customers.CUSTOMERS_IMPERSONATION)]` (`CustomersLogic.cs:113`) is an MVC
-  filter attribute — it only takes effect via the ASP.NET Core filter pipeline on a **controller action**. Applied
-  to a plain method on a business-logic class, it does nothing. Its only caller,
-  `ReturnsController.ImpersonateForCompletion` (§8.1), checks `Orders.RETURN_REQUESTS_CREATE_EDIT_DELETE` but not
-  `Customers.CUSTOMERS_IMPERSONATION`, so an admin who may edit returns but not impersonate customers can still
-  impersonate through this button.
+- **The cart hides the exchange fees when *Exchanges* is off, but still charges them.** For an exchange approved before
+  the switch went off, the cart's fee rows close (`ExchangesWidgetsViewComponent.ExchangesFeesForCartComponentAsync`)
+  while the total keeps the fees, so the lines do not add up to the total (`Subsidy_PackName_Open_Items.md` 5.8).
 
 ### 10.7 Replacement options and the wizard — known gaps
 
@@ -1019,7 +1028,7 @@ No packname or subsidy "exchanges integration" TODO is left in the code.
 | Exchange approval auto-generates order | `ExchangesLogic.ExecuteExchangeWorkflowAsync` Pathway A → `OrderProcessingOverrideService.PlaceReturnOrderAsync` | ✅ Done |
 | Return Reason/Action/Status rule tables (per store) | `ReturnReasonRule`/`ReturnActionRule`/`ReturnStatusRule` + `ExchangesConfigController` | ✅ Done |
 | Fee table, store-level with template inheritance | `FeeRule` (store 0 = global, `fallbackToDefault`) | ✅ Done |
-| Cross-store impersonation to complete a pending exchange | `ImpersonationToken` + `ReturnsController.ImpersonateForCompletion` → `CustomersLogic.RequestImpersonation` | ⚠️ Same-store impersonation works; cross-store is a stub — the token is made locally, nothing writes `CORE_EX_ImpersonationToken`, and no controller serves `impersonate/useToken` (§8.1) |
+| Cross-store impersonation to complete a pending exchange | `ReturnsController.ImpersonateForCompletion` → `CustomersLogic.ImpersonateForReturnAsync`; `ImpersonationController`, `ImpersonationFinishedFilter`, `ImpersonationToken` | ✅ Same store and another store (§8.1) |
 | Sync return/credit-note status to Jim2 | — | ❌ Not started (§10.1) |
 | Cancel before invoice → subsidy back | `vw_CORE_SUB_SubsidyPackNameCredit`/`ProductGroupPackNameCredit` excluding cancelled orders (`OrderStatusId != 40`) | ✅ Done by design — no code runs on cancel (§9.6) |
 | Invoiced/returned → subsidy back as credit to employee | `SubsidyCreditService.RestoreSubsidyForReturnedItemAsync` → `CORE_SUB_SubsidyRestoreItem` | ✅ Done, **in kind** rather than as a credit note: invoicing changes nothing, subsidy always returns to the pot (decision 20); only the customer's own money becomes a note (§9.1) |

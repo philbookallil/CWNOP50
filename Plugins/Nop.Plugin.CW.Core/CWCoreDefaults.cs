@@ -194,5 +194,15 @@ public class CWCoreDefaults
     /// </summary>
     public static string PackNameCheckoutCompletedRouteName => "PackNameCheckoutCompleted";
 
+    /// <summary>
+    /// Gets the route name of the link that lets staff act as a customer of another store
+    /// </summary>
+    public static string ImpersonationRouteName => "Plugin.CW.Core.Impersonation";
+
+    /// <summary>
+    /// Gets the path of that link, before its token
+    /// </summary>
+    public static string ImpersonationPath => "impersonation";
+
     #endregion
 }

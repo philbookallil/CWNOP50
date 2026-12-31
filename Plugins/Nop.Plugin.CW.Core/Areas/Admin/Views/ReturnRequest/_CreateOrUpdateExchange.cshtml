@@ -57,9 +57,11 @@
                                     <div class="callout callout-warning">
                                         <h4>Return Request needs completion</h4>
                                         <p>
-                                            This Return Request need further actions to be performed in order to be completed. You can either
-                                            use the <em>Impersonate</em> option to complete it in behalf of the customer or use the
-                                            <em>Checkout Notification</em> to notify the customer
+                                            The customer still has to check out the replacement. Use <em>Checkout Notification</em> to tell them.
+                                            @if (await permissionService.AuthorizeAsync(StandardPermission.Customers.CUSTOMERS_IMPERSONATION))
+                                            {
+                                                <text>You can also use <em>Impersonate</em> to do it for them.</text>
+                                            }
                                         </p>
                                     </div>
                                 }

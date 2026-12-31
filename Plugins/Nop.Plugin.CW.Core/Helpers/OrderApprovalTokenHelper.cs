@@ -5,7 +5,7 @@ using Nop.Plugin.CW.Core.Services.Approvals;
 namespace Nop.Plugin.CW.Core.Helpers;
 
 /// <summary>
-/// The tokens of the approval links: random, URL-safe, stored only as a hash
+/// The tokens of the approval links and of the links to another store: random, URL-safe, stored only as a hash
 /// </summary>
 public static class OrderApprovalTokenHelper
 {

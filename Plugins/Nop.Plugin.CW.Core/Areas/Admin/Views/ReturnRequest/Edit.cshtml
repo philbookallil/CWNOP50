@@ -13,6 +13,7 @@
     var aspController = isExchangeModelData ? "Returns" : "ReturnRequest";
     var aspAction = isExchangeModelData ? "EditExchangeRequest" : "Edit";
     var showCompletionActions = isExchangeModelData ? exchangeRequestModel.NeedsCompletion : false;
+    var canImpersonate = await permissionService.AuthorizeAsync(StandardPermission.Customers.CUSTOMERS_IMPERSONATION);
 
     //Set by the returns grid on the order page. Carried on the form as well as read for the back link, so
     //it survives the POST-redirect after a save, an undo or a notification — every button on this screen
@@ -45,10 +46,13 @@
                     <i class="fa fa-envelope-o"></i>
                     Checkout Notification
                 </button>
-                <button type="submit" name="impersonate" class="btn bg-yellow">
-                    <i class="fa fa-user"></i>
-                    Impersonate
-                </button>
+                @if (canImpersonate)
+                {
+                    <button type="submit" name="impersonate" class="btn bg-yellow">
+                        <i class="fa fa-user"></i>
+                        Impersonate
+                    </button>
+                }
             }
             @if (exchangeRequestModel != null && exchangeRequestModel.NeedsCompletion)
             {

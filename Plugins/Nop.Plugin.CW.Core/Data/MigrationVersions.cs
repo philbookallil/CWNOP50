@@ -40,4 +40,9 @@ public static class MigrationVersions
     /// database installed before the columns were in the schema
     /// </summary>
     public const string PackNameOrderDeliveryDetails = "2026/12/01 12:00:00";
+
+    /// <summary>
+    /// CORE_EX_ImpersonationToken with the columns of the link to another store, on a database installed before them
+    /// </summary>
+    public const string ImpersonationTokenLink = "2026/12/31 12:00:00";
 }

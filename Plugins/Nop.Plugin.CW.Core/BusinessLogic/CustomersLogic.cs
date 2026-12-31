@@ -1,48 +1,91 @@
 ﻿using Nop.Core;
+using Nop.Core.Domain;
 using Nop.Core.Domain.Customers;
-using Nop.Core.Domain.Stores;
-using Nop.Plugin.CW.Core.Domain.Customers;
+using Nop.Core.Domain.Orders;
+using Nop.Data;
+using Nop.Plugin.CW.Core.Domain.Exchanges;
 using Nop.Plugin.CW.Core.Extensions;
+using Nop.Plugin.CW.Core.Helpers;
+using Nop.Services.Authentication;
 using Nop.Services.Common;
+using Nop.Services.Configuration;
 using Nop.Services.Customers;
 using Nop.Services.Localization;
 using Nop.Services.Logging;
 using Nop.Services.Security;
-using Nop.Web.Framework.Mvc.Filters;
+using Nop.Services.Stores;
 
 namespace Nop.Plugin.CW.Core.BusinessLogic;
 
+/// <summary>
+/// Lets a member of staff act as the customer of a return to finish its exchange, on this store or on the customer's own
+/// </summary>
+/// <remarks>
+/// <para>
+/// The replacement waits in the cart of the return's store, and each store has its own web address, where a member of
+/// staff signed in here is a visitor. So for another store they follow a link: it signs them in there and starts the
+/// session. The link works once, for a few minutes, only on the store it was made for, and only while they may still
+/// act as the customer.
+/// </para>
+/// <para>
+/// nop keeps who somebody is acting as on the customer record, not in the browser: until they finish, the member of
+/// staff is the customer on every store, the one they came from included.
+/// </para>
+/// </remarks>
 public class CustomersLogic : ICustomersLogic
 {
     #region Fields
 
-    private readonly IWorkContext _workContext;
-    private readonly ICustomerActivityService _customerActivityService;
-    private readonly ICustomerService _customerService;
-    private readonly IGenericAttributeService _genericAttributeService;
-    private readonly ILocalizationService _localizationService;
-    private readonly IStoreContext _storeContext;
-    private readonly ILogger _logger;
+    /// <summary>
+    /// How long a link can be used: the browser follows it at once
+    /// </summary>
+    protected const int LINK_LIFETIME_MINUTES = 5;
+
+    /// <summary>
+    /// How long after its use a link can still bring its owner back: a session can end without being finished, and its
+    /// record must not catch a later one
+    /// </summary>
+    protected const int WAY_BACK_HOURS = 24;
+
+    protected readonly IAuthenticationService _authenticationService;
+    protected readonly ICustomerActivityService _customerActivityService;
+    protected readonly ICustomerService _customerService;
+    protected readonly IGenericAttributeService _genericAttributeService;
+    protected readonly ILocalizationService _localizationService;
+    protected readonly IPermissionService _permissionService;
+    protected readonly IRepository<ImpersonationToken> _impersonationTokenRepository;
+    protected readonly ISettingService _settingService;
+    protected readonly IStoreContext _storeContext;
+    protected readonly IStoreService _storeService;
+    protected readonly IWorkContext _workContext;
 
     #endregion
 
     #region Ctor
 
-    public CustomersLogic(IWorkContext workContext,
+    public CustomersLogic(IAuthenticationService authenticationService,
         ICustomerActivityService customerActivityService,
         ICustomerService customerService,
         IGenericAttributeService genericAttributeService,
         ILocalizationService localizationService,
-        ILogger logger,
-        IStoreContext storeContext)
+        IPermissionService permissionService,
+        IRepository<ImpersonationToken> impersonationTokenRepository,
+        ISettingService settingService,
+        IStoreContext storeContext,
+        IStoreService storeService,
+        IWorkContext workContext)
     {
-        _workContext = workContext;
+        _authenticationService = authenticationService;
         _customerActivityService = customerActivityService;
         _customerService = customerService;
         _genericAttributeService = genericAttributeService;
         _localizationService = localizationService;
-        _logger = logger;
+        _permissionService = permissionService;
+        _impersonationTokenRepository = impersonationTokenRepository;
+        _settingService = settingService;
         _storeContext = storeContext;
+        _storeService = storeService;
+        _workContext = workContext;
     }
 
     #endregion
@@ -50,34 +93,61 @@ public class CustomersLogic : ICustomersLogic
     #region Utilities
 
     /// <summary>
-    /// Starts an Impersonation session
+    /// The exception that refuses a session, with a message for the member of staff
     /// </summary>
-    /// <param name="impersonatingUser">The user (customer) that is impersonating (owner of the session)</param>
-    /// <param name="impersonatedUser">The user (customer) that is being impersonated</param>
-    private async Task StartImpersonationAsync(Customer impersonatingUser, Customer impersonatedUser)
+    /// <param name="resourceKey">Locale resource key of the message</param>
+    protected virtual async Task<NopException> RefusalAsync(string resourceKey)
     {
-        //ensure that a non-admin user cannot impersonate as an administrator
-        //otherwise, that user can simply impersonate as an administrator and gain additional administrative privileges
-        var impersonatingUserIsAdmin = await _customerService.IsAdminAsync(impersonatingUser);
-        var impersonatedUserIsAdmin = await _customerService.IsAdminAsync(impersonatedUser);
+        return new NopException(await _localizationService.GetResourceAsync(resourceKey));
+    }
 
-        if (!impersonatingUserIsAdmin && impersonatedUserIsAdmin)
+    /// <summary>
+    /// Refuses a session nop would refuse (no permission, no such customer, an account that is not active, or somebody
+    /// who is not an administrator acting as one) and one on a store that is closed to the customer
+    /// </summary>
+    /// <param name="owner">The member of staff</param>
+    /// <param name="customer">The customer they want to act as</param>
+    /// <param name="storeId">Identifier of the store the session is for</param>
+    protected virtual async Task EnsureCanImpersonateAsync(Customer owner, Customer customer, int storeId)
+    {
+        if (!await _permissionService.AuthorizeAsync(StandardPermission.Customers.CUSTOMERS_IMPERSONATION, owner))
+            throw await RefusalAsync("Admin.AccessDenied.Description");
+
+        if (customer == null || customer.Deleted)
+            throw await RefusalAsync("Plugins.CW.Core.Admin.Returns.Impersonate.CustomerNotFound");
+
+        if (!customer.Active)
+            throw await RefusalAsync("Admin.Customers.Customers.Impersonate.Inactive");
+
+        if (!await _customerService.IsAdminAsync(owner) && await _customerService.IsAdminAsync(customer))
+            throw await RefusalAsync("Admin.Customers.Customers.NonAdminNotImpersonateAsAdminError");
+
+        //a closed store shows the customer one page only, without the link that finishes the session
+        if ((await _settingService.LoadSettingAsync<StoreInformationSettings>(storeId)).StoreClosed
+            && !await _permissionService.AuthorizeAsync(StandardPermission.PublicStore.ACCESS_CLOSED_STORE, customer))
         {
-            throw new NopException(await _localizationService.GetResourceAsync("Admin.Customers.Customers.NonAdminNotImpersonateAsAdminError"));
+            throw await RefusalAsync("Plugins.CW.Core.Admin.Returns.Impersonate.StoreClosed");
         }
+    }
 
-        //activity log
-        await _customerActivityService.InsertActivityAsync("Impersonation.Started",
-            string.Format(await _localizationService.GetResourceAsync("ActivityLog.Impersonation.Started.StoreOwner"), impersonatedUser.Email, impersonatedUser.Id), impersonatedUser);
-        await _customerActivityService.InsertActivityAsync(impersonatedUser, "Impersonation.Started",
-            string.Format(await _localizationService.GetResourceAsync("ActivityLog.Impersonation.Started.Customer"), impersonatingUser.Email, impersonatingUser.Id), impersonatingUser);
+    /// <summary>
+    /// Starts the session, as nop's own Impersonate button does. It takes effect on the next request
+    /// </summary>
+    /// <param name="owner">The member of staff</param>
+    /// <param name="customer">The customer they act as</param>
+    protected virtual async Task StartImpersonationAsync(Customer owner, Customer customer)
+    {
+        //the owner is named on the log: when a link starts the session, the current customer is still a visitor
+        await _customerActivityService.InsertActivityAsync(owner, "Impersonation.Started",
+            string.Format(await _localizationService.GetResourceAsync("ActivityLog.Impersonation.Started.StoreOwner"), customer.Email, customer.Id), customer);
+        await _customerActivityService.InsertActivityAsync(customer, "Impersonation.Started",
+            string.Format(await _localizationService.GetResourceAsync("ActivityLog.Impersonation.Started.Customer"), owner.Email, owner.Id), owner);
 
         //ensure login is not required
-        impersonatedUser.RequireReLogin = false;
-        await _customerService.UpdateCustomerAsync(impersonatedUser);
+        customer.RequireReLogin = false;
+        await _customerService.UpdateCustomerAsync(customer);
 
-        //Link the impersonation session to the owner
-        await _genericAttributeService.SaveAttributeAsync<int?>(impersonatingUser, NopCustomerDefaults.ImpersonatedCustomerIdAttribute, impersonatedUser.Id);
+        await _genericAttributeService.SaveAttributeAsync<int?>(owner, NopCustomerDefaults.ImpersonatedCustomerIdAttribute, customer.Id);
     }
 
     #endregion
@@ -85,110 +155,150 @@ public class CustomersLogic : ICustomersLogic
     #region Methods
 
     /// <summary>
-    /// Requests an impersonation session on the given store
+    /// Starts acting as the customer of a return: at once when the return belongs to the current store, else through a
+    /// link to the return's store
     /// </summary>
-    /// <param name="targetStore">The Store on which the impersonation session is requested</param>
-    /// <param name="requestingUser">The user (customer) that is going to perform the impersonation action</param>
-    /// <param name="impersonatedUser">The user (customer) that is going to be impersonated</param>
-    /// <param name="redirectTo">A relative URL to which the user should be redirected on the target Store</param>
-    /// <returns>If the impersonation succeeds returns the URL to which the current request should be redirected, if not an exception is thrown</returns>
-    public async Task<string> RequestImpersonation(Store targetStore, Customer requestingUser, int impersonatedUserId, string redirectTo = null)
+    /// <param name="returnRequest">Return request</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the link to follow; null when the session has started on the current store
+    /// </returns>
+    /// <exception cref="NopException">The session is refused; the message is for the member of staff</exception>
+    public virtual async Task<string> ImpersonateForReturnAsync(ReturnRequest returnRequest)
     {
-        // We need to ask the other Store for an impersonation token to be able to login there and impersonate
-        var impersonationToken = await RequestImpersonationToken(targetStore, requestingUser.Id, impersonatedUserId);
-        var redirectBaseUrl = targetStore.GetUrl();
-        // Build an URL to the token based Impersonation feature on the other Store and redirect there
-        var redirectToParam = string.IsNullOrEmpty(redirectTo) ? string.Empty : string.Concat("&redirectTo=", redirectTo);
-        var redirectUrl = string.Concat(redirectBaseUrl, "impersonate/useToken?token=", impersonationToken.TokenId, redirectToParam);
-        // Save custom attributes to help redirect users back to the origin Store
-        var currentStore = await _storeContext.GetCurrentStoreAsync();
-        await _genericAttributeService
-               .SaveAttributeAsync<int?>(requestingUser, ExtendedCustomerAttributeNames.ImpersonationOriginStore, currentStore.Id);
-        await _genericAttributeService
-               .SaveAttributeAsync<string>(requestingUser, ExtendedCustomerAttributeNames.ImpersonationToken, impersonationToken.TokenId);
-        // Return the redirection Url to the Impersonation Token API on the target Store
-        return redirectUrl;
-    }
+        //somebody who already acts as an administrator would hand that administrator's sign-in to the link
+        if (_workContext.OriginalCustomerIfImpersonated != null)
+            throw await RefusalAsync("Plugins.CW.Core.Admin.Returns.Impersonate.SessionOpen");
 
-    [CheckPermission(StandardPermission.Customers.CUSTOMERS_IMPERSONATION)]
-    public async Task ImpersonateCustomer(int customerId)
-    {
-        var customer = await _customerService.GetCustomerByIdAsync(customerId);
-        if (customer == null)
+        var owner = await _workContext.GetCurrentCustomerAsync();
+        var customer = await _customerService.GetCustomerByIdAsync(returnRequest.CustomerId);
+
+        await EnsureCanImpersonateAsync(owner, customer, returnRequest.StoreId);
+
+        //whatever an earlier link left behind belongs to a session that is over
+        await _impersonationTokenRepository.DeleteAsync(record => record.OwnerId == owner.Id);
+
+        var currentStore = await _storeContext.GetCurrentStoreAsync();
+
+        if (currentStore.Id == returnRequest.StoreId)
         {
-            throw new NopException("Customer with ID: {0} does not exists", customerId);
+            await StartImpersonationAsync(owner, customer);
+
+            return null;
         }
-        await StartImpersonationAsync(await _workContext.GetCurrentCustomerAsync(), customer);
+
+        var store = await _storeService.GetStoreByIdAsync(returnRequest.StoreId);
+
+        if (string.IsNullOrWhiteSpace(store?.Url))
+            throw await RefusalAsync("Plugins.CW.Core.Admin.Returns.Impersonate.StoreNotFound");
+
+        var token = OrderApprovalTokenHelper.CreateToken();
+
+        await _impersonationTokenRepository.InsertAsync(new ImpersonationToken
+        {
+            TokenHash = OrderApprovalTokenHelper.HashToken(token),
+            OwnerId = owner.Id,
+            CustomerId = customer.Id,
+            StoreId = store.Id,
+            OriginStoreId = currentStore.Id,
+            ReturnRequestId = returnRequest.Id,
+            CreatedOnUtc = DateTime.UtcNow
+        });
+
+        return $"{store.GetUrl()}{CWCoreDefaults.ImpersonationPath}/{token}";
     }
 
     /// <summary>
-    /// Requests an Impersonation Token on the given Store and for the given owner (requestingUserId) and impersonated user (impersonatedUserId)
+    /// Starts the session a link stands for: signs its owner in on the current store and makes them act as the customer
     /// </summary>
-    /// <param name="store">The Store on which the Impersonation Token is requested</param>
-    /// <param name="requestingUserId">The Id of the user (customer) that is going to perform the impersonation action</param>
-    /// <param name="impersonatedUserId">The Id of the user (customer) that is going to be impersonated</param>
-    /// <returns>An Impersonation Token that can be used to initiate an Impersonation session on the given Store</returns>
-    public async Task<ImpersonateTokenAPIModel> RequestImpersonationToken(Store store, int requestingUserId, int impersonatedUserId)
+    /// <param name="token">The token from the link</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    /// <exception cref="NopException">The link is refused; the message is for the member of staff</exception>
+    public virtual async Task ImpersonateByTokenAsync(string token)
     {
-        return new ImpersonateTokenAPIModel
-        {
-            TokenId = Guid.NewGuid().ToString(),
-            OwnerId = requestingUserId,
-            UserId = impersonatedUserId,
-            CreatedOn = DateTime.UtcNow
-        };
-        /*if (store != null)
-        {
-            // Instantiate an API client that will use HTTP to comunicate with the Impersonation API on the target Store
-            var client = new ImpersonationClient(new APIClient(store.Url));
-            try
-            {
-                // Obtain the Impersonation Token from the given Store's API
-                var response = await client.RequestImpersonationToken(requestingUserId, impersonatedUserId);
-                if (response.IsSuccessful)
-                {
-                    return response.Data;
-                }
-                else
-                {
-                    _logger.Warning(string.Format("Impersonation cannot retrieve token due to error: {0}", response.RawResponse));
-                    throw new NopException("Impersonation API call failed");
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.Error("Error while trying to perform Impersonation API call", ex);
-                throw new NopException("Impersonation API call error");
-            }
+        var hash = OrderApprovalTokenHelper.HashToken(token);
+        var store = await _storeContext.GetCurrentStoreAsync();
 
-        }
-        else
+        var record = string.IsNullOrEmpty(hash)
+            ? null
+            : (await _impersonationTokenRepository.GetAllAsync(query => query.Where(item => item.TokenHash == hash))).FirstOrDefault();
+
+        if (record == null
+            || record.UsedOnUtc.HasValue
+            || record.StoreId != store.Id
+            || record.CreatedOnUtc.AddMinutes(LINK_LIFETIME_MINUTES) < DateTime.UtcNow)
         {
-            var message = string.Format("The provided Store is null");
-            _logger.Warning(message);
-            throw new NopException(message);
-        }*/
+            throw await RefusalAsync("Plugins.CW.Core.Impersonation.LinkNotValid");
+        }
+
+        //spent before anything else: a link that is refused below cannot be tried again, and of two requests at once only
+        //one deletes the record
+        if (await _impersonationTokenRepository.DeleteAsync(item => item.Id == record.Id) == 0)
+            throw await RefusalAsync("Plugins.CW.Core.Impersonation.LinkNotValid");
+
+        var owner = await _customerService.GetCustomerByIdAsync(record.OwnerId);
+
+        if (owner == null || owner.Deleted || !owner.Active || owner.RequireReLogin)
+            throw await RefusalAsync("Plugins.CW.Core.Impersonation.LinkNotValid");
+
+        var customer = await _customerService.GetCustomerByIdAsync(record.CustomerId);
+
+        await EnsureCanImpersonateAsync(owner, customer, store.Id);
+
+        //for this browser session only, whoever was signed in on this store before
+        await _authenticationService.SignInAsync(owner, false);
+
+        //kept again, as used, for the way back
+        await _impersonationTokenRepository.InsertAsync(new ImpersonationToken
+        {
+            TokenHash = record.TokenHash,
+            OwnerId = owner.Id,
+            CustomerId = customer.Id,
+            StoreId = record.StoreId,
+            OriginStoreId = record.OriginStoreId,
+            ReturnRequestId = record.ReturnRequestId,
+            CreatedOnUtc = record.CreatedOnUtc,
+            UsedOnUtc = DateTime.UtcNow
+        });
+
+        await StartImpersonationAsync(owner, customer);
+    }
+
+    /// <summary>
+    /// Ends what a link left behind once nop has finished the session: the sign-in on the store it opened, and its record
+    /// </summary>
+    /// <param name="owner">The member of staff</param>
+    /// <param name="customer">The customer they acted as</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the address of the return they came from; null when no link opened the session
+    /// </returns>
+    public virtual async Task<string> FinishImpersonationAsync(Customer owner, Customer customer)
+    {
+        var usedSinceUtc = DateTime.UtcNow.AddHours(-WAY_BACK_HOURS);
+
+        var record = (await _impersonationTokenRepository.GetAllAsync(query => query
+            .Where(item => item.OwnerId == owner.Id && item.CustomerId == customer.Id && item.UsedOnUtc >= usedSinceUtc)
+            .OrderByDescending(item => item.Id))).FirstOrDefault();
+
+        if (record == null)
+            return null;
+
+        await _impersonationTokenRepository.DeleteAsync(record);
+
+        //the session can be finished on any store; only the one the link opened has a sign-in to end. It ends even when
+        //the member of staff was signed in there before, so that no link leaves an administrator signed in behind it
+        var store = await _storeContext.GetCurrentStoreAsync();
+
+        if (record.StoreId == store.Id)
+            await _authenticationService.SignOutAsync();
+
+        var originStore = await _storeService.GetStoreByIdAsync(record.OriginStoreId);
+
+        return string.IsNullOrWhiteSpace(originStore?.Url)
+            ? null
+            : $"{originStore.GetUrl()}Admin/ReturnRequest/Edit/{record.ReturnRequestId}";
     }
 
     #endregion
-}
-
-public class ImpersonateTokenAPIModel
-{
-    /// <summary>
-    /// A string in the form of a GUID that uniquely identifies the Impersonation token
-    /// </summary>
-    public string TokenId { get; set; }
-
-    /// <summary>
-    /// The ID of the user/customer who requested the impersonation
-    /// </summary>
-    public int OwnerId { get; set; }
-
-    /// <summary>
-    /// The ID of the user/customer being impersonated
-    /// </summary>
-    public int UserId { get; set; }
-
-    public DateTime CreatedOn { get; set; }
 }

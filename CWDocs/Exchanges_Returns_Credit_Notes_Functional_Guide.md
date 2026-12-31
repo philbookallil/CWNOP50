@@ -693,7 +693,7 @@ replacement does not pass the store's normal cart checks — for example a requi
 | Button | What it does |
 |---|---|
 | **Checkout Notification** | Sends the "please complete your order" e-mail again, with the amount the cart asks for now (the earlier unsent e-mail is withdrawn) |
-| **Impersonate** | Signs the administrator in as the customer and opens their cart, to finish the checkout for them. Works only for returns of the store the administrator is signed into |
+| **Impersonate** | Signs the administrator in as the customer and opens their cart, to finish the checkout for them. When the return belongs to another store, that store opens; *Finish session* brings the administrator back to the return. Needs the permission *Customers. Allow impersonation* |
 | **Undo Approval** | Reverses everything the approval did — subsidy given back, credit note raised, replacement in the cart, the unsent e-mail — and puts the item back to *Pending* |
 
 **Undo Approval** asks for confirmation:
@@ -928,7 +928,9 @@ decision.
 6. **An automatically placed exchange cannot be undone** with *Undo Approval*; cancel the replacement order instead.
    *Undo Approval* is offered only while an exchange waits for the customer, so a credit approval cannot be undone
    either.
-7. **Impersonate** works only for returns of the store the administrator is signed into.
+7. **Impersonate** works for returns of any store with a correct web address. It is refused, with the reason, when the
+   customer is inactive, the store is closed, or the administrator is already acting as somebody else. Until they press
+   *Finish session*, the administrator is the customer on every store.
 8. **Exchanges switched off** means plain nopCommerce returns for new requests: staff can change statuses, but nothing
    financial happens. The same applies to returns raised through nopCommerce's guest withdrawal form.
 9. **Store credit switched off** hides the credit option for new returns; credit returns already submitted are still

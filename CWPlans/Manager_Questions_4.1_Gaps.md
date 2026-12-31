@@ -206,7 +206,7 @@ shirt itself is covered by their subsidy. On stores with free delivery nothing c
 
 ### Q10. Finishing an exchange for a customer of another store
 
-**Decided 2026-12-30 (Eduardo): build it**, as 4.1 had it.
+**Decided 2026-12-30 (Eduardo): build it**, as 4.1 had it. **Built 2026-12-31.** Staff who do it need nop's permission to impersonate customers.
 
 Sometimes an approved exchange still needs the customer to pay (fees or a price difference). Sales Support can finish
 it for the customer by signing in as them ("impersonation").
@@ -214,7 +214,7 @@ it for the customer by signing in as them ("impersonation").
 **What 4.1 did.** If the customer belonged to **another store** (each store has its own web address), Sales Support
 could still sign in as them on that store from the return page.
 
-**What 5.00 does today.** It works within the same store only. For a customer of another store the button does not
+**What 5.00 did before.** It worked within the same store only. For a customer of another store the button did not
 work.
 
 **The question.** Does Sales Support handle returns for customers of a store other than the one they are working in?

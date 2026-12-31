@@ -262,6 +262,7 @@ public class NopStartup : INopStartup
             options.Filters.Add<SubsidyRemindersSaveFilter>(1);
             options.Filters.Add<OrderApprovalAdminGuardFilter>(1);
             options.Filters.Add<SelfRegistrationFilter>(1);
+            options.Filters.Add<ImpersonationFinishedFilter>(1);
 
             //after PackNameCheckoutRedirectFilter, which takes the packname customers out of nop's checkout
             options.Filters.Add<BranchDeliveryCheckoutFilter>(2);
