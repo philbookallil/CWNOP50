@@ -123,7 +123,7 @@ public static class SubTotalDiscountLimitScope
 
 `Plugins/Nop.Plugin.CW.Core/Services/Orders/OrderTotalCalculationOverrideService.cs`
 
-**REPLACE**, lines 602â604
+**REPLACE**, lines 602–604
 
 **FIND**
 
@@ -216,7 +216,7 @@ public static class SubTotalDiscountLimitScope
 
 `Plugins/Nop.Plugin.CW.Core/Controllers/PackNameCheckoutController.cs`
 
-**REPLACE**, lines 1048â1051
+**REPLACE**, lines 1048–1051
 
 **FIND**
 
@@ -241,7 +241,7 @@ public static class SubTotalDiscountLimitScope
 
 `Plugins/Nop.Plugin.CW.Core/Controllers/PackNameCheckoutController.cs`
 
-**REPLACE**, lines 952â960
+**REPLACE**, lines 952–960
 
 **FIND**
 
@@ -276,7 +276,7 @@ public static class SubTotalDiscountLimitScope
 
 `Plugins/Nop.Plugin.CW.Core/Controllers/PackNameCheckoutController.cs`
 
-**REPLACE**, lines 909â911
+**REPLACE**, lines 909–911
 
 **FIND**
 
@@ -369,7 +369,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Controllers/SubsidyController.cs`
 
-**REPLACE**, lines 929â931
+**REPLACE**, lines 929–931
 
 **FIND**
 
@@ -389,7 +389,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Controllers/SubsidyController.cs`
 
-**REPLACE**, lines 860â863
+**REPLACE**, lines 860–863
 
 **FIND**
 
@@ -410,7 +410,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Controllers/SubsidyController.cs`
 
-**REPLACE**, lines 380â383
+**REPLACE**, lines 380–383
 
 **FIND**
 
@@ -438,7 +438,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Controllers/SubsidyController.cs`
 
-**REPLACE**, lines 140â143
+**REPLACE**, lines 140–143
 
 **FIND**
 
@@ -466,7 +466,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Controllers/SubsidyController.cs`
 
-**REPLACE**, lines 63â68
+**REPLACE**, lines 63–68
 
 **FIND**
 
@@ -578,7 +578,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Factories/SubsidyModelFactory.cs`
 
-**REPLACE**, lines 217â218
+**REPLACE**, lines 217–218
 
 **FIND**
 
@@ -598,7 +598,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Models/Subsidies/PackNameSubsidyModel.cs`
 
-**REPLACE**, lines 56â59
+**REPLACE**, lines 56–59
 
 **FIND**
 
@@ -628,7 +628,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Models/Subsidies/PackNameSubsidyProductGroupModel.cs`
 
-**REPLACE**, lines 49â52
+**REPLACE**, lines 49–52
 
 **FIND**
 
@@ -676,7 +676,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Views/Shared/Components/PackNameSubsidies/Default.cshtml`
 
-**REPLACE**, lines 44â48
+**REPLACE**, lines 44–48
 
 **FIND**
 
@@ -760,7 +760,7 @@ public partial class CustomerCacheEventConsumer : CacheEventConsumer<Customer>, 
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Validators/Subsidies/ProductGroupValidator.cs`
 
-**REPLACE**, lines 8â12
+**REPLACE**, lines 8–12
 
 **FIND**
 
@@ -794,7 +794,7 @@ public partial class ProductGroupValidator : BaseNopValidator<ProductGroupModel>
 
 `Plugins/Nop.Plugin.CW.Core/Areas/Admin/Validators/Subsidies/SubsidyValidator.cs`
 
-**REPLACE**, lines 8â12
+**REPLACE**, lines 8–12
 
 **FIND**
 

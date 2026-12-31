@@ -151,7 +151,7 @@ flowchart TB
   subgraph P1["1a · Can the item be returned online, and which form opens?"]
     direction TB
     S((Start)):::cust --> A1["Customer opens<br/>My account › Orders › an order"]:::cust
-    A1 --> D1{{"Is a <b>Return Item(s)</b> button shown?<br/>(returns switched on, order Complete,<br/>within the allowed days, something left to return)"}}:::dec
+    A1 --> D1{{"Is a <b>Return Item(s)</b> button shown?<br/>(returns switched on, something sent<br/>and left to return, within the allowed days)"}}:::dec
     D1 -- No --> X1["No button:<br/>the order cannot be returned online"]:::stop
     D1 -- Yes --> D2{{"Is <b>Exchanges</b> switched on<br/>for this store?"}}:::dec
     D2 -- No --> N1["nopCommerce's own return form:<br/>quantities, reason, action, comment"]:::nop
@@ -305,7 +305,7 @@ CW builds on top of nopCommerce rather than replacing it: every CW return is sti
 | Feature | nopCommerce | CW |
 |---|---|---|
 | **Switching returns on** — *Configuration › Settings › Order settings › Enable Returns System* | Shows the **Return Item(s)** button on eligible orders | Same switch; CW does not add its own |
-| **Which orders can be returned** — "only for completed orders" and "number of days available" | Hides the button for orders that are not Complete, or older than the set number of days (test store: completed only, 365 days) | Same rules |
+| **Which orders can be returned** — "only for completed orders" and "number of days available" | Hides the button for orders that are not Complete, or older than the set number of days (test store: completed only, 365 days) | Same settings, another rule. With "only for completed orders" **unticked**, an order in progress can be returned as soon as one parcel has been sent; Pending and cancelled orders never. The days count from the **last parcel sent** (a pickup: from its collection), not from the order date. nopCommerce's help text for that setting still speaks of the purchase date |
 | **Return request numbers** — number mask | `{ID}` by default | Same numbers everywhere (customer pages, e-mails, admin) |
 | **Statuses** — Pending, Received, Return authorized, Item(s) repaired, Item(s) refunded, Request rejected, Cancelled | Labels set by staff | Same list; CW gives three of them a meaning (§6.4) |
 | **Reasons and actions** — *Order settings › Return request reasons / actions* | The lists the customer chooses from | Same lists; CW adds per-store rules on top (§10.3) |
@@ -320,7 +320,7 @@ CW builds on top of nopCommerce rather than replacing it: every CW return is sti
 | | nopCommerce alone | With CW (Exchanges switched on) |
 |---|---|---|
 | **The customer's return form** | One page: quantities, reason, action, comment | A four-step wizard: items → reason → credit or exchange (with the replacement picked) → summary and confirm (§5) |
-| **What can be returned** | Units ordered and not already requested — shipped or not. A **rejected** request keeps its units | Only units that have **shipped** and are not already requested. The units of a **rejected** or cancelled request can be returned again (this also applies to nopCommerce's own form) |
+| **What can be returned** | Units ordered and not already requested — shipped or not. A **rejected** request keeps its units | Only units in parcels that have **left** (a packed parcel does not count) and are not already requested. An item that needs no shipping can be returned once the order is Complete. The units of a **rejected** or cancelled request can be returned again (this also applies to nopCommerce's own form) |
 | **Reasons and actions** | Any reason with any action | Only the reasons the store has switched on; the reason decides which actions are offered |
 | **Credit or exchange** | Not a concept | Chosen per item, within what the reason and action allow. Credit is offered only while store credit is switched on |
 | **Fees** | None | Repackaging, redelivery and one-off fees, shown to the customer before they confirm |
@@ -370,7 +370,8 @@ and a pair of shoes, all paid by his subsidy.
 ### 5.1 Starting a return
 
 On *My account › Orders*, the order page shows **Return Item(s)** when the order can be returned (returns are
-switched on, the order is *Complete*, it is within the allowed number of days, and something is left to return).
+switched on, something was sent and is left to return, and it is within the allowed number of days, counted from the
+last parcel). An order in progress shows it only when *Allow return requests only for completed orders* is unticked.
 
 ![Order page with the Return Item(s) button](images/returns/c-order-return-button.jpg)
 

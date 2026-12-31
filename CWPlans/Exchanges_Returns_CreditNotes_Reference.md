@@ -330,8 +330,10 @@ The rules/config + return-request-item data-access layer. Large surface; grouped
   (`GetReturnRequestAvailabilityAsync` — ordered less already requested, without non-returnable products and, unless
   allowed, downloads; `Services/Orders/ReturnRequestOverrideService` recounts what is requested without the
   **Rejected** and Cancelled requests, so a rejected return's units can be returned again — nop counts Rejected) less
-  the units not yet shipped, in one shipped-units query per order. The return page, the
-  wizard's server checks and `ReturnRequestSubmitFilter` all read it. `CountReturnedUnitsAsync` (one grouped query)
+  the units not yet **sent**, in one shipped-units query per order. A unit is sent when its parcel has a shipped date, or,
+  for a pickup, a delivery date (nop never marks a pickup parcel as shipped); a parcel only packed or ready for pickup
+  does not count. An item that needs no shipping counts as sent once the order is Complete. The return page, the
+  wizard's server checks, `ReturnRequestSubmitFilter` and the rule of when an order takes a return (§7) all read it. `CountReturnedUnitsAsync` (one grouped query)
   is still on the interface but has no caller.
 - **Store and customer scope** — `GetActiveReasonIdsAsync(storeId)` (the reasons with an active reason rule: the only
   ones the wizard offers or accepts) and `GetCustomerReturnRequestsByIdsAsync(customerId, ids)` (the customer's own
@@ -461,7 +463,23 @@ order-placement pipeline, specialised for "place an order that represents an app
 > validation redesign and the query-count reductions.
 
 Entry point is the standard nop "Return Item(s)" button on an order in *My Account ▸ Orders*, gated by
-`IOrderProcessingService.IsReturnRequestAllowedAsync`. The wizard is for the order's own signed-in customer; a
+`IOrderProcessingService.IsReturnRequestAllowedAsync`.
+
+**When an order takes a return** (4.1's rule, `OrderProcessingOverrideService.IsReturnRequestAllowedAsync` with
+`Helpers/OrderReturnPeriodHelper`; it replaces nop's rule and does not call it):
+
+- **Status:** Complete, or Processing once a parcel has been sent. Never Pending (an order held for approval included)
+  or Cancelled. nop's *Allow return requests only for completed orders* still limits it to Complete when ticked, and nop
+  installs it **ticked**. The payment status is not read.
+- **Days:** *Number of days that the return request is available*, counted from the last parcel sent (a pickup: from the
+  day it was collected). 0 = no limit. Each new parcel opens the days again for the whole order. An order that needs no
+  shipping counts from its order date, once Complete.
+- **Something left:** at least one unit in `GetReturnableQuantitiesAsync`, so the button never opens an empty page.
+
+The rule closes the order when the last unit is asked for, so *Confirm* posted again (Back, then *Confirm*) first looks
+for the requests the attempt registered and shows them; an item added to such a post is checked like any other.
+
+The wizard is for the order's own signed-in customer; a
 guest's withdrawal link (nop 5.00's withdrawal form) goes through nop's own form. With *Exchanges* on,
 `ReturnRequestSubmitFilter` keeps nop's own return post to that withdrawal path, and on every path refuses a quantity
 above what CW's return page offers. From there:
@@ -470,7 +488,7 @@ above what CW's return page offers. From there:
    factory) builds the initial "which items, how many" form. With *Exchanges* on, only the store's active return
    reasons are offered (`GetActiveReasonIdsAsync`); if there is none, the page shows a message instead of the form.
    With *Exchanges* off the page keeps nop's own lists. Each returnable item's *available quantity* is
-   `ExchangeService.GetReturnableQuantitiesAsync(order)` — nop's availability less the units **not yet shipped**,
+   `ExchangeService.GetReturnableQuantitiesAsync(order)` — nop's availability less the units **not yet sent**,
    one query per order (§6.2). The step also renders attribute-aware product thumbnails.
 2. **`ExchangesController.ReturnRequestGatherInfo`** (`[HttpPost, ActionName("Gather")]`) — customer
    picked quantities + reason/action; builds a `ReturnRequestGatherInfoModel` (one row per selected
@@ -865,6 +883,7 @@ Concrete, file-level findings from reviewing this area:
 ### 10.2 Dead / superseded code
 
 - `IExchangeService.CountReturnedUnitsAsync` has no caller (the wizard reads `GetReturnableQuantitiesAsync`).
+- `CreditNoteModel.AllowDelete` is never set and never read.
 
 ### 10.3 Duplicated "overlay unsaved admin edits" logic
 

@@ -965,7 +965,8 @@ public class ExchangeService : IExchangeService
     /// </summary>
     /// <remarks>
     /// nop's limit (the ordered quantity less what other return requests already ask for, without non-returnable
-    /// products and, unless allowed, downloads) less the units not shipped yet, for an item that needs shipping
+    /// products and, unless allowed, downloads) less the units not sent yet, for an item that needs shipping. A unit is
+    /// sent when its parcel is marked as shipped or, for a pickup order, as delivered.
     /// </remarks>
     /// <param name="order">Order</param>
     /// <returns>Order item id -> units the customer may return; an item that cannot be returned is left out</returns>
@@ -981,7 +982,8 @@ public class ExchangeService : IExchangeService
 
         var shippedQuery = from shipmentItem in _shipmentItemRepository.Table
                            join shipment in _shipmentRepository.Table on shipmentItem.ShipmentId equals shipment.Id
-                           where shipment.OrderId == order.Id
+                           //a parcel that is only packed, or waits to be collected, is not with the customer yet
+                           where shipment.OrderId == order.Id && (shipment.ShippedDateUtc != null || shipment.DeliveryDateUtc != null)
                            group shipmentItem.Quantity by shipmentItem.OrderItemId into grouped
                            select new { OrderItemId = grouped.Key, Quantity = grouped.Sum() };
         var shipped = await shippedQuery.ToDictionaryAsync(row => row.OrderItemId, row => row.Quantity);
@@ -993,11 +995,12 @@ public class ExchangeService : IExchangeService
         foreach (var returnable in availability.ReturnableOrderItems)
         {
             var orderItem = returnable.OrderItem;
-            //a product no longer found counts as one that needs shipping
-            var notShipped = shipEnabled.GetValueOrDefault(orderItem.ProductId, true)
+            //a product no longer found counts as one that needs shipping; one that needs none has no parcel, so it is
+            //handed over when the order is complete
+            var notSent = shipEnabled.GetValueOrDefault(orderItem.ProductId, true)
                 ? Math.Max(orderItem.Quantity - shipped.GetValueOrDefault(orderItem.Id), 0)
-                : 0;
-            var quantity = returnable.AvailableQuantityForReturn - notShipped;
+                : order.OrderStatus == OrderStatus.Complete ? 0 : orderItem.Quantity;
+            var quantity = returnable.AvailableQuantityForReturn - notSent;
 
             if (quantity > 0)
                 result[orderItem.Id] = quantity;

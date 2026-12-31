@@ -1960,6 +1960,35 @@ public class OrderProcessingOverrideService : OrderProcessingService, IOrderProc
         }
     }
 
+    /// <summary>
+    /// Whether the customer can ask for a return of the order
+    /// </summary>
+    /// <remarks>
+    /// Replaces nop's rule, which takes any status when the store does not limit returns to completed orders, and counts
+    /// the days from the order date. Here an order can take a return once items have been sent, the days count from the
+    /// last parcel sent, and there must be a unit the return page would offer.
+    /// </remarks>
+    /// <param name="order">Order</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains true when a return can be asked for
+    /// </returns>
+    public override async Task<bool> IsReturnRequestAllowedAsync(Order order)
+    {
+        if (!_returnRequestSettings.ReturnRequestsEnabled || order == null || order.Deleted)
+            return false;
+
+        if (!OrderReturnPeriodHelper.IsStatusAllowed(order, _returnRequestSettings.ReturnRequestsForCompletedOrdersOnly))
+            return false;
+
+        var periodStartUtc = OrderReturnPeriodHelper.GetPeriodStartUtc(order, await _shipmentService.GetShipmentsByOrderIdAsync(order.Id));
+        if (periodStartUtc == null
+            || !OrderReturnPeriodHelper.IsWithinPeriod(periodStartUtc.Value, _returnRequestSettings.NumberOfDaysReturnRequestAvailable, DateTime.UtcNow))
+            return false;
+
+        return (await _exchangeService.GetReturnableQuantitiesAsync(order)).Any();
+    }
+
     #endregion
 
     #region Methods

@@ -187,6 +187,27 @@ public class ExchangesController : BasePublicController
     }
 
     /// <summary>
+    /// The return requests an attempt has already registered
+    /// </summary>
+    /// <param name="submission">The parsed post</param>
+    /// <param name="returnRequestGroupId">The identifier of the attempt</param>
+    /// <returns>The return request ids; empty unless every item posted is registered, so an item added to the post is checked</returns>
+    protected virtual IList<int> GetRegisteredReturnRequestIds(ReturnWizardSubmission submission, Guid returnRequestGroupId)
+    {
+        var ids = new List<int>();
+
+        foreach (var line in submission.Lines.Where(line => line.Quantity > 0))
+        {
+            if (!_exchangeService.IsReturnRequestAlreadyPerformed(line.OrderItemId, returnRequestGroupId, out var returnRequestId))
+                return [];
+
+            ids.Add(returnRequestId);
+        }
+
+        return ids;
+    }
+
+    /// <summary>
     /// Redisplays the gather step with validation messages, keeping the customer's selections intact.
     /// A redirect would discard them and strand the customer at the start of the flow.
     /// </summary>
@@ -380,11 +401,19 @@ public class ExchangesController : BasePublicController
         if (model.GatheredInfo == null)
             return RedirectToRoute(NopRouteNames.General.HOMEPAGE);
 
+        var submission = ReturnWizardSubmission.FromGatherForm(form);
+
         var order = await GetReturnableOrderAsync(model.GatheredInfo.OrderId);
         if (order == null)
-            return Challenge();
+        {
+            //the page posted again (a double click) after its requests took the last units the order could return
+            var registeredIds = GetRegisteredReturnRequestIds(submission, model.GatheredInfo.ReturnRequestGroupId);
+            if (registeredIds.Count == 0)
+                return Challenge();
 
-        var submission = ReturnWizardSubmission.FromGatherForm(form);
+            return RedirectToAction("CustomerReturnRequests", "ReturnRequest", new { returnRequests = string.Join(",", registeredIds) });
+        }
+
         var validation = await _wizardValidator.ValidateAsync(submission);
 
         // Reaching Confirm with an invalid post means stale or tampered state rather than a mistake,
@@ -407,10 +436,7 @@ public class ExchangesController : BasePublicController
             async () =>
             {
                 //an attempt already registered (the page posted again) gives back its requests; registration skips them
-                var alreadyRegistered = submission.Lines.Where(line => line.Quantity > 0)
-                    .Any(line => _exchangeService.IsReturnRequestAlreadyPerformed(line.OrderItemId, gatheredInfo.ReturnRequestGroupId, out _));
-
-                if (!alreadyRegistered)
+                if (GetRegisteredReturnRequestIds(submission, gatheredInfo.ReturnRequestGroupId).Count == 0)
                 {
                     errors = await _returnSubmissionLogic.CheckSubmissionAsync(order,
                         gatheredInfo.ReturnRequestReasonId, gatheredInfo.ReturnRequestActionId, submission);

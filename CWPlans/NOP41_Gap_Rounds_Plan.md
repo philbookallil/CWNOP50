@@ -76,7 +76,7 @@ Round 2 is ready to commit (Eduardo). Next: Round 3, with Open Item 4.19 (deleti
 The manager has not answered `Manager_Questions_4.1_Gaps.md`. **From 2026-11-12, when an item needs one of those
 questions, Claude asks Eduardo that question when the item is taken up**; he answers it himself where he can, or sends
 that single question to the manager again. Each answer goes onto the gap list item (and Open Items) before the work.
-The ones rated High or blocking: D3 / Q8 (returns on part-shipped orders, OI 2.1.3), D2 / Q10 (cross-store completion,
+The ones rated High or blocking: ~~D3 / Q8 (returns on part-shipped orders, OI 2.1.3)~~ done 2026-12-30, D2 / Q10 (cross-store completion,
 OI 2.1.2), C1 / Q1 (order per packname / per branch), ~~C3 / Q3 (order authorisation, OI 2.2.1)~~ done 2026-11-24, A1 / Q14 (the store
 settings page).
 

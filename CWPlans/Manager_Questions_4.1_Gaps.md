@@ -166,15 +166,15 @@ added.
 
 ### Q8. Returns on orders that are only partly shipped
 
-**Decided 2026-12-30 (Eduardo): the 4.1 rule.** A return is allowed once items have shipped, and the days count from the last shipment.
+**Decided 2026-12-30 (Eduardo): the 4.1 rule.** A return is allowed once items have shipped, and the days count from the last shipment. **Built the same day**; nop's switch *Allow return requests only for completed orders* must be unticked in the store.
 
 **What 4.1 did.** A customer could start a return on an order **still in progress** as long as some of its items had
 already been shipped (common when an order for many people is sent in several parcels). Only shipped items could be
 returned, and the days allowed for a return counted from **the last shipment**.
 
-**What 5.00 does today.** It uses the standard nopCommerce rule: a return is allowed only on a **completed** order (or on
-any order, if that switch is turned off), and the days are counted from the **date the order was placed**. CW already
-lets the customer return only items that were shipped.
+**What 5.00 did before.** It used the standard nopCommerce rule: a return was allowed only on a **completed** order (or on
+any order, if that switch is turned off), and the days were counted from the **date the order was placed**. CW already
+let the customer return only items that were shipped.
 
 **The question.**
 

@@ -38,6 +38,7 @@ public class ExchangesControllerSubmissionTests
     private Mock<IExchangesLogic> _exchangesLogic = null!;
     private Mock<IExchangeService> _exchangeService = null!;
     private Mock<IReturnRequestService> _returnRequestService = null!;
+    private Mock<IOrderProcessingService> _orderProcessingService = null!;
     private Mock<IExchangesModelFactory> _exchangesModelFactory = null!;
 
     [SetUp]
@@ -49,8 +50,8 @@ public class ExchangesControllerSubmissionTests
         var workContext = new Mock<IWorkContext>();
         workContext.Setup(context => context.GetCurrentCustomerAsync()).ReturnsAsync(new Customer { Id = 5 });
 
-        var orderProcessingService = new Mock<IOrderProcessingService>();
-        orderProcessingService.Setup(service => service.IsReturnRequestAllowedAsync(It.IsAny<Order>())).ReturnsAsync(true);
+        _orderProcessingService = new Mock<IOrderProcessingService>();
+        _orderProcessingService.Setup(service => service.IsReturnRequestAllowedAsync(It.IsAny<Order>())).ReturnsAsync(true);
 
         var validator = new Mock<IValidator<ReturnWizardSubmission>>();
         validator.Setup(v => v.ValidateAsync(It.IsAny<ReturnWizardSubmission>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ValidationResult());
@@ -86,7 +87,7 @@ public class ExchangesControllerSubmissionTests
         _controller = TestObject.Create<ExchangesController>();
         TestObject.Set(_controller, "_orderService", orderService.Object);
         TestObject.Set(_controller, "_workContext", workContext.Object);
-        TestObject.Set(_controller, "_orderProcessingService", orderProcessingService.Object);
+        TestObject.Set(_controller, "_orderProcessingService", _orderProcessingService.Object);
         TestObject.Set(_controller, "_wizardValidator", validator.Object);
         TestObject.Set(_controller, "_returnSubmissionLogic", _submissionLogic.Object);
         TestObject.Set(_controller, "_exchangesModelFactory", _exchangesModelFactory.Object);
@@ -110,6 +111,12 @@ public class ExchangesControllerSubmissionTests
     private void TheChecksRefuse() =>
         _submissionLogic.Setup(logic => logic.CheckSubmissionAsync(It.IsAny<Order>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<ReturnWizardSubmission>()))
             .ReturnsAsync(new List<string> { "too many" });
+
+    private void TheOrderTakesNoMoreReturns() =>
+        _orderProcessingService.Setup(service => service.IsReturnRequestAllowedAsync(It.IsAny<Order>())).ReturnsAsync(false);
+
+    private void NothingIsRegistered() =>
+        _submissionLogic.Verify(logic => logic.RegisterReturnRequestDataAsync(It.IsAny<ReturnRequestGatherInfoModel>(), It.IsAny<ExchangeReturnMode>(), It.IsAny<List<int>>()), Times.Never);
 
     [Test]
     public async Task The_first_step_refused_by_the_checks_shows_the_return_page_again_and_opens_no_case()
@@ -202,6 +209,46 @@ public class ExchangesControllerSubmissionTests
         var result = await _controller.ConfirmReturnRequestSummary(new ReturnRequestSummaryModel { GatheredInfo = new ReturnRequestGatherInfoModel { OrderId = 10 } }, ExchangeForm());
 
         result.Should().BeOfType<RedirectToActionResult>().Which.RouteValues!["returnRequests"].Should().Be("41");
+    }
+
+    [Test]
+    public async Task A_confirmation_posted_again_after_it_took_the_last_units_gives_its_requests_back()
+    {
+        TheOrderTakesNoMoreReturns();
+        var registeredId = 41;
+        _exchangeService.Setup(service => service.IsReturnRequestAlreadyPerformed(100, It.IsAny<Guid>(), out registeredId)).Returns(true);
+
+        var result = await _controller.ConfirmReturnRequestSummary(new ReturnRequestSummaryModel { GatheredInfo = new ReturnRequestGatherInfoModel { OrderId = 10 } }, ExchangeForm());
+
+        var redirect = result.Should().BeOfType<RedirectToActionResult>().Subject;
+        redirect.ActionName.Should().Be("CustomerReturnRequests");
+        redirect.RouteValues!["returnRequests"].Should().Be("41");
+        NothingIsRegistered();
+    }
+
+    [Test]
+    public async Task A_first_confirmation_of_an_order_that_takes_no_returns_is_refused()
+    {
+        TheOrderTakesNoMoreReturns();
+
+        var result = await _controller.ConfirmReturnRequestSummary(new ReturnRequestSummaryModel { GatheredInfo = new ReturnRequestGatherInfoModel { OrderId = 10 } }, ExchangeForm());
+
+        result.Should().BeOfType<ChallengeResult>();
+        NothingIsRegistered();
+    }
+
+    [Test]
+    public async Task An_item_added_to_a_confirmation_posted_again_is_checked()
+    {
+        //item 100 is registered, item 101 was added to the post
+        TheChecksRefuse();
+        var registeredId = 41;
+        _exchangeService.Setup(service => service.IsReturnRequestAlreadyPerformed(100, It.IsAny<Guid>(), out registeredId)).Returns(true);
+
+        await _controller.ConfirmReturnRequestSummary(new ReturnRequestSummaryModel { GatheredInfo = new ReturnRequestGatherInfoModel { OrderId = 10 } },
+            Form(("exchange_mode", ((int)ExchangeReturnMode.CreditNote).ToString()), ("returned_item_qty_100", "1"), ("returned_item_qty_101", "9")));
+
+        NothingIsRegistered();
     }
 
     [Test]
