@@ -578,8 +578,8 @@ published" with a packname limited to allocated products selected).
 | Replacement line of a closed packname | Not in the order, so not checked |
 
 Tests: `Tests/CW.Tests/Core/Services/Orders/PackNamePlacementCartTests.cs`. Dev-site run 2026-11-24: orders 5036–5038
-(`Deprecated/Open_Item_4.23_Ordered_Lines.md`). Still reading the whole cart: nop's checks across lines and the checkout's
-refreshes (`Subsidy_PackName_Open_Items.md` 4.24, 4.25).
+(`Deprecated/Open_Item_4.23_Ordered_Lines.md`). The checkout's refreshes (payment methods, payment method, checkout attributes) read the packname
+lines since 2026-12-30. Still reading the whole cart: nop's checks across lines (`Subsidy_PackName_Open_Items.md` 4.24).
 
 ### 9.0b An order without a packname in a store linked to Odoo goes to the customer's branch (2026-12-22)
 

@@ -47,9 +47,15 @@ public partial record PackNameSubsidyProductGroupModel : BaseNopEntityModel
     public int DisplayOrder { get; set; }
 
     /// <summary>
-    /// Whether a topup can be made now: in the period, before it opens and between two periods of an annual subsidy
+    /// Whether a topup can be made now: the subsidy and the assignment are active, and the moment is in the period, before
+    /// it opens or between two periods of an annual subsidy
     /// </summary>
     public bool TopupOpen { get; set; }
+
+    /// <summary>
+    /// Whether no topup can be made because the subsidy or the assignment is switched off
+    /// </summary>
+    public bool TopupInactive { get; set; }
 
     #endregion
 }

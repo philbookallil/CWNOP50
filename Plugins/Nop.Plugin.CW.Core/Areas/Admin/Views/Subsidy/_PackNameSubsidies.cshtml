@@ -59,7 +59,7 @@ else
                                 }
                                 else
                                 {
-                                    <span class="text-muted" title="@T("Plugins.CW.Core.Admin.Subsidies.Subsidy.Topup.PeriodClosed")">@T("Plugins.CW.Core.Admin.PackName.Subsidies.Subsidy.Topup.Closed")</span>
+                                    <span class="text-muted" title="@(subsidy.TopupInactive ? T("Plugins.CW.Core.Admin.Subsidies.Subsidy.Topup.Inactive") : T("Plugins.CW.Core.Admin.Subsidies.Subsidy.Topup.PeriodClosed"))">@T("Plugins.CW.Core.Admin.PackName.Subsidies.Subsidy.Topup.Closed")</span>
                                 }
                             </div>
                         </div>

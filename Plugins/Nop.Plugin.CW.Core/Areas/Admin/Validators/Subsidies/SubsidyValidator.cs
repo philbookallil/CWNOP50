@@ -7,9 +7,21 @@ namespace Nop.Plugin.CW.Core.Areas.Admin.Validators.Subsidies;
 
 public partial class SubsidyValidator : BaseNopValidator<SubsidyModel>
 {
+    /// <summary>
+    /// The longest name a subsidy or a product group stores
+    /// </summary>
+    public const int MaximumNameLength = 100;
+
+    /// <summary>
+    /// The longest description a subsidy or a product group stores
+    /// </summary>
+    public const int MaximumDescriptionLength = 255;
+
     public SubsidyValidator(ILocalizationService localizationService)
     {
         RuleFor(x => x.Name).NotEmpty().WithMessageAwait(localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Subsidies.Subsidy.Field.Name.Required"));
+        RuleFor(x => x.Name).MaximumLength(MaximumNameLength);
+        RuleFor(x => x.Description).MaximumLength(MaximumDescriptionLength);
 
         RuleFor(x => x.DurationStart).Must((x, context) =>
         {

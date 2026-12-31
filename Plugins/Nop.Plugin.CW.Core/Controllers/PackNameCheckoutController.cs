@@ -906,7 +906,8 @@ public class PackNameCheckoutController : BasePublicController
         var customer = await _workContext.GetCurrentCustomerAsync();
         var store = await _storeContext.GetCurrentStoreAsync();
 
-        var cart = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.ShoppingCart, store.Id);
+        var packNameCart = await _shoppingCartService.GetPackNameShoppingCartItemsAsync(customer, 0, store.Id);
+        var cart = packNameCart.Cast<ShoppingCartItem>().ToList();
 
         //Check whether payment workflow is required
         var isPaymentWorkflowRequired = await _orderProcessingService.IsPaymentWorkflowRequiredAsync(cart, false);
@@ -949,7 +950,8 @@ public class PackNameCheckoutController : BasePublicController
             var customer = await _workContext.GetCurrentCustomerAsync();
             var store = await _storeContext.GetCurrentStoreAsync();
 
-            var cart = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.ShoppingCart, store.Id);
+            var packNameCart = await _shoppingCartService.GetPackNameShoppingCartItemsAsync(customer, 0, store.Id);
+            var cart = packNameCart.Cast<ShoppingCartItem>().ToList();
 
             if (!cart.Any())
                 throw new Exception("Your cart is empty");
@@ -1046,7 +1048,8 @@ public class PackNameCheckoutController : BasePublicController
     {
         var customer = await _workContext.GetCurrentCustomerAsync();
         var store = await _storeContext.GetCurrentStoreAsync();
-        var cart = await _shoppingCartService.GetShoppingCartAsync(customer, ShoppingCartType.ShoppingCart, store.Id);
+        var packNameCart = await _shoppingCartService.GetPackNameShoppingCartItemsAsync(customer, 0, store.Id);
+        var cart = packNameCart.Cast<ShoppingCartItem>().ToList();
 
         //save selected attributes
         await ParseAndSaveCheckoutAttributesAsync(cart, form);

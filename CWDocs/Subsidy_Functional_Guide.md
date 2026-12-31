@@ -113,7 +113,8 @@ an administrator).
   negative; to reduce someone's subsidy, use a variation. A top-up can also be made **before a period starts**: it then
   counts for that period (for a yearly subsidy, a top-up made between two periods counts for the next one), and it is
   shown on the person's subsidy straight away. Top-ups do not carry over from one period to the next. Only after a
-  one-off subsidy has ended can no more top-ups be made.
+  one-off subsidy has ended can no more top-ups be made. A subsidy that is switched off takes no top-ups
+  in the admin area or on the shop: to prepare a coming season, keep it active with its future dates.
 - A **variation** gives one person a **different general amount** and/or **different dates** from everyone else
   ("part-time: $400 instead of $500"). Variations are offered only when the store allows packnames to have their own
   value or their own dates (§11). A variation can also be set when a person is added by Excel import (credit and date

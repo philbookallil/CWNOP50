@@ -66,6 +66,32 @@ public class SubsidyController : BaseAdminController
 
     #endregion
 
+    #region Utilities
+
+    /// <summary>
+    /// Adds the reason to the model state when an assignment cannot be topped up now
+    /// </summary>
+    /// <param name="subsidyPackNameId">Subsidy - packname mapping identifier</param>
+    /// <param name="subsidy">The assignment's subsidy</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    protected virtual async Task CheckTopupAllowedAsync(int subsidyPackNameId, Subsidy subsidy)
+    {
+        var subsidyPackName = await _subsidyService.GetSubsidyPackNameByIdAsync(subsidyPackNameId);
+
+        if (!subsidy.Active || subsidyPackName?.Active != true)
+        {
+            ModelState.AddModelError(string.Empty, await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Subsidies.Subsidy.Topup.Inactive"));
+            return;
+        }
+
+        //A top-up outside the assignment's window would be stored and never counted: the credit
+        //views only sum top-ups dated inside the period they report on.
+        if (!await _subsidyService.IsTopupPeriodOpenAsync(subsidyPackNameId, subsidy))
+            ModelState.AddModelError(string.Empty, await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Subsidies.Subsidy.Topup.PeriodClosed"));
+    }
+
+    #endregion
+
     #region Methods
 
     #region Product Groups
@@ -139,6 +165,10 @@ public class SubsidyController : BaseAdminController
                 //The entity's store wins; a mismatch is refused, not reconciled.
                 if (productGroup.StoreId != model.StoreId)
                     return new ForbidResult();
+
+                //deleted while the form was open, in another tab or by another administrator
+                if (productGroup.Deleted)
+                    return Json(new { success = false, message = await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.ProductGroups.ProductGroup.Deleted") });
 
                 productGroup = model.ToEntity(productGroup);
 
@@ -379,6 +409,10 @@ public class SubsidyController : BaseAdminController
                 //A.
                 if (subsidy.StoreId != model.StoreId)
                     return new ForbidResult();
+
+                //deleted while the form was open, in another tab or by another administrator
+                if (subsidy.Deleted)
+                    return Json(new { success = false, message = await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Subsidies.Subsidy.Deleted") });
 
                 subsidy = model.ToEntity(subsidy);
 
@@ -857,10 +891,7 @@ public class SubsidyController : BaseAdminController
 
         var subsidy = await _subsidyService.GetSubsidyBySubsidyPackNameIdAsync(model.SubsidyPackNameId) ?? throw new ArgumentException("Subsidy not found");
 
-        //A top-up outside the assignment's window would be stored and never counted: the credit
-        //views only sum top-ups dated inside the period they report on.
-        if (!await _subsidyService.IsTopupPeriodOpenAsync(model.SubsidyPackNameId, subsidy))
-            ModelState.AddModelError(string.Empty, await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Subsidies.Subsidy.Topup.PeriodClosed"));
+        await CheckTopupAllowedAsync(model.SubsidyPackNameId, subsidy);
 
         if (ModelState.IsValid)
         {
@@ -926,9 +957,7 @@ public class SubsidyController : BaseAdminController
         if (!allocated.Any(spg => spg.ProductGroupId == model.ProductGroupId))
             return new ForbidResult();
 
-        //Same window rule as the subsidy top-up above.
-        if (!await _subsidyService.IsTopupPeriodOpenAsync(model.SubsidyPackNameId, subsidy))
-            ModelState.AddModelError(string.Empty, await _localizationService.GetResourceAsync("Plugins.CW.Core.Admin.Subsidies.Subsidy.Topup.PeriodClosed"));
+        await CheckTopupAllowedAsync(model.SubsidyPackNameId, subsidy);
 
         if (ModelState.IsValid)
         {

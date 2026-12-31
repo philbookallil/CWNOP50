@@ -19,6 +19,9 @@ no guest was deleted. On `testnop50`: packname 24 → customer 11, 288 errors fr
 A second gap on the same path: the handler looked the packname up among packnames that are **not deleted**. A deleted
 packname keeps its row and its `CustomerId`, so it would have blocked the task too.
 
+The branch caches had the same gap: the staff count and the customer's branch stayed cached after a permanent delete until
+2026-12-30, when `CustomerCacheEventConsumer` started to answer both events.
+
 ## 2. What changed
 
 - `Services/PackNames/PackNameCustomerDeletedEventConsumer` (new) answers both events. It clears `CustomerId` and `Manager`

@@ -364,6 +364,9 @@ public class OrderTotalCalculationOverrideService : OrderTotalCalculationService
         var store = await _storeContext.GetCurrentStoreAsync();
         var packNameCart = await _shoppingCartService.GetPackNameShoppingCartItemsAsync(customer, 0, store.Id);
 
+        //the whole discount, also when a payment method's fee asks for the total while the tax is worked out
+        using var wholeDiscount = SubTotalDiscountLimitScope.Begin(null);
+
         var (discountInclTax, discountExclTax, appliedDiscounts, _, _, _, _, _) = await GetShoppingCartSubTotalsAsync(packNameCart.Cast<ShoppingCartItem>().ToList());
 
         var (appliedInclTax, appliedExclTax) = OrderSettlementHelper.LimitDiscount(discountInclTax, discountExclTax, balanceDue);
@@ -599,7 +602,57 @@ public class OrderTotalCalculationOverrideService : OrderTotalCalculationService
         if (await IsReplacementOnlyCartAsync(cart))
             return true;
 
+        //free shipping over an amount is decided on the subtotal after the whole discount, also while the tax is worked
+        //out: the shipping that is taxed is the shipping that is charged
+        using var wholeDiscount = SubTotalDiscountLimitScope.Begin(null);
+
         return await base.IsFreeShippingAsync(cart, subTotal);
+    }
+
+    /// <summary>
+    /// Gets tax
+    /// </summary>
+    /// <remarks>
+    /// The tax of a packname cart is worked out with the subtotal discount the order gives. nop's subtotal takes the whole
+    /// discount off, and where subsidy left less than that to pay, its tax is lower than the tax of what is charged.
+    /// </remarks>
+    /// <param name="cart">Shopping cart</param>
+    /// <param name="usePaymentMethodAdditionalFee">A value indicating whether we should use payment method additional fee when calculating tax</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the tax total, Tax rates
+    /// </returns>
+    public override async Task<(decimal taxTotal, SortedDictionary<decimal, decimal> taxRates)> GetTaxTotalAsync(IList<ShoppingCartItem> cart, bool usePaymentMethodAdditionalFee = true)
+    {
+        ArgumentNullException.ThrowIfNull(cart);
+
+        if (!await IsPackNameCartAsync(cart))
+            return await base.GetTaxTotalAsync(cart, usePaymentMethodAdditionalFee);
+
+        var (_, givenExclTax, _) = await GetAppliedSubTotalDiscountAsync(cart);
+        var (wholeExclTax, _, _, _, _) = await GetShoppingCartSubTotalAsync(cart, false);
+
+        //both figures are rounded, and nop reduces the tax by the unrounded discount: a limit is set only where the order
+        //gives less, so that any other tax stays as nop works it out, to the cent
+        using var discountGiven = SubTotalDiscountLimitScope.Begin(givenExclTax < wholeExclTax ? givenExclTax : null);
+
+        return await base.GetTaxTotalAsync(cart, usePaymentMethodAdditionalFee);
+    }
+
+    /// <summary>
+    /// Gets an order discount (applied to order subtotal)
+    /// </summary>
+    /// <param name="customer">Customer</param>
+    /// <param name="orderSubTotal">Order subtotal</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the order discount, limited while the tax of a packname cart is worked out. Applied discounts
+    /// </returns>
+    protected override async Task<(decimal orderDiscount, List<Discount> appliedDiscounts)> GetOrderSubtotalDiscountAsync(Customer customer, decimal orderSubTotal)
+    {
+        var (orderDiscount, appliedDiscounts) = await base.GetOrderSubtotalDiscountAsync(customer, orderSubTotal);
+
+        return (Math.Min(orderDiscount, SubTotalDiscountLimitScope.Current ?? orderDiscount), appliedDiscounts);
     }
 
     #endregion

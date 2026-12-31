@@ -239,7 +239,8 @@ functional guide (§2.8) tells administrators to keep the first season's year, o
 
 The screens follow the window, not the ordering period: `SubsidyPackNameDTO.TopupOpen` (filled by
 `SubsidyReportingService.CompleteTopupFiguresAsync`) shows the admin panel's *Change* and the product-group grid's
-*Edit* (both read "closed" only after a non-annual period has ended), and the storefront *Manage Topup* dialog lists
+*Edit* (both read "closed" only after a non-annual period has ended, or while the subsidy or the assignment is
+switched off, which `CheckTopupAllowedAsync` also refuses at the save), and the storefront *Manage Topup* dialog lists
 every active assignment whose window is open (`SubsidyCatalogModelFactory.PreparePackNameTopupModelAsync`).
 
 **Top-ups made ahead are shown before the period opens.** Out of period the credit views have no row for the
@@ -787,12 +788,18 @@ above the exchange-fee rows. Resources: `Plugins.CW.Core.Order.*`, `Plugins.CW.C
 **Reconciliation.** On every surface: settleable − subsidy − store credit − subtotal discount + fee − order discount −
 gift cards − reward points + exchange fees = payable, exactly, unless a discount was clamped.
 
+**GST follows the discount given** (2026-12-30). nop works the tax out with the whole subtotal discount. Where subsidy or
+store credit leaves less than that to pay, `GetTaxTotalAsync` opens `SubTotalDiscountLimitScope` with the discount the
+order gives, and `GetOrderSubtotalDiscountAsync` returns no more than that while nop works out the tax. The limit is
+shared by the scope because the checkout and the tax provider hold two different service objects. It is lifted for free
+shipping over an amount and for the calculation of the discount itself, and it is set only when the discount really was
+limited, so that every other order keeps nop's tax to the cent. Goods 110 with a 50 % discount and 80 of subsidy: 30 of
+the 55 is given and the GST is 7.27. Orders placed before keep the GST they were stored with.
+
 **Known limits, accepted.**
 - *Plain carts keep nop's order:* a cart with no packname settles nop's own total (after discounts and gift cards),
   so its credit notes apply after the customer's discounts; on such an order "Total before subsidy and credit" is
   nop's total before credit notes, not goods + shipping.
-- *Tax when the subtotal discount is limited:* `OrderTax` stays as nop computed it on the full discount, so it is
-  slightly low in that case; every document shows the same stored figure.
 - *Excl-tax display with a subtotal discount:* the tax row is the tax charged on the discounted goods while the
   settleable amount is the incl-tax full price, so in that display mode the rows are off by the tax on the discount.
 - *A 3-decimal unit price* is rounded by nop before it reaches settlement.
@@ -1196,8 +1203,8 @@ Every money and quantity input is validated: subsidy credit and allocation / var
 (`SubsidyTopupValidator.MaximumTopupCredit`), a top-up `> 0` and `≤` the same ceiling, a product-group top-up with at
 least one of quantity / credit `> 0` and neither negative; a variation has both dates or neither, end after start. Allocation quantity and product-group top-up quantity are
 `0 … 100,000` (`ProductGroupTopupValidator.MaximumTopupQuantity`), an allocation's display order `≥ 0`; a subsidy's start
-and end are both required, end after start. Every top-up and variation needs a reason. Names and colours have no
-length rule (Open Items 4.22). The
+and end are both required, end after start. Every top-up and variation needs a reason. A name has at most 100 characters, a
+description 255 and a colour 7. A subsidy or product group that was deleted while its form was open is not saved. The
 Excel import reuses the same ceiling. An overflow or a negative is a validation message, never a 500.
 
 On the subsidy grid, *$Value* (`TotalCredit`) is the **allocation** (`Credit` × assigned packnames), not the sum of in-period

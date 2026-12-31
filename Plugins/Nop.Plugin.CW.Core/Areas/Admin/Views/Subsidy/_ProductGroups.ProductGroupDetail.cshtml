@@ -125,6 +125,7 @@
                             </div>
                             <div class="col-md-3 colour-field product-group-colour-value">
                                 <nop-editor asp-for="Colour" html-attributes="@(new { id = "pg-colour-field" })" />
+                                <span asp-validation-for="Colour"></span>
                                 <div id="pg-color-picker"></div>
                             </div>
                         </div>

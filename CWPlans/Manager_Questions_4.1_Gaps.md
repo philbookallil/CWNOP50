@@ -166,6 +166,8 @@ added.
 
 ### Q8. Returns on orders that are only partly shipped
 
+**Decided 2026-12-30 (Eduardo): the 4.1 rule.** A return is allowed once items have shipped, and the days count from the last shipment.
+
 **What 4.1 did.** A customer could start a return on an order **still in progress** as long as some of its items had
 already been shipped (common when an order for many people is sent in several parcels). Only shipped items could be
 returned, and the days allowed for a return counted from **the last shipment**.
@@ -203,6 +205,8 @@ shirt itself is covered by their subsidy. On stores with free delivery nothing c
 **If you have no strong view:** (c), with (a) as the default because it is what customers had in 4.1.
 
 ### Q10. Finishing an exchange for a customer of another store
+
+**Decided 2026-12-30 (Eduardo): build it**, as 4.1 had it.
 
 Sometimes an approved exchange still needs the customer to pay (fees or a price difference). Sales Support can finish
 it for the customer by signing in as them ("impersonation").

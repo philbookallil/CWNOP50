@@ -214,8 +214,8 @@ public class SubsidyModelFactory : ISubsidyModelFactory
     /// <remarks>
     /// Every live assignment is listed, in period or not: an admin sets a season up before it opens and
     /// reviews it after it closes. Outside its period an assignment has no usage, its topups are the ones made
-    /// for the coming period, and the view offers the topup buttons while a topup can still be made (only a
-    /// non-annual period that has ended closes them).
+    /// for the coming period, and the view offers the topup buttons while a topup can still be made (a non-annual
+    /// period that has ended closes them, and so does a subsidy or an assignment that is switched off).
     /// </remarks>
     protected virtual async Task<PackNameSubsidiesModel> PreparePackNameSubsidiesModelAsync(PackNameSubsidiesModel model, int packNameId)
     {
@@ -273,7 +273,9 @@ public class SubsidyModelFactory : ISubsidyModelFactory
                     ? FormatUsedPercent(totalCredit, usedCredit, totalQuantity, usedQuantity)
                     : FormatUsedPercent(0, 0, 0, 0),
                 InOrderingPeriod = packNameSubsidy.InOrderingPeriod,
-                TopupOpen = packNameSubsidy.TopupOpen,
+                //the same test the topup save applies, so the panel never offers a topup the popup refuses
+                TopupInactive = !packNameSubsidy.Active || !packNameSubsidy.AssignmentActive,
+                TopupOpen = packNameSubsidy.TopupOpen && packNameSubsidy.Active && packNameSubsidy.AssignmentActive,
                 PackNameSubsidyProductGroupSearchModel = new PackNameSubsidyProductGroupSearchModel { SubsidyPackNameId = packNameSubsidy.Id }
             };
 
@@ -1085,7 +1087,8 @@ public class SubsidyModelFactory : ISubsidyModelFactory
 
         //the same test the topup save applies, so the grid never offers a topup the popup refuses
         var subsidy = await _subsidyService.GetSubsidyByIdAsync(subsidyPackName.SubsidyId);
-        var topupOpen = subsidy != null && await _subsidyService.IsTopupPeriodOpenAsync(subsidyPackName.Id, subsidy);
+        var topupInactive = subsidy?.Active != true || !subsidyPackName.Active;
+        var topupOpen = !topupInactive && await _subsidyService.IsTopupPeriodOpenAsync(subsidyPackName.Id, subsidy);
 
         //prepare grid model
         var model = new PackNameSubsidyProductGroupListModel().PrepareToGrid(searchModel, productGroups, () =>
@@ -1110,6 +1113,7 @@ public class SubsidyModelFactory : ISubsidyModelFactory
                     Colour = productGroup.Colour,
                     DisplayOrder = productGroup.DisplayOrder,
                     TopupOpen = topupOpen,
+                    TopupInactive = topupInactive,
                 };
 
                 return productGroupModel;
