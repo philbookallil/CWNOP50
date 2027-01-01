@@ -147,24 +147,22 @@ public class PackNameProvisioningService : IPackNameProvisioningService
     }
 
     /// <summary>
-    /// Gives a customer who has no address of their own a copy of their branch's address as their billing and shipping
-    /// address. The packname checkout bills the ordering customer's own addresses, so an account without one cannot
-    /// place an order. The copy is the account's own row (nop's address pages delete an account's address outright) and
-    /// carries the customer's name and e-mail, with the branch's name as the company when the store shows one
+    /// Adds a copy of the branch's address to the customer's addresses. The copy is the account's own row (nop's address
+    /// pages delete an account's address outright) and carries the customer's name and e-mail, with the branch's name as
+    /// the company when the store shows one
     /// </summary>
     /// <param name="customer">The customer</param>
     /// <param name="branch">The customer's branch</param>
-    /// <returns>A task that represents the asynchronous operation</returns>
-    protected virtual async Task SetCustomerAddressFromBranchAsync(Customer customer, Branch branch)
+    /// <returns>
+    /// A task that represents the asynchronous operation
+    /// The task result contains the copy, or null when neither the branch nor a parent of it has an address
+    /// </returns>
+    protected virtual async Task<Address> InsertBranchAddressCopyAsync(Customer customer, Branch branch)
     {
-        //an address typed on the registration form, or added by an admin, is the customer's own and stays theirs
-        if ((await _customerService.GetAddressesByCustomerIdAsync(customer.Id)).Any())
-            return;
-
         var branchAddress = await _branchService.GetNearestDefaultShipAddressAsync(branch);
 
         if (branchAddress == null)
-            return;
+            return null;
 
         var address = _addressService.CloneAddress(branchAddress);
         address.FirstName = customer.FirstName;
@@ -179,6 +177,28 @@ public class PackNameProvisioningService : IPackNameProvisioningService
 
         await _addressService.InsertAddressAsync(address);
         await _customerService.InsertCustomerAddressAsync(customer, address);
+
+        return address;
+    }
+
+    /// <summary>
+    /// Gives a customer who has no address of their own a copy of their branch's address as their billing and shipping
+    /// address. The packname checkout bills the ordering customer's own addresses, so an account without one cannot
+    /// place an order
+    /// </summary>
+    /// <param name="customer">The customer</param>
+    /// <param name="branch">The customer's branch</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    protected virtual async Task SetCustomerAddressFromBranchAsync(Customer customer, Branch branch)
+    {
+        //an address typed on the registration form, or added by an admin, is the customer's own and stays theirs
+        if ((await _customerService.GetAddressesByCustomerIdAsync(customer.Id)).Any())
+            return;
+
+        var address = await InsertBranchAddressCopyAsync(customer, branch);
+
+        if (address == null)
+            return;
 
         customer.BillingAddressId = address.Id;
         customer.ShippingAddressId = address.Id;
@@ -356,6 +376,26 @@ public class PackNameProvisioningService : IPackNameProvisioningService
         await InsertCustomerPackNameAsync(packName, customer, branch);
 
         return null;
+    }
+
+    /// <inheritdoc />
+    public virtual async Task SetShippingAddressFromBranchAsync(Customer customer, int branchId)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+
+        var branch = await _branchService.GetBranchByIdAsync(branchId);
+
+        if (branch == null || branch.Deleted)
+            return;
+
+        var address = await InsertBranchAddressCopyAsync(customer, branch);
+
+        if (address == null)
+            return;
+
+        customer.BillingAddressId ??= address.Id;
+        customer.ShippingAddressId = address.Id;
+        await _customerService.UpdateCustomerAsync(customer);
     }
 
     /// <summary>

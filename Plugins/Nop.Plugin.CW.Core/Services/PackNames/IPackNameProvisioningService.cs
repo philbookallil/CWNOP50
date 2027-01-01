@@ -54,6 +54,16 @@ public interface IPackNameProvisioningService
     Task<string> ProvisionCustomerBranchAsync(Customer customer, int branchId);
 
     /// <summary>
+    /// Gives a customer a copy of their branch's address as their shipping address. It becomes the billing address too
+    /// when they have none; a billing address they have stays. Nothing changes when neither the branch nor a parent of it
+    /// has an address
+    /// </summary>
+    /// <param name="customer">The customer</param>
+    /// <param name="branchId">The customer's branch</param>
+    /// <returns>A task that represents the asynchronous operation</returns>
+    Task SetShippingAddressFromBranchAsync(Customer customer, int branchId);
+
+    /// <summary>
     /// Whether a customer linked to a branch of the store gets a packname: the PackName feature is on and the store uses
     /// staff as packnames
     /// </summary>

@@ -210,6 +210,10 @@ public class CWSettingModelFactory : ICWSettingModelFactory
             model.OrderPONumberAttributeId_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.OrderPONumberAttributeId, storeId);
             model.OrderPONumberByApprover_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.OrderPONumberByApprover, storeId);
 
+            var customerSettings = await _settingService.LoadSettingAsync<CustomerSettings>(storeId);
+            model.RegistrationMethodId = (int)customerSettings.UserRegistrationType;
+            model.RegistrationMethodId_OverrideForStore = await _settingService.SettingExistsAsync(customerSettings, x => x.UserRegistrationType, storeId);
+
             model.RegistrationSubsidyIds = storeSettings.RegistrationSubsidyIds;
             model.RegistrationDepartmentMode_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.RegistrationDepartmentMode, storeId);
             model.RegistrationSubsidyMode_OverrideForStore = await _settingService.SettingExistsAsync(storeSettings, x => x.RegistrationSubsidyMode, storeId);
@@ -244,6 +248,18 @@ public class CWSettingModelFactory : ICWSettingModelFactory
         //the words themselves, not language resources: a resource would show the store's word for both
         foreach (var wording in Enum.GetValues<SubsidyWording>())
             model.AvailableSubsidyWordings.Add(new SelectListItem { Value = ((int)wording).ToString(), Text = wording.ToString() });
+
+        //the picker is disabled, and posts nothing, while the store follows all stores: a refused save would show the first method
+        if (!model.RegistrationMethodId_OverrideForStore)
+            model.RegistrationMethodId = (int)(await _settingService.LoadSettingAsync<CustomerSettings>(storeId)).UserRegistrationType;
+
+        //nop's own names for the methods, as its customer settings page shows them
+        foreach (var method in Enum.GetValues<UserRegistrationType>())
+            model.AvailableRegistrationMethods.Add(new SelectListItem
+            {
+                Value = ((int)method).ToString(),
+                Text = await _localizationService.GetLocalizedEnumAsync(method)
+            });
 
         //how the registration form shows the department and the subsidy
         foreach (var mode in Enum.GetValues<RegistrationFieldMode>())

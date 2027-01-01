@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Nop.Core;
 using Nop.Core.Domain.Common;
+using Nop.Core.Domain.Customers;
 using Nop.Core.Domain.Stores;
 using Nop.Core.Events;
 using Nop.Plugin.CW.Core.Areas.Admin.Factories;
@@ -3004,6 +3005,16 @@ public class MultiStoreController : BaseAdminController
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.RegistrationDepartmentMode, model.RegistrationDepartmentMode_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.RegistrationSubsidyMode, model.RegistrationSubsidyMode_OverrideForStore, storeId, false);
             await _settingService.SaveSettingOverridablePerStoreAsync(storeSettings, x => x.RegistrationSubsidyIds, model.RegistrationSubsidyIds_OverrideForStore, storeId, false);
+
+            //nop's customer setting, for this store only: nop's own page saves it for every store. The picker is disabled,
+            //and posts nothing, while the store follows all stores; a value that is no method changes nothing
+            var registrationMethod = (UserRegistrationType)model.RegistrationMethodId;
+            if (!model.RegistrationMethodId_OverrideForStore || Enum.IsDefined(registrationMethod))
+            {
+                var customerSettings = await _settingService.LoadSettingAsync<CustomerSettings>(storeId);
+                customerSettings.UserRegistrationType = registrationMethod;
+                await _settingService.SaveSettingOverridablePerStoreAsync(customerSettings, x => x.UserRegistrationType, model.RegistrationMethodId_OverrideForStore, storeId, false);
+            }
 
             if (clearPreSelectedShippingAddress)
             {

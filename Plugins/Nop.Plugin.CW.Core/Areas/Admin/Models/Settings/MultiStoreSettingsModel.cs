@@ -19,6 +19,7 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
         AvailableApprovalPaymentMethods = new List<SelectListItem>();
         AvailableOrderPONumberAttributes = new List<SelectListItem>();
         RegistrationSubsidyIds = new List<int>();
+        AvailableRegistrationMethods = new List<SelectListItem>();
         AvailableRegistrationFieldModes = new List<SelectListItem>();
         AvailableRegistrationSubsidies = new List<SelectListItem>();
         AvailableSubsidyWordings = new List<SelectListItem>();
@@ -298,6 +299,15 @@ public record MultiStoreSettingsModel : BaseNopModel, ISettingsModel
     #endregion
 
     #region Self-registration
+
+    /// <summary>
+    /// nop's registration method (a UserRegistrationType value); a customer setting, not one of the store's CW settings
+    /// </summary>
+    [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.RegistrationMethodId")]
+    public int RegistrationMethodId { get; set; }
+    public bool RegistrationMethodId_OverrideForStore { get; set; }
+
+    public IList<SelectListItem> AvailableRegistrationMethods { get; set; }
 
     [NopResourceDisplayName("Plugins.CW.Core.Admin.MultiStores.Settings.RegistrationDepartmentMode")]
     public int RegistrationDepartmentMode { get; set; }

@@ -59,7 +59,7 @@ Line numbers are those of 2026-11-04 and are a pointer only. Items marked **[unv
   - ~~returns on part-shipped orders (D3, OI 2.1.3)~~ — done 2026-12-30;
   - ~~order authorisation by a branch leader (C3, OI 2.2.1)~~ — done 2026-11-24;
   - the store settings page (A1);
-  - limit login to the customer's own store (B5);
+  - limit login to the customer's own store (B5) — later, if needed (decided 2026-12-31);
   - per-store category content (G1) and size charts (G3);
   - the welcome pack (C6) and "items ordered for me" (C7);
   - the admin customer / order list filters (J2, J3) and the per-store dashboard (J1).
@@ -217,11 +217,11 @@ Columns: **#** · **4.1 ability** · **Evidence** (4.1) · **5.00 status** · **
 
 | # | 4.1 ability | Evidence | 5.00 status | Pri | Notes / decision |
 |---|---|---|---|---|---|
-| B1 | **Employee changes their own branch** on My Account and at checkout (two settings) | `41/Controllers/CustomerController.cs:172-230`; `41/BusinessLogic/Branches/BranchesLogic.cs:356-429` | **Missing** — only an admin sets the branch | L–M | In 5.00 the branch follows the packname; a change moves the packname (CLAUDE.md §14.2) |
+| B1 | **Employee changes their own branch** on My Account and at checkout (two settings) | `41/Controllers/CustomerController.cs:172-230`; `41/BusinessLogic/Branches/BranchesLogic.cs:356-429` | **Missing; not wanted** (decided 2026-12-31) — only an admin sets the branch | L–M | In 5.00 the branch follows the packname; a change moves the packname (CLAUDE.md §14.2) |
 | B2 | **Branch addresses in My Account › Addresses**, flagged as branch addresses | `41/Factories/TIGAdminCustomerModelFactory.cs:441-470` | **Missing** | L–M | With OI 2.1.13 (4.6's packname addresses there) |
 | B3 | **Recover deleted customers / staff / branches** | `TIG.MultiStore` `RecoveryCustomers`, `Staff.Recovery`, `Branches.Recovery` | **Missing** | L | Repair tools |
 | B4 | **Branch: move to another store; delete with "move staff to"; allocate unallocated staff; change branch of selected staff** | `41/BusinessLogic/Branches/BranchesLogic.cs:55-438`; `TIG.MultiStore` `Staff.*` | **Partial** — CRUD, addresses, hierarchy and the delete rule are there | L | |
-| B5 | **Limit login to the customer's own store** (setting; hard-coded exceptions for stores 164 / 166, "TIG Direct", "Capsule Collection"). The condition at `:249` also applies it, setting off, to every customer without the impersonation permission — so 4.1 always enforced it for ordinary customers | `41/Services/Overrides/Customer/CustomerRegistrationServiceOverride.cs:222-256` | **Missing** — nop 5.00 has no such check | M–H | With OI 2.2.5 (`RestrictLoginToDomain`, 4.6). Each store is its own domain: decide whether one account may sign in to two stores |
+| B5 | **Limit login to the customer's own store** (setting; hard-coded exceptions for stores 164 / 166, "TIG Direct", "Capsule Collection"). The condition at `:249` also applies it, setting off, to every customer without the impersonation permission — so 4.1 always enforced it for ordinary customers | `41/Services/Overrides/Customer/CustomerRegistrationServiceOverride.cs:222-256` | **Missing; later, if needed** (decided 2026-12-31) — nop 5.00 has no such check | M–H | With OI 2.2.5 (`RestrictLoginToDomain`, 4.6). Each store is its own domain: decide whether one account may sign in to two stores |
 | B6 | **Employee ID login / registration field with a per-store label** | `41/Filters/CustomerActionsFilter.cs:85-93`; key `customersettings.tig.employeeenabled` | **Redesigned** — `PackName.EmployeeNumber`, `EmployeeNumberEnabled`; no login by employee ID, label not per store | L | |
 | B7 | **Customer attributes limited to stores** | `41/Services/Customers/TIGCustomerService.cs:1997` | **Missing** — nop 5.00 customer attributes have no store mapping | L | Only if stores use different registration fields |
 | B8 | **Roles installed by the plugins**: TIGAdministrators, Inventory, Accounts, Sales, CustomerAdmin, BranchStaff, BranchManager, PO, OrderingOfficer | `41/TIGBasePlugin.cs:249-430`; `TIG.MultiStore/TIGMultiStorePlugin.cs:290-310` | **Missing** — 5.00 creates only `DEP_` department roles | L | With J4 (permissions) |
@@ -340,11 +340,11 @@ The TIG Settings tab of Manage Store (§2) plus settings read elsewhere. "Status
 | `TIGStoreSettings.HideBranchAddress` | hide branch addresses at checkout | **Missing** | C14 |
 | `TIGStoreSettings.SelectedDisplayRoleIds` | roles shown the shipping-address step | **Missing** | C14 |
 | `TIGStoreSettings.LoginRedirectUrl` | — | **Dead in 4.1**; 5.00 lands through `IPackNameLandingService` | — |
-| `customersettings.tig.allowemployeechangebranch.myaccount` / `.checkout` | employee changes own branch | **Missing** | B1 |
+| `customersettings.tig.allowemployeechangebranch.myaccount` / `.checkout` | employee changes own branch | **Missing**, not wanted | B1 |
 | `customersettings.tig.allowstaffusealternativeaddress` | staff may use another address | **Redesigned** `AllowCustomersToAddAddress` | — |
 | `customersettings.tig.defaultcardcode` | default bill-to of new branches | **Integration** (Jim2 card code) | — |
 | `customersettings.tig.employeeenabled` / `.employeeenabledfieldtitle` | employee ID field and label | **Redesigned** `EmployeeNumberEnabled` | B6 |
-| `customersettings.tig.Limitlogintostore` | login only to own store | **Missing** | B5 |
+| `customersettings.tig.Limitlogintostore` | login only to own store | **Missing**, later if needed | B5 |
 | `customersettings.tig.googleapikey` | Google address autocomplete | **Missing / Integration** | — |
 | `storesettings.tig.misc.restrictproductstoregisteredusers` | Registered ACL on all products | **Missing** | A7 |
 | `storesettings.tig.misc.importproductdefaultlogic` | TIG product import logic | **Missing** (nop import, Odoo) | — |

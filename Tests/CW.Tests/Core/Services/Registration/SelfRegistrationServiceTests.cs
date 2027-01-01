@@ -26,8 +26,8 @@ namespace CW.Tests.Core.Services.Registration;
 /// <summary>
 /// The branch, department and subsidy a person picks when registering: what a store offers, what a posted form may hold,
 /// and what is written once nop has registered the customer. The branch is offered on every store with an active one;
-/// the department and the subsidy only where registration creates a packname to hold them and an administrator approves
-/// the account.
+/// the department and the subsidy only where registration creates a packname to hold them, and the subsidy only where an
+/// administrator approves the account.
 /// </summary>
 [TestFixture]
 public class SelfRegistrationServiceTests
@@ -177,11 +177,38 @@ public class SelfRegistrationServiceTests
     [TestCase(UserRegistrationType.Standard)]
     [TestCase(UserRegistrationType.EmailValidation)]
     [TestCase(UserRegistrationType.Disabled)]
-    public async Task Without_admin_approval_a_person_picks_the_branch_only(UserRegistrationType registrationType)
+    public async Task Without_admin_approval_a_person_picks_the_department_but_no_subsidy(UserRegistrationType registrationType)
     {
         _customerSettings.UserRegistrationType = registrationType;
 
+        var options = await _service.GetOptionsAsync(STORE);
+
+        options.Department.Should().Be(RegistrationFieldMode.Optional);
+        options.Departments.Select(department => department.Id).Should().Equal(ACTIVE_DEPARTMENT);
+        options.Subsidy.Should().Be(RegistrationFieldMode.Hidden);
+        options.Subsidies.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task A_store_that_has_not_chosen_requires_the_department_and_offers_no_subsidy()
+    {
+        _settings = new MultiStoreSettings();
+
+        var options = await _service.GetOptionsAsync(STORE);
+
+        options.Department.Should().Be(RegistrationFieldMode.Required);
+        options.Subsidy.Should().Be(RegistrationFieldMode.Hidden);
+        (await ValidateAsync()).Errors.Keys.Should().Equal(nameof(SelfRegistrationChoice.DepartmentId));
+    }
+
+    [Test]
+    public async Task A_store_that_has_not_chosen_and_has_no_department_asks_for_the_branch_only()
+    {
+        _settings = new MultiStoreSettings();
+        _departments.Clear();
+
         await ShouldOfferTheBranchOnlyAsync();
+        (await ValidateAsync()).Errors.Should().BeEmpty();
     }
 
     [Test]
@@ -301,9 +328,20 @@ public class SelfRegistrationServiceTests
     }
 
     [Test]
-    public async Task A_department_and_a_subsidy_the_form_did_not_show_are_dropped()
+    public async Task Without_admin_approval_the_department_is_kept_and_a_subsidy_in_the_post_is_dropped()
     {
         _customerSettings.UserRegistrationType = UserRegistrationType.Standard;
+
+        var validation = await ValidateAsync(departmentId: ACTIVE_DEPARTMENT, subsidyId: LISTED_SUBSIDY);
+
+        validation.Errors.Should().BeEmpty();
+        validation.Choice.Should().Be(new SelfRegistrationChoice(ACTIVE_BRANCH, ACTIVE_DEPARTMENT, 0));
+    }
+
+    [Test]
+    public async Task A_department_and_a_subsidy_the_form_did_not_show_are_dropped()
+    {
+        _provisioning.Setup(service => service.CreatesPackNameForBranchCustomersAsync(STORE)).ReturnsAsync(false);
 
         var validation = await ValidateAsync(departmentId: ACTIVE_DEPARTMENT, subsidyId: LISTED_SUBSIDY);
 
@@ -387,6 +425,7 @@ public class SelfRegistrationServiceTests
 
         _customers.Verify(service => service.InsertCustomerBranchAsync(It.IsAny<CustomerBranch>()), Times.Once);
         _logger.Verify(logger => logger.WarningAsync("ann@example.com: the name is taken", null, _customer), Times.Once);
+        _provisioning.Verify(service => service.SetShippingAddressFromBranchAsync(_customer, ACTIVE_BRANCH), Times.Once);
         ShouldWriteNoDepartmentOrSubsidy();
     }
 
@@ -403,12 +442,23 @@ public class SelfRegistrationServiceTests
     }
 
     [Test]
-    public async Task A_store_that_creates_no_packname_writes_the_branch_only()
+    public async Task A_store_that_creates_no_packname_writes_the_branch_and_its_address_only()
     {
         await _service.ApplyAsync(_customer, new SelfRegistrationChoice(ACTIVE_BRANCH, ACTIVE_DEPARTMENT, LISTED_SUBSIDY));
 
         _customers.Verify(service => service.InsertCustomerBranchAsync(It.IsAny<CustomerBranch>()), Times.Once);
+        _provisioning.Verify(service => service.SetShippingAddressFromBranchAsync(_customer, ACTIVE_BRANCH), Times.Once);
         ShouldWriteNoDepartmentOrSubsidy();
+    }
+
+    [Test]
+    public async Task A_customer_with_a_packname_keeps_the_address_provisioning_left()
+    {
+        CustomerHasPackName();
+
+        await _service.ApplyAsync(_customer, new SelfRegistrationChoice(ACTIVE_BRANCH, 0, 0));
+
+        _provisioning.Verify(service => service.SetShippingAddressFromBranchAsync(It.IsAny<Customer>(), It.IsAny<int>()), Times.Never);
     }
 
     #endregion

@@ -736,6 +736,51 @@ public class PackNameProvisioningServiceTests
     }
 
     [Test]
+    public async Task The_branchs_address_becomes_the_shipping_address_and_the_typed_one_stays_for_billing()
+    {
+        var customer = new Customer { Id = 1048, FirstName = "Ann", LastName = "Lee", BillingAddressId = 55, ShippingAddressId = 55 };
+        _branches.Setup(service => service.GetNearestDefaultShipAddressAsync(_branch)).ReturnsAsync(_branchAddress);
+
+        await Build().SetShippingAddressFromBranchAsync(customer, _branch.Id);
+
+        customer.ShippingAddressId.Should().Be(900);
+        customer.BillingAddressId.Should().Be(55);
+        _customers.Verify(service => service.InsertCustomerAddressAsync(customer, It.Is<Address>(address =>
+            address != _branchAddress && address.Address1 == "200 Collins Street" && address.FirstName == "Ann" && address.Company == "Harbour")), Times.Once);
+        _customers.Verify(service => service.UpdateCustomerAsync(customer), Times.Once);
+        _packNames.Verify(service => service.InsertPackNameAsync(It.IsAny<PackName>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Without_a_typed_address_the_branchs_is_billed_too()
+    {
+        var customer = new Customer { Id = 1048, FirstName = "Ann", LastName = "Lee" };
+        _branches.Setup(service => service.GetNearestDefaultShipAddressAsync(_branch)).ReturnsAsync(_branchAddress);
+
+        await Build().SetShippingAddressFromBranchAsync(customer, _branch.Id);
+
+        customer.ShippingAddressId.Should().Be(900);
+        customer.BillingAddressId.Should().Be(900);
+    }
+
+    [TestCase("no address")]
+    [TestCase("deleted branch")]
+    [TestCase("no branch")]
+    public async Task Without_a_branch_address_the_customers_own_stays_the_shipping_address(string reason)
+    {
+        var deleted = new Branch { Id = 8, StoreId = 1, Deleted = true };
+        _branches.Setup(service => service.GetBranchByIdAsync(8)).ReturnsAsync(deleted);
+        _branches.Setup(service => service.GetNearestDefaultShipAddressAsync(deleted)).ReturnsAsync(_branchAddress);
+        var customer = new Customer { Id = 1048, BillingAddressId = 55, ShippingAddressId = 55 };
+
+        await Build().SetShippingAddressFromBranchAsync(customer, reason switch { "no address" => _branch.Id, "deleted branch" => 8, _ => 99 });
+
+        customer.ShippingAddressId.Should().Be(55);
+        _addresses.Verify(service => service.InsertAddressAsync(It.IsAny<Address>()), Times.Never);
+        _customers.Verify(service => service.UpdateCustomerAsync(It.IsAny<Customer>()), Times.Never);
+    }
+
+    [Test]
     public async Task The_generator_gives_each_customer_without_an_address_a_copy_of_the_branchs()
     {
         var list = new PackNameList { Id = 7, BranchId = 5 };

@@ -198,14 +198,16 @@ public class MultiStoreSettings : ISettings
     #region Self-registration
 
     /// <summary>
-    /// Whether the storefront registration form asks for a department (a RegistrationFieldMode value). Read only while
-    /// the store gives each branch customer a packname, since the department is the packname's
+    /// Whether the storefront registration form asks for a department (a RegistrationFieldMode value); required unless
+    /// the store says otherwise. Read only while the store gives each branch customer a packname, since the department is
+    /// the packname's
     /// </summary>
-    public int RegistrationDepartmentMode { get; set; }
+    public int RegistrationDepartmentMode { get; set; } = (int)RegistrationFieldMode.Required;
 
     /// <summary>
     /// Whether the storefront registration form offers a subsidy (a RegistrationFieldMode value). Read only while
-    /// subsidies are on and the store gives each branch customer a packname, since a subsidy is assigned to the packname
+    /// subsidies are on, the store gives each branch customer a packname, since a subsidy is assigned to the packname, and
+    /// an administrator approves each registration
     /// </summary>
     public int RegistrationSubsidyMode { get; set; }
 

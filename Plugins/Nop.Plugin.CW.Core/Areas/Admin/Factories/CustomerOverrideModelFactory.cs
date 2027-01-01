@@ -20,6 +20,7 @@ using Nop.Services.Attributes;
 using Nop.Services.Authentication.External;
 using Nop.Services.Catalog;
 using Nop.Services.Common;
+using Nop.Services.Configuration;
 using Nop.Services.Directory;
 using Nop.Services.Gdpr;
 using Nop.Services.Helpers;
@@ -50,6 +51,7 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
     protected readonly ICWFeatureService _cwFeatureService;
     protected readonly ICreditNotesService _creditNotesService;
     protected readonly ISubsidyWordingService _subsidyWordingService;
+    protected readonly ISettingService _settingService;
 
     #endregion
 
@@ -102,7 +104,8 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
         IPackNameModelFactory packNameModelFactory,
         ICWFeatureService cwFeatureService,
         ICreditNotesService creditNotesService,
-        ISubsidyWordingService subsidyWordingService) : base(addressSettings,
+        ISubsidyWordingService subsidyWordingService,
+        ISettingService settingService) : base(addressSettings,
                                         customerSettings,
                                         dateTimeSettings,
                                         gdprSettings,
@@ -152,6 +155,7 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
         _cwFeatureService = cwFeatureService;
         _creditNotesService = creditNotesService;
         _subsidyWordingService = subsidyWordingService;
+        _settingService = settingService;
     }
 
     #endregion
@@ -429,10 +433,13 @@ public class CustomerOverrideModelFactory : CustomerModelFactory, ICustomerOverr
             model.DisplayVatNumber = _taxSettings.EuVatEnabled;
             model.AllowSendingOfPrivateMessage = await _customerService.IsRegisteredAsync(customer) &&
                                                  _privateMessageSettings.AllowPrivateMessages;
+
+            //the method of the store the customer registered in, which can differ from the one this page is open on
+            var registrationType = (await _settingService.LoadSettingAsync<CustomerSettings>(storeId)).UserRegistrationType;
             model.AllowSendingOfWelcomeMessage = await _customerService.IsRegisteredAsync(customer) &&
-                                                 _customerSettings.UserRegistrationType == UserRegistrationType.AdminApproval;
+                                                 registrationType == UserRegistrationType.AdminApproval;
             model.AllowReSendingOfActivationMessage = await _customerService.IsRegisteredAsync(customer) && !customer.Active &&
-                                                      _customerSettings.UserRegistrationType == UserRegistrationType.EmailValidation;
+                                                      registrationType == UserRegistrationType.EmailValidation;
             model.GdprEnabled = _gdprSettings.GdprEnabled;
 
             model.MultiFactorAuthenticationProvider = await _genericAttributeService

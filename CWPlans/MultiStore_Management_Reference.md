@@ -993,20 +993,32 @@ with a message that does not repeat it.
 | Field | Shown when | Required when |
 |---|---|---|
 | Branch | the store has an active branch (every active branch, under its parents' names, sorted by that text) | always, when shown. No feature switch, as the admin branch link has none |
-| Department | registration creates a packname (PackName on and `UseStaffAsPackName`), nop's *Registration method* is **AdminApproval**, `RegistrationDepartmentMode` is 1 or 2, and the store has an active department | mode 2 |
-| Subsidy | as the department, plus Subsidy on and an active subsidy in `RegistrationSubsidyIds` (one choice, a radio list, with each subsidy's description) | mode 2 |
+| Department | registration creates a packname (PackName on and `UseStaffAsPackName`), `RegistrationDepartmentMode` is 1 or 2, and the store has an active department. Every registration method | mode 2, the default: a store that has saved nothing requires it (as 4.1 did; 2026-12-31) |
+| Subsidy | registration creates a packname, nop's *Registration method* is **AdminApproval**, `RegistrationSubsidyMode` is 1 or 2, Subsidy is on and there is an active subsidy in `RegistrationSubsidyIds` (one choice, a radio list, with each subsidy's description) | mode 2 |
 
 The settings are on the **Registration** card of *Store Settings* (per store, with *override for this store*): the
 department rows show while PackName and *Use staff as packnames* are ticked, the subsidy rows while Subsidy is ticked
 too. A mode the code does not know reads as hidden; a field not shown is never applied, even if a crafted post sends it.
-A department or subsidy of another store, inactive, or not offered is refused. nop saves *Registration method* for all
-stores only (no override per store): the code reads it per store, which gives the all-stores value today. There is no
-CW master switch: nop's method decides whether people register. The subsidy choices are styled by
+A department or subsidy of another store, inactive, or not offered is refused. There is no CW master
+switch: nop's method decides whether people register.
+
+**The registration method per store** (2026-12-31, `2026_12_31_DATA_0.18`). nop reads `CustomerSettings.UserRegistrationType`
+per store, but its *Customer settings* page saves it for all stores only. The first row of the card writes the store's
+own value (`RegistrationMethodId`; only that property, through `SaveSettingOverridablePerStoreAsync`); without the tick the
+row is removed and the store follows all stores. A disabled picker posts 0, so a value that is no method is saved only as
+"no tick", and the factory shows the method in force again after a refused save. Limits, in nop's code: its page opened with a
+store selected saves that store's method for all stores (a store with its own tick keeps its own); the *complete your
+registration* reminder is sent only when the store the task runs on uses e-mail validation; the method also decides
+external (SSO) sign-ups and the confirmation of a changed e-mail. The customer page's *Send welcome message* and *Re-send
+activation message* follow the store the customer registered in, but the e-mail is sent in the name of the store the admin
+area is open on. The row needs `CW.CORE.Admin.AccessMultiStoreSettings`, not nop's permission to manage settings.
+
+The subsidy choices are styled by
 `Content/Registration/self-registration.css`, which the component's view registers only when the subsidy shows (nop's
 `.inputs` sets the font size to 0).
 
-**What the registrant gets.** Standard: registered and signed in, the branch link and the packname (when the store creates
-one) written first; no department or subsidy, since the person would use them at once. EmailValidation: the same, the
+**What the registrant gets.** Standard: registered and signed in, the branch link and the packname with its
+department (when the store creates one) written first; no subsidy, since the person would use it at once. EmailValidation: the same, the
 packname switched off until the e-mail link is followed. AdminApproval: department and subsidy included, the packname
 switched off until an admin activates the account. The rule is provisioning's, not the form's: every packname
 `PackNameProvisioningService` creates for an inactive account is switched off and named in the customer attribute
@@ -1014,6 +1026,16 @@ switched off until an admin activates the account. The rule is provisioning's, n
 event when an admin ticks Active) switches it on the first time the account is active, and only then removes the
 attribute. The wait also ends when anyone switches the packname on. To refuse a registration the admin deletes the
 customer; the packname stays switched off without one. Registrants do **not** get `DefaultPackNameCustomerRoleIds`.
+
+**Registered without a packname** (the store creates none, or another registration took the name after the check): the
+customer gets a copy of the nearest branch address as shipping address (`SetShippingAddressFromBranchAsync`, 2026-12-31),
+and as billing address when they have none. nop's checkout starts with *Ship to the same address* ticked, so a customer
+who also typed an address picks the branch's from the list. An admin who links a customer to a branch in such a store adds
+no address.
+
+nop's billing step offers only complete addresses. When the branch address has no country, state, postcode or phone (a store
+linked to Odoo copies what Odoo has), the person types a billing address; the delivery step still offers the branch. Tested on
+the dev site 2026-12-31 with the registration method per store and the required department: every case passed.
 
 **Things provisioning now does for every customer it gives a packname** (registration, the admin branch link,
 *Generate packnames*):
@@ -1042,9 +1064,13 @@ offers). Without home delivery the box still shows the error: there is nowhere t
 **Failure.** nop commits the account before the event; CW's records are one transaction. If CW's part throws, nop's
 publisher logs it and the person is registered without a branch: the Odoo send holds their orders, and the admin links
 the branch on the customer page (which also provisions the packname). If another registration took the name between
-the check and the save, the customer keeps the branch, gets no packname and a warning is logged.
+the check and the save, the customer keeps the branch and its address, gets no packname and a warning is logged.
 
-**Not done (follow-ups if asked):** employee number on the form; a branch for customers an external sign-in (SSO)
+**Decided 2026-12-31:** no employee number on the form for now; customers do not change their own branch; sign-in limited to
+the customer's own store only if needed later. The comparison with 4.1 is
+`LegacyVersions/SelfRegistration_41_vs_500_Analysis.md`.
+
+**Not done (follow-ups if asked):** a branch for customers an external sign-in (SSO)
 creates; claiming an existing packname that has no account, or freeing a name held by an account never activated;
 restricting branches by e-mail domain (`Branch.DomainRegistrationFilter`, still unused); delivering to the parent
 branch's address when the packname's branch has none. Whether Odoo accepts an order from a customer of a child branch

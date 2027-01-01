@@ -19,7 +19,8 @@ namespace Nop.Plugin.CW.Core.Services.Registration;
 /// <summary>
 /// The branch, department and subsidy a person picks when registering on the storefront. The branch is always offered
 /// when the store has an active one; the department and the subsidy belong to the packname, so they are offered only
-/// when registration creates one (IPackNameProvisioningService.CreatesPackNameForBranchCustomersAsync)
+/// when registration creates one (IPackNameProvisioningService.CreatesPackNameForBranchCustomersAsync), and the subsidy
+/// only where an administrator approves each registration
 /// </summary>
 public class SelfRegistrationService : ISelfRegistrationService
 {
@@ -103,7 +104,8 @@ public class SelfRegistrationService : ISelfRegistrationService
     }
 
     /// <summary>
-    /// Writes the branch link, the packname and what the packname holds, all or none of it
+    /// Writes the branch link, the packname and what the packname holds, or the branch's address for a customer who gets
+    /// no packname; all or none of it
     /// </summary>
     /// <param name="customer">The registered customer</param>
     /// <param name="choice">The checked choice</param>
@@ -122,18 +124,16 @@ public class SelfRegistrationService : ISelfRegistrationService
 
         var notCreated = await _packNameProvisioningService.ProvisionCustomerBranchAsync(customer, choice.BranchId);
 
+        //the name was free when the form was checked and has been taken since: the customer keeps the branch
         if (notCreated != null)
-        {
-            //the name was free when the form was checked and has been taken since: the customer keeps the branch
             await _logger.WarningAsync(string.Format(await _localizationService.GetResourceAsync("Plugins.CW.Core.Registration.PackNameNotCreated"),
                 customer.Email, notCreated), customer: customer);
 
-            scope.Complete();
-
-            return;
-        }
-
         var packName = await _packNameService.GetPackNameByCustomerIdAsync(customer.Id);
+
+        //the packname checkout offers the branch's address by itself; nop's checkout offers only the customer's own
+        if (packName == null)
+            await _packNameProvisioningService.SetShippingAddressFromBranchAsync(customer, choice.BranchId);
 
         if (packName != null && choice.DepartmentId > 0)
         {
@@ -174,13 +174,6 @@ public class SelfRegistrationService : ISelfRegistrationService
         if (!await _packNameProvisioningService.CreatesPackNameForBranchCustomersAsync(storeId))
             return new SelfRegistrationOptions { Branches = branches };
 
-        //a department brings its catalogue and decides the approval rule, a subsidy brings credit: a person may pick them
-        //only where an administrator approves each registration before the account can be used
-        var customerSettings = await _settingService.LoadSettingAsync<CustomerSettings>(storeId);
-
-        if (customerSettings.UserRegistrationType != UserRegistrationType.AdminApproval)
-            return new SelfRegistrationOptions { Branches = branches };
-
         var storeSettings = await _settingService.LoadSettingAsync<MultiStoreSettings>(storeId);
 
         var departmentMode = AsFieldMode(storeSettings.RegistrationDepartmentMode);
@@ -188,9 +181,13 @@ public class SelfRegistrationService : ISelfRegistrationService
             ? []
             : (await _multiStoreService.GetDepartmentsByStoreIdAsync(storeId)).Where(department => department.Active).ToList();
 
-        var subsidyMode = await _cwFeatureService.IsEnabledAsync(CWFeature.Subsidy, storeId)
-            ? AsFieldMode(storeSettings.RegistrationSubsidyMode)
-            : RegistrationFieldMode.Hidden;
+        //a subsidy is credit to spend: a person may pick one only where an administrator approves each registration before
+        //the account can be used
+        var customerSettings = await _settingService.LoadSettingAsync<CustomerSettings>(storeId);
+        var subsidyMode = customerSettings.UserRegistrationType == UserRegistrationType.AdminApproval
+            && await _cwFeatureService.IsEnabledAsync(CWFeature.Subsidy, storeId)
+                ? AsFieldMode(storeSettings.RegistrationSubsidyMode)
+                : RegistrationFieldMode.Hidden;
         var listedSubsidyIds = storeSettings.RegistrationSubsidyIds ?? [];
         var subsidies = subsidyMode == RegistrationFieldMode.Hidden
             ? []

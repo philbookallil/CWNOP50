@@ -659,6 +659,16 @@
         </nop-card>
         <nop-card asp-name="register-defaults" asp-icon="fas fa-user" asp-title="@T("Plugins.CW.Core.Admin.MultiStores.Settings.Registration")" asp-hide-block-attribute-name="@hideRegisterBlockAttributeName" asp-hide="@hideRegisterBlock" asp-advanced="false">
             <div class="card-body">
+                <div class="form-group row">
+                    <div class="col-md-3">
+                        <nop-override-store-checkbox asp-for="RegistrationMethodId_OverrideForStore" asp-input="RegistrationMethodId" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
+                        <nop-label asp-for="RegistrationMethodId" />
+                    </div>
+                    <div class="col-md-9">
+                        <nop-select asp-for="RegistrationMethodId" asp-items="Model.AvailableRegistrationMethods" />
+                        <span asp-validation-for="RegistrationMethodId"></span>
+                    </div>
+                </div>
                 <div class="form-group row pnlPackNameOnly">
                     <div class="col-md-3">
                         <nop-override-store-checkbox asp-for="DefaultPackNameCustomerRoleIds_OverrideForStore" asp-input="DefaultPackNameCustomerRoleIds" asp-store-scope="@Model.ActiveStoreScopeConfiguration" />
