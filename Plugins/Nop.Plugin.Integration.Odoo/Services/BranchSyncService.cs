@@ -87,6 +87,52 @@ public class BranchSyncService : IBranchSyncService
             ? branchAddresses.FirstOrDefault(address => address.Id == recordedAddressId)
             : branchAddresses.FirstOrDefault();
 
+    /// <summary>
+    /// Gives an Odoo contact without a name the one its branch takes: the name the branch already has, else the owner's
+    /// name followed by the contact's city, street or Odoo id, the first there is. A branch needs a name, and Odoo lets a
+    /// delivery address be saved without one. While the contact is active, the log asks for its name on every run.
+    /// </summary>
+    /// <param name="branch">The contact's branch; null when it has none yet</param>
+    /// <param name="ownerName">The company of a delivery address; the Odoo store of a company</param>
+    private async Task NameUnnamedContactAsync(int eventId, OdooPartnerResponse partner, Branch branch, string ownerName)
+    {
+        if (!string.IsNullOrWhiteSpace(partner.Name))
+            return;
+
+        if (!string.IsNullOrWhiteSpace(branch?.Name))
+        {
+            partner.Name = branch.Name;
+        }
+        else
+        {
+            var place = !string.IsNullOrWhiteSpace(partner.City) ? partner.City.Trim()
+                : !string.IsNullOrWhiteSpace(partner.Street) ? partner.Street.Trim()
+                : $"Odoo {partner.Id}";
+            partner.Name = $"{ownerName} - {place}";
+        }
+
+        if (partner.Active)
+            await LogWarningAsync(
+                $"Odoo contact {partner.Id} has no name, so its branch is called '{partner.Name}'. Give the contact a name in Odoo and sync again.",
+                eventId, "Branch", partner.Id, branch?.Id);
+    }
+
+    /// <summary>
+    /// Reports the contacts Odoo returned in a shape that could not be read, each counted as skipped.
+    /// </summary>
+    /// <param name="role">What the contacts are, for the log</param>
+    private async Task LogUnreadableContactsAsync(int eventId, OdooRecordPage<OdooPartnerResponse> page, string role, SyncTally tally)
+    {
+        foreach (var error in page.Errors)
+        {
+            var contact = error.OdooId is { } id ? $"Odoo contact {id}" : "An Odoo contact (id unreadable)";
+            await LogErrorAsync($"{contact}, {role}, could not be read, so nothing of it was synced: {error.Message}",
+                eventId, "Branch", error.OdooId, null);
+
+            tally.Add(SyncOutcome.Skipped);
+        }
+    }
+
     /// <param name="parentBranchId">Null for a head office (company); the head office's branch id for a
     /// delivery address.</param>
     private async Task<Branch> CreateBranchAsync(int eventId, OdooPartnerResponse partner, string cardCode, int storeId,
@@ -322,8 +368,18 @@ public class BranchSyncService : IBranchSyncService
     private Task LogWarningAsync(string message, int eventId, string entityType, int? odooId, int? nopId) =>
         _odooLogService.WarningAsync(message, eventId, null, entityType, odooId, nopId);
 
-    private Task LogErrorAsync(string message, int eventId, string entityType, int? odooId, int? nopId) =>
-        _odooLogService.ErrorAsync(message, eventId, null, entityType, odooId, nopId);
+    /// <summary>
+    /// Logs an error. With an exception, its details go to the full message, and what caused it is added to the message:
+    /// the HTTP client's own text only says that the request failed.
+    /// </summary>
+    private Task LogErrorAsync(string message, int eventId, string entityType, int? odooId, int? nopId, Exception exception = null)
+    {
+        var cause = exception?.GetBaseException();
+        if (cause != exception)
+            message = $"{message} {cause.Message}";
+
+        return _odooLogService.ErrorAsync(message, eventId, exception?.ToString(), entityType, odooId, nopId);
+    }
 
     #endregion
 
@@ -413,9 +469,12 @@ public class BranchSyncService : IBranchSyncService
 
                     // Each company (res.partner, type company) is an invoiceable Head Office: a top-level
                     // branch. Its delivery addresses (type delivery) are branches beneath it.
-                    var companies = await _odooApiService.GetPartnersByIdsAsync(companyIds);
+                    var companyPage = await _odooApiService.GetPartnersByIdsAsync(companyIds);
+                    var companies = companyPage.Records;
+                    await LogUnreadableContactsAsync(logEventId, companyPage, $"a company of Odoo store '{odooStore.Name}'", tally);
 
-                    foreach (var missingId in companyIds.Except(companies.Select(c => c.Id)))
+                    var returnedIds = companies.Select(c => c.Id).Concat(companyPage.Errors.Select(error => error.OdooId ?? 0));
+                    foreach (var missingId in companyIds.Except(returnedIds))
                         await LogWarningAsync(
                             $"Odoo store '{odooStore.Name}' lists company {missingId}, which no longer exists in Odoo. Skipped.",
                             logEventId, "Branch", missingId, null);
@@ -439,6 +498,8 @@ public class BranchSyncService : IBranchSyncService
                                 continue;
                             }
 
+                            await NameUnnamedContactAsync(logEventId, company, headOffice, odooStore.Name);
+
                             if (headOffice == null)
                             {
                                 headOffice = await CreateBranchAsync(logEventId, company, headOfficeCode, nopStoreId.Value, null, allCountries, statesByCountryId);
@@ -456,7 +517,7 @@ public class BranchSyncService : IBranchSyncService
                         {
                             await LogErrorAsync(
                                 $"Failed to sync Odoo company '{company.Name}' (ID {company.Id}) as a head office: {ex.Message}",
-                                logEventId, "Branch", company.Id, null);
+                                logEventId, "Branch", company.Id, null, ex);
                         }
                         finally
                         {
@@ -467,7 +528,7 @@ public class BranchSyncService : IBranchSyncService
                         if (headOffice == null)
                             continue;
 
-                        List<OdooPartnerResponse> deliveryAddresses;
+                        OdooRecordPage<OdooPartnerResponse> deliveryAddresses;
                         try
                         {
                             deliveryAddresses = await _odooApiService.GetDeliveryAddressesAsync(company.Id, readAddressType);
@@ -477,11 +538,13 @@ public class BranchSyncService : IBranchSyncService
                             // Nothing was retrieved, so there is nothing to count.
                             await LogErrorAsync(
                                 $"Failed to fetch delivery addresses of Odoo company '{company.Name}' (ID {company.Id}): {ex.Message}",
-                                logEventId, "Branch", company.Id, null);
+                                logEventId, "Branch", company.Id, null, ex);
                             continue;
                         }
 
-                        foreach (var partner in deliveryAddresses)
+                        await LogUnreadableContactsAsync(logEventId, deliveryAddresses, $"a delivery address of '{company.Name}'", tally);
+
+                        foreach (var partner in deliveryAddresses.Records)
                         {
                             var outcome = SyncOutcome.Skipped;
                             try
@@ -509,6 +572,8 @@ public class BranchSyncService : IBranchSyncService
                                 }
                                 else if (existingBranch != null)
                                 {
+                                    await NameUnnamedContactAsync(logEventId, partner, existingBranch, company.Name);
+
                                     // Also deactivates the branch when the address is archived in Odoo, and
                                     // re-parents branches created before head offices existed.
                                     if (await UpdateBranchAsync(logEventId, existingBranch, partner, headOffice.Id, allCountries, statesByCountryId))
@@ -516,6 +581,7 @@ public class BranchSyncService : IBranchSyncService
                                 }
                                 else if (partner.Active)
                                 {
+                                    await NameUnnamedContactAsync(logEventId, partner, null, company.Name);
                                     var newBranch = await CreateBranchAsync(logEventId, partner, cardCode, nopStoreId.Value, headOffice.Id, allCountries, statesByCountryId);
                                     branchesByCardCode[cardCode] = newBranch;
                                     outcome = SyncOutcome.Created;
@@ -526,7 +592,7 @@ public class BranchSyncService : IBranchSyncService
                             {
                                 await LogErrorAsync(
                                     $"Failed to sync delivery address '{partner.Name}' (Odoo ID {partner.Id}): {ex.Message}",
-                                    logEventId, "Branch", partner.Id, null);
+                                    logEventId, "Branch", partner.Id, null, ex);
                             }
                             finally
                             {
@@ -541,7 +607,7 @@ public class BranchSyncService : IBranchSyncService
                 {
                     await LogErrorAsync(
                         $"Failed to process Odoo store '{odooStore.Name}' (ID {odooStore.Id}): {ex.Message}",
-                        logEventId, "Branch", odooStore.Id, null);
+                        logEventId, "Branch", odooStore.Id, null, ex);
                 }
             }
 
@@ -554,7 +620,7 @@ public class BranchSyncService : IBranchSyncService
         }
         catch (Exception ex)
         {
-            await LogErrorAsync($"Branch sync failed: {ex.Message}", logEventId, "Branch", null, null);
+            await LogErrorAsync($"Branch sync failed: {ex.Message}", logEventId, "Branch", null, null, ex);
             return new BranchSyncResult(false, tally.Created, tally.Updated, tally.Skipped, ex.Message);
         }
     }

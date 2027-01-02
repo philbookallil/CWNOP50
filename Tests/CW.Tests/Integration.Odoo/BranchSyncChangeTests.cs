@@ -162,8 +162,8 @@ public class BranchSyncChangeTests
             odoo.Setup(api => api.FetchStoresAsync())
                 .ReturnsAsync(new List<OdooStoreResponse> { new() { Id = 1, Name = "Store", Active = true, CompanyIds = new List<int> { 500 } } });
             odoo.Setup(api => api.HasFieldAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
-            odoo.Setup(api => api.GetPartnersByIdsAsync(It.IsAny<IList<int>>())).ReturnsAsync(() => new List<OdooPartnerResponse> { Company });
-            odoo.Setup(api => api.GetDeliveryAddressesAsync(500, true)).ReturnsAsync(() => new List<OdooPartnerResponse> { Delivery });
+            odoo.Setup(api => api.GetPartnersByIdsAsync(It.IsAny<IList<int>>())).ReturnsAsync(() => new OdooRecordPage<OdooPartnerResponse>([Company], []));
+            odoo.Setup(api => api.GetDeliveryAddressesAsync(500, true)).ReturnsAsync(() => new OdooRecordPage<OdooPartnerResponse>([Delivery], []));
 
             var storeMap = new Mock<IOdooStoreMapService>();
             storeMap.Setup(map => map.GetNopStoreIdAsync(1)).ReturnsAsync(1);

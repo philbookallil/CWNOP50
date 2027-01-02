@@ -11,7 +11,12 @@ public class OdooPartnerResponse
     [JsonPropertyName("id")]
     public int Id { get; set; }
 
+    /// <summary>
+    /// The contact's name; null when it has none. Odoo requires a name only of a contact of type "contact", so a delivery
+    /// address can be saved without one.
+    /// </summary>
     [JsonPropertyName("name")]
+    [JsonConverter(typeof(StringOrFalseJsonConverter))]
     public string Name { get; set; }
 
     [JsonPropertyName("street")]

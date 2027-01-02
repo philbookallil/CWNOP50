@@ -1,6 +1,6 @@
 # Integration.Odoo: starter for the next chat
 
-2026-12-30. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
+2027-01-02. Read this first when you pick up the Odoo work in a new chat. It lists what to read, where the work
 stands and what comes next. It does not repeat the facts: each one lives in the document named. Update this file when
 a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 
@@ -23,6 +23,8 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
    - §14 is the variants' own pictures: the rules, how the sync knows the main picture, the limits.
    - §15 is the variants archived in Odoo, which nop no longer sells: the rule, options that change in Odoo, the limits.
    - §16 is the category of a synced product: moved, renamed or taken away in Odoo.
+   - §17 is the products whose departments nop cannot give.
+   - §18 is the contacts without a name in the branch sync.
 3. `CWPlans/Odoo_Integration_Guide.md`. Section 1 gives the state on one page. Sections 2 and 9 cover Odoo for
    newcomers, with SQL and PowerShell to call Odoo yourself. Section 7 has the CW business rules the send respects.
 4. `CWPlans/Odoo_Open_Questions_For_Manager.md`. These are the questions still open with the manager, the client,
@@ -33,7 +35,7 @@ a piece of work closes. Retire it to `Deprecated/` when the Odoo work ends.
 Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `Exchange_PrintName_And_Odoo_Prep_Spec.md`,
 `Handover/`). Read them only for the history of a decision.
 
-## 2. Where it stands (2026-12-29)
+## 2. Where it stands (2027-01-02)
 
 - Plugin version: `2026_12_23_DATA_2.6`.
 - **The staging instance has expired** (a staging lasts one month). The manager is getting a new one.
@@ -53,6 +55,8 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 - O10 closed on 2026-12-30 (reference §17): a product with departments in Odoo is hidden, never opened to everyone, when nop cannot give it any.
   T0–T9 passed against the stand-in (reference §17.3).
 - P40 closed on 2026-12-30 (reference §11.7): an archived department does not switch off an active one of the same name. T0–T5 passed against the stand-in.
+- P41 closed on 2027-01-02 (reference §18): a delivery address without a name in Odoo becomes a branch named after its company and city, and one contact
+  that cannot be read no longer stops the others. T0–T6 passed against the stand-in (reference §18.3). It came from an error on a client site, where the cause is not confirmed yet.
 - P20 closed on 2026-12-03: a synced product is shipped unless Odoo's `type` is `service`.
 - P21 closed on 2026-12-04 (reference §9): an Odoo card on the admin and customer order pages, a badge on the admin
   order lists, the courier tracking table, and one nop shipment per delivery Odoo has done (option A). The dev-site run
@@ -75,8 +79,8 @@ Finished specs and their test results are in `CWPlans/Deprecated/` (`Odoo_*`, `E
 
 ## 3. Next
 
-**Next (2026-12-30):** nothing is in progress. The Odoo work waits for the new staging and for the answers below. P39, the
-unused code, O10, the refused departments, and P40, departments with the same name, closed on 2026-12-30. The country and state lists that could fail once after the cache is emptied are fixed (CW.Core, closed
+**Next (2027-01-02):** nothing is in progress. The Odoo work waits for the new staging and for the answers below. P39, the
+unused code, O10, the refused departments, and P40, departments with the same name, closed on 2026-12-30, and P41, contacts without a name, on 2027-01-02. The country and state lists that could fail once after the cache is emptied are fixed (CW.Core, closed
 2026-12-29, `CLAUDE.md` §13.4). The manager's two requests are done: "Allowance" instead of "Subsidy" per
 store closed on 2026-12-29 (`subsidy-system.md` §16), and a tier price for one store is nop's own (§2.3.1).
 
@@ -123,6 +127,8 @@ The rest waits mostly on answers:
   The manager's answers may close some of them.
 
 **Waiting for Eduardo:**
+- The client site whose branch sync ended in an error (P41): look at that company's delivery addresses in Odoo, archived ones too, for one without a name. Or deploy the fix
+  there and run the branch sync: the log then says what is wrong.
 - T9 of the API key run (type the key on Configure) and T14 of the status run (a user with *Orders › View* only).
 - `CWPlans/TestData/OdooStatus/` can be deleted: the tests have their own copy in `Tests/CW.Tests/Integration.Odoo/Fixtures/OdooStatus/`.
 - Review lessons #37–#40 of `tasks/lessons.md` for promotion to `CLAUDE.md`.
@@ -139,7 +145,7 @@ When an answer turns into work:
 
 ## 4. Dev-site facts the last runs left in place
 
-The local database and site are in `CLAUDE.local.md`. These facts were true on 2026-12-29. Check them before relying
+The local database and site are in `CLAUDE.local.md`. These facts were true on 2026-12-29 (the test branches: 2027-01-02). Check them before relying
 on them.
 
 | What | State |
@@ -167,7 +173,7 @@ on them.
 | E-mails | Queued only; this site has never sent one |
 | *Return requests for completed orders only* (nop's order settings) | On, so on-account orders offer no returns (P26) |
 | The API key | Stored protected only (`odoosettings.apikeyprotected`, 180 characters); there is no `odoosettings.apikey` row. Moving the site folder or losing `App_Data/DataProtectionKeys` makes it unreadable: type it again on Configure |
-| Odoo branches | Eleven: branches 17–26, and branch 27 *Southside* (`ODOO_129`, partner 129, made by the 2026-12-11 sync) |
+| Odoo branches | Eleven: branches 17–26, and branch 27 *Southside* (`ODOO_129`, partner 129, made by the 2026-12-11 sync). Also three **inactive** test branches of the P41 run in store 4, 1027–1029 (Odoo 9500–9502), each with its address and a packname list; the real Odoo does not know them |
 
 ## 5. Working habits that saved time
 
@@ -177,7 +183,7 @@ on them.
   - `/Admin/OdooAdmin/Orders`;
   - `/Admin/OdooAdmin/Diagnostics`, which returns JSON.
 - **The stand-in for Odoo**, while there is no staging: `CWPlans/TestData/OdooStandIn/`, only on Eduardo's machine (gitignored). `server.ps1` answers on
-  `http://localhost:5098`, sends only the fields asked for and refuses unknown ones. It leaves archived departments out of a product's list, as Odoo does. `change.pl` changes a product, variant, store or department (`d19 active=false`). It cannot add a record: edit `data.json` for that. A POST to
+  `http://localhost:5098`, sends only the fields asked for and refuses unknown ones. It leaves archived departments out of a product's list, as Odoo does. Since P41 it also answers for contacts: company 9500 and its addresses 9501 and 9502 (without a name). Link the company to a store with `s3 partner_link_ids=[9500]`; `c9500 drop=true` drops the connection when its addresses are read. `change.pl` changes a product, variant, store, department or contact (`d19 active=false`). It cannot add a record: edit `data.json` for that. A POST to
   `/quit` stops it. During a run, switch off the task *Odoo: send orders and read their status*, and put the Odoo address back at the end.
 - Orders become sendable five minutes after placement (reference §8.5).
 - The staging URL and API key are on *Odoo › Settings*. Never write them into a file: the repository is public.

@@ -294,7 +294,8 @@ Checked 2026-10-28 against the client's Odoo 20.0+e test instance and Odoo's 19.
 and the Odoo JSON converters. `OdooRequestedFieldsTests` checks that each read asks Odoo for exactly the fields its response class
 holds (P39). `ProductSyncDepartmentTests` runs the product sync over CW.Core's own access service, `DepartmentSyncSameNameTests` the archived and
 the active department of one name (§11.7), and `OdooProductDepartmentReadTests` covers
-the read of archived departments (§17). The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
+the read of archived departments (§17). `BranchSyncUnnamedContactTests` (18 cases) runs the branch sync against a fake Odoo that answers over HTTP: contacts without
+a name, contacts that cannot be read, and a request that fails (§18). On 2027-01-02 the whole of `Tests/CW.Tests` is 2,879 cases. The syncs themselves need a live Odoo and are tested by hand (4.9 spec §5.6, §6.5, §7.5,
 §8.3).
 
 `PrintNameAndBranchContactTests` pins the `estore_print_name` parse, `IsBranchContact` and the `false`-as-empty reads of
@@ -467,6 +468,7 @@ Complete products (§13), over the same fake Odoo and nop (`ProductSyncRunTestsB
 | P38 | **Closed 2026-12-29: a product moved to another category in Odoo leaves the old one** (§16). The sync remembers the category it gave each product and takes only that one away. It ran against a stand-in; on the new staging, move one product and rename one category, and sync after each. |
 | P39 | **Closed 2026-12-30: unused code removed**, about 1,600 lines. The five product response classes keep only the fields the sync uses (`ProductVariantResponse` had 250 properties and keeps 9; `OdooProductResponse` had 194 and keeps 27), and the requests stop asking for eight fields nobody read. Three log methods nobody called went too. *Run Diagnostics* no longer checks the fields the sync stopped asking for. The syncs do the same as before: checked on the dev site against a stand-in that refuses unknown fields; the next syncs on the new staging confirm it. |
 | P40 | **Closed 2026-12-30: an archived department does not switch off an active one of the same name** (§11.7). It ran against a stand-in. Still to look at on the new staging: whether Odoo lets a store have two departments with one name, and which one it takes when an order names it. |
+| P41 | **Closed 2027-01-02: a delivery address without a name in Odoo no longer stops the branch sync of its company** (§18). It becomes a branch named after its company and city, and the log asks for the name. It ran against a stand-in. **Still open:** a client site reported the error, and nobody has confirmed yet that a missing name caused it there. Once this is deployed there, run the branch sync: the log says what is wrong, if anything still is. |
 
 ## 8. The order send (2026-12-02)
 
@@ -1562,3 +1564,36 @@ artifact).
 **The visitor:** the dev site has *Ignore ACL rules* on, so this was checked apart, with the setting off for a few minutes and the hidden state (`SubjectToAcl` without a record, as T1 leaves it) set by hand on the test product. The hidden product answered 404 and was not in the search; an open product still showed.
 
 **Not shown:** an archived department on a real Odoo.
+
+## 18. Contacts without a name (2027-01-02)
+
+Odoo requires a name only for a contact of type "contact" (`res.partner`, constraint `_check_name`, the same in 19 and 20). A delivery address can be saved without one,
+and Odoo then sends `false`. Until this version the plugin could not read that, and as it read all the addresses of a company in one go, one of them lost them all:
+"Failed to fetch delivery addresses for partner …", with *Full message* empty.
+
+### 18.1 The rule
+
+- **The name of a branch** (`BranchSyncService.NameUnnamedContactAsync`). A contact without a name takes, in this order: the name its branch already has in nop; its
+  company's name and its city ("Acme - Brisbane"); the company and the street; the company and the Odoo id. A company without a name takes its store's name instead of
+  a company's. The company field of the branch's address gets the same name.
+- **The warning** asks for the name at every sync, while the contact is active. It does not turn the sync red. When the name is typed in Odoo, the next sync renames the branch.
+- **One by one.** `GetPartnersByIdsAsync` and `GetDeliveryAddressesAsync` return an `OdooRecordPage`. A contact that cannot be read is an error with its id and its field, and
+  counts as skipped. When it is a company, its delivery addresses are not synced in that run.
+- **The reason of an error.** Where the branch sync catches an exception, the message adds what caused it, and *Full message* has the details (`LogErrorAsync`).
+- The eStore's own delivery addresses (§4.2), and an archived address that was never synced, still make no branch and give no warning.
+
+### 18.2 Limits
+
+- Two addresses without a name in the same city get the same branch name. Each is its own branch.
+- A renamed branch leaves its first name on its packname list (in stores that name lists after the branch) and in the company field of the customers' own copies of its address.
+- The store, department and product syncs were not checked for a name that is `false`.
+
+### 18.3 The dev-site run of 2027-01-02
+
+Against the stand-in for Odoo of §12.6, with one test company and its delivery addresses. T0–T6 passed (tracker: the "Odoo unnamed contacts test run" artifact): an address without
+a name, the same sync again, the name typed and then emptied in Odoo, a postcode that cannot be read, a dropped connection, the branch pages, and the contacts archived.
+
+With the Visual Studio debugger attached, the site pauses on "user-unhandled" `JsonException` at a value that cannot be read. The plugin handles it: the JSON library stands between the two, so the debugger does not see
+the `catch`. Continue, and the sync finishes.
+
+**Not shown:** a real Odoo.

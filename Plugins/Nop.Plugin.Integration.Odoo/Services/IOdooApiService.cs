@@ -86,16 +86,17 @@ public interface IOdooApiService
     /// <param name="parentPartnerId">The Odoo res.partner ID of the parent company.</param>
     /// <param name="readAddressType">Whether to read the eStore address type (<see cref="OdooPartnerResponse.AddressType"/>):
     /// only when <see cref="HasFieldAsync"/> found the field, since Odoo refuses a request naming a field it does not have.</param>
-    /// <returns>List of delivery address partners.</returns>
-    Task<List<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId, bool readAddressType);
+    /// <returns>The delivery addresses, read one by one: one Odoo returned in an unexpected shape is in the errors, not thrown.</returns>
+    Task<OdooRecordPage<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId, bool readAddressType);
 
     /// <summary>
     /// Retrieves the given res.partner records (including archived ones), e.g. a store's companies,
     /// which map to nopCommerce head-office Branches.
     /// </summary>
     /// <param name="partnerIds">The Odoo res.partner IDs.</param>
-    /// <returns>The partners that exist; ids that no longer exist in Odoo are simply absent.</returns>
-    Task<List<OdooPartnerResponse>> GetPartnersByIdsAsync(IList<int> partnerIds);
+    /// <returns>The partners that exist, read one by one: one Odoo returned in an unexpected shape is in the errors, not
+    /// thrown. Ids that no longer exist in Odoo are in neither list.</returns>
+    Task<OdooRecordPage<OdooPartnerResponse>> GetPartnersByIdsAsync(IList<int> partnerIds);
 
     // ── Order endpoints ──────────────────────────────────────────────────────
 

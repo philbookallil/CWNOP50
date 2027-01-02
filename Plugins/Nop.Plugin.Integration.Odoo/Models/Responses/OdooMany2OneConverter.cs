@@ -24,7 +24,8 @@ public class OdooMany2OneConverter : JsonConverter<Many2One>
         }
 
         if (reader.TokenType != JsonTokenType.StartArray)
-            throw new JsonException("Expected array for Many2One field.");
+            // No message, so the exception carries the JSON path (see StringOrFalseJsonConverter).
+            throw new JsonException();
 
         reader.Read(); // move to first element (id)
         int id = reader.GetInt32();

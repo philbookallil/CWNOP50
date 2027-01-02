@@ -640,54 +640,41 @@ public class OdooApiService : IOdooApiService
     }
 
     /// <inheritdoc/>
-    public async Task<List<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId, bool readAddressType)
+    public async Task<OdooRecordPage<OdooPartnerResponse>> GetDeliveryAddressesAsync(int parentPartnerId, bool readAddressType)
     {
-        try
-        {
-            var endpoint = $"{_settings.OdooUrl}/json/2/res.partner/search_read";
+        var endpoint = $"{_settings.OdooUrl}/json/2/res.partner/search_read";
 
-            var bodyObj = new
+        var bodyObj = new
+        {
+            domain = new object[]
             {
-                domain = new object[]
-                {
-                    new object[] { "parent_id", "in", parentPartnerId },
-                    new object[] { "type", "=", "delivery" },
-                    // Include archived addresses so their branches can be deactivated in NOP.
-                    new object[] { "active", "in", new[] { true, false } }
-                },
-                // Odoo refuses the whole request when a field does not exist, so the address type is named only
-                // when the caller found it.
-                fields = readAddressType
-                    ? PartnerFields.Append(OdooConstants.PartnerAddressTypeField).ToArray()
-                    : PartnerFields
-            };
+                new object[] { "parent_id", "in", parentPartnerId },
+                new object[] { "type", "=", "delivery" },
+                // Include archived addresses so their branches can be deactivated in NOP.
+                new object[] { "active", "in", new[] { true, false } }
+            },
+            // Odoo refuses the whole request when a field does not exist, so the address type is named only
+            // when the caller found it.
+            fields = readAddressType
+                ? PartnerFields.Append(OdooConstants.PartnerAddressTypeField).ToArray()
+                : PartnerFields
+        };
 
-            var json = JsonSerializer.Serialize(bodyObj, _jsonOptions);
-            var response = await SendRequestAsync(endpoint, json);
-            var content = await response.Content.ReadAsStringAsync();
+        var json = JsonSerializer.Serialize(bodyObj, _jsonOptions);
+        var response = await SendRequestAsync(endpoint, json);
+        var content = await response.Content.ReadAsStringAsync();
 
-            if (!response.IsSuccessStatusCode)
-                throw new OdooApiException(ParseOdooError(content) ?? $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}");
+        if (!response.IsSuccessStatusCode)
+            throw new OdooApiException(ParseOdooError(content) ?? $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}");
 
-            return JsonSerializer.Deserialize<List<OdooPartnerResponse>>(content, _jsonOptions)
-                ?? new List<OdooPartnerResponse>();
-        }
-        catch (OdooApiException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error fetching delivery addresses for Odoo partner {PartnerId}", parentPartnerId);
-            throw new OdooApiException($"Failed to fetch delivery addresses for partner {parentPartnerId}", ex);
-        }
+        return ReadRecordPage<OdooPartnerResponse>(content);
     }
 
     /// <inheritdoc/>
-    public async Task<List<OdooPartnerResponse>> GetPartnersByIdsAsync(IList<int> partnerIds)
+    public async Task<OdooRecordPage<OdooPartnerResponse>> GetPartnersByIdsAsync(IList<int> partnerIds)
     {
         if (partnerIds == null || partnerIds.Count == 0)
-            return new List<OdooPartnerResponse>();
+            return new OdooRecordPage<OdooPartnerResponse>([], []);
 
         var endpoint = $"{_settings.OdooUrl}/json/2/res.partner/search_read";
 
@@ -709,8 +696,7 @@ public class OdooApiService : IOdooApiService
         if (!response.IsSuccessStatusCode)
             throw new OdooApiException(ParseOdooError(content) ?? $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}");
 
-        return JsonSerializer.Deserialize<List<OdooPartnerResponse>>(content, _jsonOptions)
-            ?? new List<OdooPartnerResponse>();
+        return ReadRecordPage<OdooPartnerResponse>(content);
     }
 
     /// <summary>
